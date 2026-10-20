@@ -18,6 +18,8 @@ import {
   type SearchHighlightRange,
 } from '../search/SearchHighlighter';
 import {
+  type SearchPanelContext,
+  type SearchPanelView,
   SearchPanelWidget,
   type SearchResult,
 } from '../search/SearchPanelWidget';
@@ -175,6 +177,16 @@ export type {
   EditPredictRequest,
   EditPredictResponse,
 } from './editPrediction';
+
+export type {
+  SearchPanelMode,
+  SearchPanelState,
+  SearchParams,
+} from '../search';
+export type {
+  SearchPanelContext,
+  SearchPanelView,
+} from '../search/SearchPanelWidget';
 
 // Describes replacing the whole document, in the document's own text, with
 // one `\n` per line break.
@@ -380,6 +392,13 @@ export interface EditorOptions<EType extends EditorType, LAnnotation, Caret> {
    * @default 'editor'
    */
   searchPanel?: 'editor' | 'host';
+  /**
+   * Render a custom find/replace panel in place of the built-in one. Called
+   * each time the panel opens. The returned element is slotted over the top
+   * of the code from the light DOM, so page styles apply to it. The editor
+   * keeps search, highlighting, navigation, replacement, and undo.
+   */
+  renderSearchPanel?: (search: SearchPanelContext) => SearchPanelView;
   /**
    * Render an externally owned caret at its normalized document position.
    */
@@ -6715,10 +6734,15 @@ export class Editor<
     this.#searchPanel?.cleanup();
 
     const textDocument = this.#editSession?.document;
+    const fileContainer = this.#fileContainer;
     const preElement =
-      this.#fileContainer?.shadowRoot?.querySelector<HTMLElement>('pre');
+      fileContainer?.shadowRoot?.querySelector<HTMLElement>('pre');
     const selections = this.#selections;
-    if (textDocument === undefined || preElement == null) {
+    if (
+      textDocument === undefined ||
+      fileContainer === undefined ||
+      preElement == null
+    ) {
       return;
     }
 
@@ -6751,7 +6775,12 @@ export class Editor<
       this.#retainSearchPanelFocus = retainFocus;
     };
 
+    const renderSearchPanel = this.#options.renderSearchPanel;
     const searchPanel = new SearchPanelWidget({
+      customPanel:
+        renderSearchPanel !== undefined
+          ? { render: renderSearchPanel, host: fileContainer }
+          : undefined,
       containerElement: preElement,
       unsafeCSS: this.#fileInstance?.options.unsafeCSS,
       defaultQuery,

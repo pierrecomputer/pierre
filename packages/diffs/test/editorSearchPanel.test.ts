@@ -4,9 +4,10 @@ import { PieceTable } from '../src/editor/pieceTable';
 import { TextDocument } from '../src/editor/textDocument';
 import type { ResolvedTextEdit } from '../src/editor/types';
 import { i18n } from '../src/i18n/I18n';
-import type { MatchRange, SearchParams } from '../src/search';
+import type { MatchRange, SearchPanelState, SearchParams } from '../src/search';
 import { buildSearchReplacementText } from '../src/search';
 import {
+  type SearchPanelContext,
   type SearchPanelOptions,
   SearchPanelWidget,
   type SearchResult,
@@ -1606,6 +1607,137 @@ describe('SearchPanelWidget messages', () => {
       }
     } finally {
       i18n.set();
+    }
+  });
+});
+
+interface CustomPanelHarness {
+  host: HTMLElement;
+  element: HTMLElement;
+  search: SearchPanelContext;
+  states: SearchPanelState[];
+  cleanupCount(): number;
+  isClosed(): boolean;
+  cleanup(): void;
+}
+
+// Mounts a SearchPanel with a custom UI the way the editor does for
+// `renderSearchPanel`: the panel is inserted before a <pre> inside the host's
+// shadow root, and the custom element is slotted from the host's light DOM.
+// Records every state pushed to the custom UI.
+function mountCustomPanel(contents: string): CustomPanelHarness {
+  const dom = installDom();
+  const textDocument = new TextDocument('inmemory://custom-panel', contents);
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const preElement = document.createElement('pre');
+  host.attachShadow({ mode: 'open' }).appendChild(preElement);
+
+  const element = document.createElement('div');
+  const states: SearchPanelState[] = [];
+  let search: SearchPanelContext | undefined;
+  let cleanupCount = 0;
+  let closed = false;
+  const panel = new SearchPanelWidget({
+    search: (params) => ({ matches: textDocument.search(params) }),
+    containerElement: preElement,
+    customPanel: {
+      host,
+      render: (context) => {
+        search = context;
+        return {
+          element,
+          update: (state) => states.push(state),
+          focus: () => {},
+          cleanup: () => {
+            cleanupCount++;
+          },
+        };
+      },
+    },
+    defaultQuery: '',
+    scrollToMatch: () => {},
+    onUpdate: ({ matches }) => (matches.length > 0 ? 0 : undefined),
+    onClose: () => {
+      closed = true;
+    },
+  });
+  panel.mount();
+  if (search === undefined) {
+    throw new Error('custom panel was not rendered');
+  }
+
+  return {
+    host,
+    element,
+    search,
+    states,
+    cleanupCount: () => cleanupCount,
+    isClosed: () => closed,
+    cleanup: () => {
+      panel.cleanup();
+      host.remove();
+      dom.cleanup();
+    },
+  };
+}
+
+describe('custom search panel', () => {
+  test('slots the panel from the light DOM and pushes search state', () => {
+    const harness = mountCustomPanel('foo foo foo');
+    try {
+      // Page styles reach the panel because it stays in the light DOM and is
+      // projected into the panel position through a slot.
+      expect(harness.element.parentElement).toBe(harness.host);
+      expect(harness.element.slot).toBe('search-panel');
+      expect(
+        harness.host.shadowRoot?.querySelector(
+          '[data-search-panel] slot[name="search-panel"]'
+        )
+      ).not.toBeNull();
+
+      harness.search.setState({ text: 'foo', regex: true });
+      expect(harness.states.at(-1)).toEqual({
+        text: 'foo',
+        replaceText: '',
+        caseSensitive: false,
+        wholeWord: false,
+        regex: true,
+        mode: 'find',
+        canReplace: false,
+        searching: false,
+        matchCount: 3,
+        currentMatchIndex: 0,
+      });
+
+      harness.search.navigate('previous');
+      expect(harness.states.at(-1)?.currentMatchIndex).toBe(2);
+    } finally {
+      harness.cleanup();
+    }
+  });
+
+  test('close tears the panel down once and ignores later calls', () => {
+    const harness = mountCustomPanel('foo foo foo');
+    try {
+      harness.search.setState({ text: 'foo' });
+      harness.search.close();
+
+      expect(harness.isClosed()).toBe(true);
+      expect(harness.cleanupCount()).toBe(1);
+      expect(harness.element.isConnected).toBe(false);
+      expect(
+        harness.host.shadowRoot?.querySelector('[data-search-panel]')
+      ).toBeNull();
+
+      const stateCount = harness.states.length;
+      harness.search.setState({ text: 'bar' });
+      harness.search.navigate('next');
+      harness.search.close();
+      expect(harness.states).toHaveLength(stateCount);
+      expect(harness.cleanupCount()).toBe(1);
+    } finally {
+      harness.cleanup();
     }
   });
 });

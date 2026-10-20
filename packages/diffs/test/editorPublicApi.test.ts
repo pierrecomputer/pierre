@@ -1,4 +1,12 @@
-import { afterAll, describe, expect, mock, spyOn, test } from 'bun:test';
+import {
+  afterAll,
+  describe,
+  expect,
+  type Mock,
+  mock,
+  spyOn,
+  test,
+} from 'bun:test';
 
 import { File } from '../src/components/File';
 import { FileDiff } from '../src/components/FileDiff';
@@ -7,6 +15,8 @@ import {
   Editor,
   type EditorFocusOptions,
   type EditorOptions,
+  type SearchPanelContext,
+  type SearchPanelState,
 } from '../src/editor/editor';
 import { EditStateManager } from '../src/editor/EditStateManager';
 import type { Marker } from '../src/editor/marker';
@@ -2400,6 +2410,127 @@ describe('Editor searchPanel option', () => {
       await wait(0);
       expect(event.defaultPrevented).toBe(true);
       expect(panel()).not.toBeNull();
+    } finally {
+      fixture.cleanup();
+    }
+  });
+});
+
+interface CustomSearchPanelFixture extends EditorFixture {
+  states: SearchPanelState[];
+  focus: Mock<() => void>;
+  cleanupPanel: Mock<() => void>;
+  element(): HTMLElement | undefined;
+  search(): SearchPanelContext | undefined;
+  pressKey(init: KeyboardEventInit): void;
+}
+
+// Mounts a File editor whose renderSearchPanel records every state pushed to
+// the custom panel, with a helper that dispatches keys on the editor content.
+async function createCustomSearchPanelFixture(
+  contents: string
+): Promise<CustomSearchPanelFixture> {
+  const states: SearchPanelState[] = [];
+  const focus = mock(() => {});
+  const cleanupPanel = mock(() => {});
+  let element: HTMLElement | undefined;
+  let search: SearchPanelContext | undefined;
+  const fixture = await createEditorFixture(contents, {
+    renderSearchPanel(context) {
+      search = context;
+      element = document.createElement('div');
+      return {
+        element,
+        update: (state) => states.push(state),
+        focus,
+        cleanup: cleanupPanel,
+      };
+    },
+  });
+  fixture.editor.setSelections([
+    {
+      start: { line: 0, character: 1 },
+      end: { line: 0, character: 1 },
+      direction: 'none',
+    },
+  ]);
+  return {
+    ...fixture,
+    states,
+    focus,
+    cleanupPanel,
+    element: () => element,
+    search: () => search,
+    pressKey: (init) => {
+      fixture.content.dispatchEvent(
+        new window.KeyboardEvent('keydown', {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          ...init,
+        })
+      );
+    },
+  };
+}
+
+describe('Editor renderSearchPanel', () => {
+  test('opens a custom panel from the find shortcut and closes it on Escape', async () => {
+    const fixture = await createCustomSearchPanelFixture('foo bar foo');
+    const { container, states, focus, cleanupPanel, pressKey } = fixture;
+    try {
+      // The DOM harness reports a Mac platform, so the primary modifier is Cmd.
+      pressKey({ key: 'f', code: 'KeyF', metaKey: true });
+      await wait(20);
+
+      // The word under the caret seeds the query, and the custom element is
+      // slotted from the host's light DOM in place of the built-in panel.
+      expect(fixture.element()?.parentElement).toBe(container);
+      expect(
+        container.shadowRoot?.querySelector('[data-search-panel] input')
+      ).toBeNull();
+      expect(states.at(-1)).toMatchObject({
+        text: 'foo',
+        mode: 'find',
+        matchCount: 2,
+        currentMatchIndex: 0,
+      });
+      expect(focus).toHaveBeenCalledTimes(1);
+
+      fixture.search()?.navigate('next');
+      expect(states.at(-1)?.currentMatchIndex).toBe(1);
+
+      // The find-and-replace shortcut switches the open panel's mode in place.
+      pressKey({ key: 'f', code: 'KeyF', metaKey: true, altKey: true });
+      expect(states.at(-1)?.mode).toBe('replace');
+      expect(focus).toHaveBeenCalledTimes(2);
+
+      pressKey({ key: 'Escape' });
+      expect(cleanupPanel).toHaveBeenCalledTimes(1);
+      expect(fixture.element()?.isConnected).toBe(false);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  test('re-counts matches after an edit even when the query had none', async () => {
+    const fixture = await createCustomSearchPanelFixture('foo bar foo');
+    try {
+      fixture.pressKey({ key: 'f', code: 'KeyF', metaKey: true });
+      await wait(20);
+      fixture.search()?.setState({ text: 'baz' });
+      expect(fixture.states.at(-1)?.matchCount).toBe(0);
+
+      fixture.editor.applyEdits([
+        {
+          range: {
+            start: { line: 0, character: 11 },
+            end: { line: 0, character: 11 },
+          },
+          newText: ' baz',
+        },
+      ]);
+      expect(fixture.states.at(-1)?.matchCount).toBe(1);
     } finally {
       fixture.cleanup();
     }
