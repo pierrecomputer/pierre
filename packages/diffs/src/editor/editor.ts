@@ -6772,7 +6772,10 @@ export class Editor<
         this.#scrollToLine(position.line, position.character, true);
       }
       this.#renderSearchMatches();
-      this.#retainSearchPanelFocus = retainFocus;
+      this.#retainSearchPanelFocus =
+        renderSearchPanel == null
+          ? retainFocus
+          : this.#searchPanel?.hasFocus() === true;
     };
 
     const renderSearchPanel = this.#options.renderSearchPanel;

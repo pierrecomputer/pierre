@@ -178,7 +178,7 @@ export class SearchPanelWidget<TMatch = MatchRange> {
 
     const getSearchParamsSnapshot = (): SearchParams => ({ ...searchParams });
 
-    const emitState = () => {
+    const emitState = (focus = false) => {
       if (this.#closed) {
         return;
       }
@@ -191,7 +191,8 @@ export class SearchPanelWidget<TMatch = MatchRange> {
         currentMatchIndex: matches.currentIndex,
       };
       this.#view?.update(state);
-      onStateChange?.(state);
+      if (focus) this.#view?.focus();
+      if (!this.#closed) onStateChange?.(state);
     };
 
     // A query the panel opens with is searching until its first results
@@ -200,6 +201,7 @@ export class SearchPanelWidget<TMatch = MatchRange> {
 
     let matchesUpdated = false;
     const updateMatches = (options?: { skipNavigation?: boolean }) => {
+      if (this.#closed || (customPanel != null && this.#view == null)) return;
       matchesUpdated = true;
       const result =
         searchParams.text !== ''
@@ -218,6 +220,11 @@ export class SearchPanelWidget<TMatch = MatchRange> {
       const previous = getSearchParamsSnapshot();
       Object.assign(searchParams, params);
       requestedMode = mode ?? requestedMode;
+      // A renderer may seed preferences before returning its view.
+      if (customPanel != null && this.#view == null) {
+        searching = searchParams.text !== '';
+        return;
+      }
       if (
         previous.text !== searchParams.text ||
         previous.caseSensitive !== searchParams.caseSensitive ||
@@ -225,6 +232,8 @@ export class SearchPanelWidget<TMatch = MatchRange> {
         previous.regex !== searchParams.regex
       ) {
         onQueryChange?.();
+        updateMatches();
+      } else if (params.text !== undefined && !matchesUpdated) {
         updateMatches();
       } else {
         emitState();
@@ -329,8 +338,8 @@ export class SearchPanelWidget<TMatch = MatchRange> {
     };
 
     this.#applyMode = (mode) => {
-      setState({ mode });
-      this.#view?.focus();
+      requestedMode = mode;
+      emitState(true);
     };
 
     this.#host = h('div', {
@@ -394,8 +403,7 @@ export class SearchPanelWidget<TMatch = MatchRange> {
       }
       if (this.#closed) return;
       containerElement.before(this.#host);
-      emitState();
-      this.#view?.focus();
+      emitState(true);
       if (!this.#closed) queueRender(this.#initializeMatches);
     };
   }
@@ -447,10 +455,14 @@ export class SearchPanelWidget<TMatch = MatchRange> {
       this.#restoreFocus();
       return;
     }
-    const view = this.#view;
-    if (view == null) return;
-    const root = view.element.getRootNode() as Document | ShadowRoot;
-    if (!view.element.contains(root.activeElement)) view.focus();
+    if (!this.hasFocus()) this.#view?.focus();
+  }
+
+  hasFocus(): boolean {
+    const element = this.#view?.element;
+    if (element == null) return false;
+    const root = element.getRootNode() as Document | ShadowRoot;
+    return element.contains(root.activeElement);
   }
 
   navigate(findPrevious: boolean): void {
@@ -768,7 +780,7 @@ function createDefaultSearchPanel(
       button.ariaLabel = button.title;
     }
 
-    if (latestState) renderCount(latestState);
+    if (latestState != null) renderCount(latestState);
   };
   let latestState: SearchPanelState | undefined;
   const renderCount = ({
