@@ -126,6 +126,8 @@ legacyZoom(
                 },
                 onRender: () => false,
                 reconcileHeights: () => false,
+                flushManagers: () => {},
+                __emitPostRender: () => {},
               });
             })
         )

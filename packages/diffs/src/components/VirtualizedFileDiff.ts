@@ -654,7 +654,7 @@ export class VirtualizedFileDiff<
     if (dirty) {
       this.syncVirtualizedTop();
     }
-    return this.render();
+    return this.render({ deferManagers: true });
   };
 
   // A structural change (line count or collapsed regions) also moves the
@@ -1213,7 +1213,7 @@ export class VirtualizedFileDiff<
   };
 
   protected override clearHunkExpansions(): void {
-    this.pendingExpandedHunks = undefined;
+    this.pendingLayout.expandedHunks = undefined;
     super.clearHunkExpansions();
   }
 
