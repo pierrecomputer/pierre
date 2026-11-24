@@ -957,6 +957,16 @@ describe('file-tree drag and drop', () => {
       expect(
         getParkedDraggingButton(rendered.shadowRoot, 'item050.ts')
       ).not.toBeNull();
+      expect(sourceButton.isConnected).toBe(true);
+
+      dispatchDragEvent(sourceButton, rendered.dom, 'dragend');
+      await flushDom();
+      expect(
+        getItemButton(rendered.shadowRoot, rendered.dom, 'item100.ts')
+      ).toBe(sourceButton);
+      expect(
+        getParkedDraggingButton(rendered.shadowRoot, 'item050.ts')
+      ).toBeNull();
     } finally {
       rendered.cleanup();
     }

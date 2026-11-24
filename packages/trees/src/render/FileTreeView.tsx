@@ -1225,7 +1225,6 @@ function renderStyledRow(
   });
   const commonProps = {
     ...attributeProps,
-    key,
     onContextMenu:
       contextMenuEnabled || dragAndDropEnabled
         ? (event: MouseEvent) => {
@@ -1265,11 +1264,16 @@ function renderStyledRow(
   const rendersAsStaticContainer = !isSticky && isRenamingRow;
 
   if (rendersAsStaticContainer) {
-    return <div {...commonProps}>{rowContent}</div>;
+    return (
+      <div key={key} {...commonProps}>
+        {rowContent}
+      </div>
+    );
   }
 
   return (
     <button
+      key={key}
       {...commonProps}
       type="button"
       draggable={dragAndDropEnabled && !isParked}
@@ -1310,24 +1314,19 @@ function renderStyledRow(
 function renderRangeChildren(
   frame: FileTreeRenderRowFrame,
   range: { start: number; end: number },
-  hiddenRowPaths: ReadonlySet<string>
+  hiddenRowPaths: ReadonlySet<string>,
+  keyOffset: number
 ): JSX.Element[] {
   if (range.end < range.start) {
     return [];
   }
 
-  // Reuse DOM nodes by viewport slot instead of item identity so rebasing the
-  // overscanned window does not make still-visible rows jump to a new slot.
-  // That keeps sticky virtualization Safari-friendly while avoiding large
-  // layout shifts during scroll in browsers that track CLS inside scrollers.
   // Range-fetch the window slice directly so we stay O(window) per scroll
   // even when the layout state is not carrying the full visible-row array.
   return frame.controller
     .getVisibleRows(range.start, range.end)
     .filter((row) => !hiddenRowPaths.has(getFileTreeRowPath(row)))
-    .map((row, slotIndex) =>
-      renderStyledRow(frame, row, range.start + slotIndex)
-    );
+    .map((row) => renderStyledRow(frame, row, row.index + keyOffset));
 }
 
 export function FileTreeView({
@@ -1672,6 +1671,15 @@ export function FileTreeView({
     }),
     [layoutSnapshot.window.endIndex, layoutSnapshot.window.startIndex]
   );
+  // During a drag, keep buttons in their viewport slots so the original button
+  // receives dragend even after a drop outside the tree. Keep the offset on drop.
+  const rowKeysRef = useRef({ start: range.start, offset: 0 });
+  const rowKeyOffset =
+    rowKeysRef.current.offset +
+    (dragSession != null ? rowKeysRef.current.start - range.start : 0);
+  useLayoutEffect(() => {
+    rowKeysRef.current = { start: range.start, offset: rowKeyOffset };
+  }, [range.start, rowKeyOffset]);
   // The overlay DOM mirrors `overlayRows` (which includes the scrollTop=0
   // preview). The virtualized scroll content, on the other hand, must only
   // hide rows that the overlay is *actually* sticky-covering — at rest the
@@ -4016,7 +4024,12 @@ export function FileTreeView({
               bottom: `${windowStickyBottomInset}px`,
             }}
           >
-            {renderRangeChildren(flowRowFrame, range, stickyRowPathSet)}
+            {renderRangeChildren(
+              flowRowFrame,
+              range,
+              stickyRowPathSet,
+              rowKeyOffset
+            )}
             {estimatedVisibleRowCount > 0 && gapEnd >= gapStart && (
               <div
                 data-file-tree-stream-gap=""

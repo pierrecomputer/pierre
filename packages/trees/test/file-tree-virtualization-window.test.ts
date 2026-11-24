@@ -6,6 +6,7 @@ import { loadFileTree, loadFileTreeController } from './helpers/loadFileTree';
 import {
   computeExpectedRenderedWindow,
   createResizeObserverEntry,
+  getItemButton,
   getMountedItemPaths,
   getVisibleIndexForPath,
 } from './helpers/renderHarness';
@@ -64,8 +65,6 @@ describe('file-tree virtualization windows', () => {
       );
 
       expect(root).toBeDefined();
-      expect(shadowRoot?.innerHTML).toContain('item000.ts');
-
       if (!(scrollElement instanceof dom.window.HTMLElement)) {
         throw new Error('missing scroll element');
       }
@@ -73,10 +72,38 @@ describe('file-tree virtualization windows', () => {
       const viewport = scrollElement;
       viewport.scrollTop = 1500;
       viewport.dispatchEvent(new dom.window.Event('scroll'));
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await flushDom();
 
-      expect(shadowRoot?.innerHTML).toContain('item040.ts');
-      expect(shadowRoot?.innerHTML).not.toContain('item000.ts');
+      const getMountedButtons = () =>
+        new Map(
+          getMountedItemPaths(shadowRoot, dom).map((path) => [
+            path,
+            getItemButton(shadowRoot, dom, path),
+          ])
+        );
+      let previous = getMountedButtons();
+      const windowSize = previous.size;
+      expect([...previous.keys()][0]).toBe('item040.ts');
+
+      for (const offset of [1, 0, 10, 40, 0]) {
+        viewport.scrollTop = 1500 + offset * 30;
+        viewport.dispatchEvent(new dom.window.Event('scroll'));
+        await flushDom();
+
+        const current = getMountedButtons();
+        const start = 40 + offset;
+        expect([...current.keys()]).toEqual(
+          paths.slice(start, start + windowSize)
+        );
+        for (const [path, button] of previous) {
+          if (current.has(path)) {
+            expect(current.get(path)).toBe(button);
+          } else {
+            expect(button.isConnected).toBe(false);
+          }
+        }
+        previous = current;
+      }
 
       fileTree.cleanUp();
     } finally {
