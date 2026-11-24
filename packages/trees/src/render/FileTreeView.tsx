@@ -436,6 +436,7 @@ function createDragPreviewElement(sourceElement: HTMLElement): HTMLElement {
     pointerEvents: 'none',
     position: 'fixed',
     top: '0px',
+    translate: 'none',
     willChange: 'transform',
     zIndex: '10000',
   });
@@ -1326,7 +1327,13 @@ function renderRangeChildren(
   return frame.controller
     .getVisibleRows(range.start, range.end)
     .filter((row) => !hiddenRowPaths.has(getFileTreeRowPath(row)))
-    .map((row) => renderStyledRow(frame, row, row.index + keyOffset));
+    .map((row, slotIndex) =>
+      renderStyledRow(frame, row, row.index + keyOffset, {
+        style: {
+          translate: `0 calc(${slotIndex} * max(var(--trees-row-height), ${frame.itemHeight}px))`,
+        },
+      })
+    );
 }
 
 export function FileTreeView({
