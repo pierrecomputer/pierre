@@ -85,6 +85,23 @@ describe('file-tree virtualization windows', () => {
       const windowSize = previous.size;
       expect([...previous.keys()][0]).toBe('item040.ts');
 
+      // These rows stay mounted through the small scrolls, then leave on the first jump.
+      const held = ['item054.ts', 'item055.ts'].map((path) =>
+        getItemButton(shadowRoot, dom, path)
+      );
+      const cancelled = getItemButton(shadowRoot, dom, 'item056.ts');
+      const contactEvent = (type: string, buttons: HTMLButtonElement[]) =>
+        Object.assign(new dom.window.Event(type, { bubbles: true }), {
+          touches: buttons.map((target) => ({ target })),
+        });
+      const fingers = [...held, cancelled];
+      for (const [index, button] of fingers.entries()) {
+        button.dispatchEvent(
+          contactEvent('touchstart', fingers.slice(0, index + 1))
+        );
+      }
+      cancelled.dispatchEvent(contactEvent('touchcancel', held));
+
       for (const offset of [1, 0, 10, 40, 0]) {
         viewport.scrollTop = 1500 + offset * 30;
         viewport.dispatchEvent(new dom.window.Event('scroll'));
@@ -95,12 +112,23 @@ describe('file-tree virtualization windows', () => {
         expect([...current.keys()]).toEqual(
           paths.slice(start, start + windowSize)
         );
-        for (const [path, button] of previous) {
-          if (current.has(path)) {
-            expect(current.get(path)).toBe(button);
-          } else {
-            expect(button.isConnected).toBe(false);
+        const pathsOverlap = [...previous.keys()].some((path) =>
+          current.has(path)
+        );
+        if (pathsOverlap) {
+          for (const [path, button] of previous) {
+            if (current.has(path)) {
+              expect(current.get(path)).toBe(button);
+            } else {
+              expect(button.isConnected).toBe(false);
+            }
           }
+        } else {
+          const previousButtons = [...previous.values()];
+          [...current.values()].forEach((button, index) => {
+            const oldButton = previousButtons[index];
+            expect(button === oldButton).toBe(!held.includes(oldButton));
+          });
         }
         previous = current;
       }

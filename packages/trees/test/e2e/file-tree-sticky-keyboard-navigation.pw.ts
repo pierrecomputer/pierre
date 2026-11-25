@@ -218,7 +218,256 @@ const getMountedFlowRow = (
     (row) => row.path === path && !row.isSticky && !row.isParked
   ) ?? null;
 
+// The two branches have 255 rows each. After the jump these files occupy the same slot.
+const prepareRowReplacement = async (page: Page) => {
+  await gotoFixture(page, '?scenario=synthetic-branch');
+  await setScrollTop(page, syntheticBranchScrollTop);
+  const source = page.locator('button[data-item-path="a1/b2/c1/d2/file_12"]');
+  const replacement = page.locator(
+    'button[data-item-path="a2/b2/c1/d2/file_12"]'
+  );
+  await expect(source).toHaveCSS('pointer-events', 'auto');
+  const [x, y, height] = await source.evaluate((row) => {
+    const box = row.getBoundingClientRect();
+    return [box.x + box.width / 2, box.y + box.height / 2, box.height] as const;
+  });
+  return {
+    source,
+    replacement,
+    x,
+    y,
+    height,
+    jumpTop: syntheticBranchScrollTop + 255 * height,
+  };
+};
+
 test.describe('sticky keyboard navigation fixture', () => {
+  for (const modifier of ['Control', 'Meta'] as const) {
+    test(`${modifier}+Space cancels only its own row click`, async ({
+      page,
+    }) => {
+      const { source, replacement, jumpTop } =
+        await prepareRowReplacement(page);
+      await source.focus();
+      const original = await source.evaluateHandle((element) => element);
+      await page.keyboard.down(modifier);
+      await page.keyboard.down('Space');
+      await expect(source).toHaveAttribute('aria-selected', 'true');
+      await page.keyboard.down('Space'); // Auto-repeat while the shortcut is held.
+      await page.keyboard.up('Space');
+      await page.keyboard.up(modifier);
+
+      await setScrollTop(page, jumpTop);
+      expect(
+        await replacement.evaluate((element, old) => element === old, original)
+      ).toBe(true);
+
+      // A shortcut dispatched while plain Space is held must leave that press intact.
+      await replacement.focus();
+      await page.keyboard.down('Space');
+      await replacement.dispatchEvent('keydown', {
+        key: ' ',
+        ctrlKey: modifier === 'Control',
+        metaKey: modifier === 'Meta',
+      });
+      await setScrollTop(page, syntheticBranchScrollTop);
+      expect(await original.evaluate((element) => element.isConnected)).toBe(
+        false
+      );
+      await page.keyboard.up('Space');
+      await expect(source).toHaveAttribute('aria-selected', 'false');
+    });
+  }
+
+  test('a row can be reused after closing its context menu', async ({
+    page,
+  }) => {
+    const { source, replacement, jumpTop } = await prepareRowReplacement(page);
+    const original = await source.evaluateHandle((row) => row);
+    await source.click({ button: 'right' });
+    await expect(
+      page.locator('[data-test-sticky-keyboard-menu]')
+    ).toBeAttached();
+    await page.keyboard.press('Escape');
+    await setScrollTop(page, jumpTop);
+    expect(
+      await replacement.evaluate((row, old) => row === old, original)
+    ).toBe(true);
+  });
+
+  test('a row can be reused after releasing Space on another row', async ({
+    page,
+  }) => {
+    const { source, replacement, jumpTop } = await prepareRowReplacement(page);
+    const original = await source.evaluateHandle((row) => row);
+    await source.focus();
+    await page.keyboard.down('Space');
+    await page.keyboard.press('ArrowDown');
+    await expect(source).not.toBeFocused();
+    await page.keyboard.up('Space');
+    await setScrollTop(page, jumpTop);
+    expect(
+      await replacement.evaluate((row, old) => row === old, original)
+    ).toBe(true);
+  });
+
+  test('a scroll jump never reuses a button while Space is held on it', async ({
+    page,
+  }) => {
+    await gotoFixture(page, '?scenario=synthetic-branch');
+    await setScrollTop(page, syntheticBranchScrollTop);
+    const path = 'a1/b2/c1/d2/file_12';
+    const row = page.locator(`button[data-item-path="${path}"]`);
+    await row.focus();
+    const button = await row.evaluateHandle((element) => element);
+    await page.keyboard.down('Space');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowUp');
+    await expect(row).toBeFocused();
+    await setScrollTop(page, 0);
+    expect(await button.evaluate((element) => element.isConnected)).toBe(false);
+    await page.keyboard.up('Space');
+    expect((await sample(page)).focusedPath).toBe(path);
+  });
+
+  test('a second mouse button press cannot click a replacement file after a jump', async ({
+    page,
+  }) => {
+    const { replacement, x, y, height, jumpTop } =
+      await prepareRowReplacement(page);
+    await page.mouse.move(x, y + height);
+    await page.mouse.down({ button: 'middle' });
+    await page.mouse.move(x, y);
+    await page.mouse.down({ button: 'left' });
+    await setScrollTop(page, jumpTop);
+    await expect(replacement).toHaveCSS('pointer-events', 'auto');
+    await page.mouse.up({ button: 'left' });
+    await page.mouse.up({ button: 'middle' });
+
+    await expect(replacement).toHaveAttribute('aria-selected', 'false');
+    await replacement.click();
+    await expect(replacement).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('a scroll jump during pointerup cannot click the replacement file', async ({
+    page,
+  }) => {
+    const { source, replacement, jumpTop } = await prepareRowReplacement(page);
+    await page.evaluate((top) => {
+      document.addEventListener(
+        'pointerup',
+        () => {
+          window.__stickyKeyboardNavigationProbe!.setScrollTop(top);
+        },
+        { once: true }
+      );
+    }, jumpTop);
+
+    await source.click();
+    await expect(replacement).toHaveAttribute('aria-selected', 'false');
+    await expect(replacement).toHaveCSS('pointer-events', 'auto');
+    await replacement.click();
+    await expect(replacement).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('a new two-finger tap releases the previous row for reuse', async ({
+    browserName,
+    page,
+  }) => {
+    test.skip(browserName !== 'chromium', 'Multi-touch input requires CDP.');
+    const { source, replacement, x, y, height, jumpTop } =
+      await prepareRowReplacement(page);
+    const touchedRows = await source.evaluateHandle((row) => [
+      row,
+      row.nextElementSibling,
+    ]);
+    const cdp = await page.context().newCDPSession(page);
+    try {
+      await cdp.send('Emulation.setTouchEmulationEnabled', {
+        enabled: true,
+        maxTouchPoints: 2,
+      });
+      // Each gesture starts outside the tree, then a second finger taps a row.
+      const outside = { x: 1, y: 1, id: 1 };
+      for (const rowY of [y, y + height]) {
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchStart',
+          touchPoints: [outside],
+        });
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchStart',
+          touchPoints: [outside, { x, y: rowY, id: 2 }],
+        });
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchEnd',
+          touchPoints: [],
+        });
+      }
+    } finally {
+      await cdp.detach();
+    }
+    await setScrollTop(page, jumpTop);
+    const reused = await replacement.evaluate(
+      (row, [first, last]) => [row === first, last?.isConnected],
+      touchedRows
+    );
+    expect(reused).toEqual([true, false]);
+  });
+
+  test('the row menu follows hover and keyboard focus after a scroll jump', async ({
+    page,
+  }) => {
+    await gotoFixture(page, '?scenario=synthetic-branch');
+    await setScrollTop(page, syntheticBranchScrollTop);
+    const source = page.locator('button[data-item-path="a1/b2/c1/d2/file_12"]');
+    const path = 'a2/b2/c1/d2/file_12';
+    const target = page.locator(`button[data-item-path="${path}"]`);
+    await expect(source).toHaveCSS('pointer-events', 'auto');
+    const { x, y, height } = await source.evaluate((row) => {
+      const box = row.getBoundingClientRect();
+      return {
+        x: box.x + box.width / 2,
+        y: box.y + box.height / 2,
+        height: box.height,
+      };
+    });
+    await page.mouse.move(x, y);
+    await expect(source).toHaveAttribute('data-item-context-hover', 'true');
+
+    // The two top-level branches have 255 rows each. The matching file in
+    // the second branch lands at the same point under the mouse.
+    await setScrollTop(page, syntheticBranchScrollTop + 255 * height);
+    await expect(source).toHaveCount(0);
+    await expect(target).toHaveCSS('pointer-events', 'auto');
+    const trigger = page.locator('[data-type="context-menu-trigger"]');
+    await expect
+      .poll(
+        async () =>
+          (await trigger.isVisible()) ===
+          (await target.evaluate((row) => row.matches(':hover')))
+      )
+      .toBe(true);
+
+    await target.focus();
+    await page.keyboard.press('ArrowDown');
+    await expect
+      .poll(() =>
+        trigger.evaluate((button) => button.getBoundingClientRect().top)
+      )
+      .toBeGreaterThan(y);
+
+    await page.mouse.move(x + 1, y);
+    await expect(target).toHaveAttribute('data-item-context-hover', 'true');
+    await expect(trigger).toBeVisible();
+    // WebKit retargets the SVG icon to its shadow host in Playwright's locator check.
+    const box = await trigger.boundingBox();
+    expect(box).not.toBeNull();
+    await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
+    await expect(page.locator('[data-test-sticky-keyboard-menu]')).toHaveText(
+      `Menu for ${path}`
+    );
+  });
+
   test('ArrowDown from a non-first sticky folder focuses the next sticky folder without shifting the list', async ({
     page,
   }) => {
