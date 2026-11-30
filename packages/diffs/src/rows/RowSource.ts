@@ -189,9 +189,16 @@ function areTokensEqual(
   if (a === b) return true;
   if (a.length !== b.length) return false;
   for (let index = 0; index < a.length; index++) {
-    const [aChar, aColor, aText] = a[index];
-    const [bChar, bColor, bText] = b[index];
-    if (aChar !== bChar || aColor !== bColor || aText !== bText) return false;
+    const [aChar, aColor, aText, aStyle = 0] = a[index];
+    const [bChar, bColor, bText, bStyle = 0] = b[index];
+    if (
+      aChar !== bChar ||
+      aColor !== bColor ||
+      aText !== bText ||
+      aStyle !== bStyle
+    ) {
+      return false;
+    }
   }
   return true;
 }

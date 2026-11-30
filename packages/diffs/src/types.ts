@@ -19,6 +19,7 @@ export type {
 } from './highlighter/types';
 
 export type { CreatePatchOptions };
+export type { HighlightedToken } from '@pierre/highlights';
 /** @deprecated Use `CreatePatchOptions`. */
 export type CreatePatchOptionsNonabortable = JsdiffCreatePatchOptions;
 
@@ -102,8 +103,6 @@ export type FileDiffContentsLoader = (
 ) => Promise<FileDiffLoadedFiles>;
 
 export type HighlighterTypes = 'shiki-js' | 'shiki-wasm' | 'highlights';
-
-export type HighlightedToken = [char: number, fg: string, text: string];
 
 // Diffs accepts Shiki's bundled theme names and any additional theme name a
 // consumer registers through the highlighter/theming catalog.

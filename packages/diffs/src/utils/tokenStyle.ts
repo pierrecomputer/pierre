@@ -9,7 +9,7 @@ const htmlStyleCache = new WeakMap<Record<string, string>, string>();
  * htmlStyle objects are immutable and reused across tokens.
  */
 export function tokenStyle(
-  token: ThemedToken,
+  token: Partial<ThemedToken>,
   cacheHtmlStyle: boolean = false
 ): string {
   const { htmlStyle } = token;

@@ -292,6 +292,21 @@ describe('RowSource', () => {
     expect(source.additionRow(model, 2)).not.toBe(row);
   });
 
+  test('a font change refreshes a row even when its text and color match', () => {
+    const model = DiffModel.startEditSession(input);
+    const source = createSource(input, model);
+    const id = model.lineId(2);
+    source.setTokens(id, [[0, '', 'changed 3']]);
+    expect(source.setTokens(id, [[0, '', 'changed 3', 12]])).toBe(true);
+    expect(hastToHtml(source.additionRow(model, 2))).toBe(
+      '<div><span data-char="0" style="text-decoration:underline line-through">changed 3</span></div>'
+    );
+    expect(source.setTokens(id, [[0, '', 'changed 3']])).toBe(true);
+    expect(hastToHtml(source.additionRow(model, 2))).toBe(
+      '<div>changed 3</div>'
+    );
+  });
+
   test('tokens and plain rows for deleted lines are dropped', () => {
     const model = DiffModel.startEditSession(input);
     const source = createSource(input, model);
