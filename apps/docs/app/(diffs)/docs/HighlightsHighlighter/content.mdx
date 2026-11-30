@@ -243,11 +243,12 @@ callback when they complete.
 
 Read the initial viewport with `getLineTokens()` after construction.
 
-Both `update.lines` and the callback use `Map<number, HighlightedToken[]>`,
-where each token is `[character, color, text]`. These tuples contain colors from
-the first resolved theme.
+Both `update.lines` and the callback use `Map<number, HighlightedToken[]>`. Each
+tuple contains `[character, color, text]`. Tokens with font styles have a fourth
+field with the Shiki flags (italic 1, bold 2, underline 4, strikethrough 8). The
+first resolved theme supplies the color and font styles.
 
-Use `getLineTokens()` for font styles or token objects with multiple themes.
+Use `getLineTokens()` for token objects with multiple themes.
 
 `onDeferTokenize` can run synchronously, even before the constructor returns.
 The callback must not use the variable that will hold the instance.

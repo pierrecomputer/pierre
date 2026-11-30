@@ -183,11 +183,11 @@ export class HighlightsEditorTokenizer {
       tokens:
         tokens.length === 0
           ? [[0, '', '']]
-          : tokens.map((token) => [
-              token.offset,
-              token.color ?? '',
-              token.content,
-            ]),
+          : tokens.map(({ offset, color, content, fontStyle }) => {
+              const token: HighlightedToken = [offset, color ?? '', content];
+              if (fontStyle != null && fontStyle !== 0) token[3] = fontStyle;
+              return token;
+            }),
       bracketIgnoredRanges,
     };
   }

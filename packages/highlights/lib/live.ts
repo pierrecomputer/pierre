@@ -53,12 +53,17 @@ export interface LiveLineChange {
 }
 
 /**
- * One styled run: its UTF-16 start column, CSS color, and text.
+ * One run with its UTF-16 start column, CSS color, text, and optional font style.
  * Unstyled runs use the theme foreground, or `''` if none is defined.
- * Colors come from the first resolved theme. Use `getLineTokens` for
- * font styles or custom properties for multiple themes.
+ * The first resolved theme supplies the color and Shiki font style flags.
+ * Use `getLineTokens` for custom properties for multiple themes.
  */
-export type HighlightedToken = [char: number, fg: string, text: string];
+export type HighlightedToken = [
+  char: number,
+  fg: string,
+  text: string,
+  fontStyle?: number,
+];
 
 /**
  * A half-open `[startLine, endLine)` range in post-edit line numbers.
@@ -921,11 +926,15 @@ export class LiveTokenizer {
         const end = wide ? data[r * 2] : data[r] & 0xffffff;
         const hli = wide ? data[r * 2 + 1] : data[r] >>> 24;
         if (end > current.start) {
-          current.tokens.push([
+          const style = styles[hli];
+          const token: HighlightedToken = [
             current.start,
-            styles[hli]?.color ?? fg ?? '',
+            style?.color ?? fg ?? '',
             current.text.slice(current.start, end),
-          ]);
+          ];
+          if (style != null && style.fontStyle !== 0)
+            token[3] = style.fontStyle;
+          current.tokens.push(token);
           current.start = end;
         }
       }

@@ -2539,12 +2539,12 @@ void t.test(
 );
 
 void t.test(
-  'LiveTokenizer: update tuples use the theme foreground for unstyled runs',
+  'LiveTokenizer: update tuples preserve the theme foreground and font styles',
   () => {
     const live = new LiveTokenizer({
       lang: 'markdown',
       theme: pierreDark,
-      code: 'some *text* and `code` here',
+      code: 'some *text* and **bold**',
     });
     try {
       const update = live.applyEdits(
@@ -2559,16 +2559,13 @@ void t.test(
         ],
         { renderRange: [0, 1] }
       );
-      assert.deepEqual(
-        update.lines.get(0),
-        live
-          .getLineTokens(0)
-          .tokens.map((token) => [token.offset, token.color, token.content])
-      );
-      assert.equal(
-        update.lines.get(0)?.[0][1],
-        pierreDark.style['editor.foreground']
-      );
+      const fg = pierreDark.style['editor.foreground'];
+      assert.deepEqual(update.lines.get(0), [
+        [0, fg, 'more '],
+        [5, fg, '*text*', 1],
+        [11, fg, ' and '],
+        [16, fg, '**bold**', 2],
+      ]);
     } finally {
       live.dispose();
     }

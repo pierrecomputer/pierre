@@ -180,6 +180,54 @@ function rows(root: HTMLDivElement): Element[] {
 }
 
 for (const backend of backends) {
+  test(`${backend}: Markdown font styles survive an edit`, async () => {
+    const theme = 'github-light';
+    await getSharedHighlighter({
+      preferredHighlighter: backend,
+      themes: [theme],
+      langs: ['markdown'],
+    });
+    const dom = installDom();
+    const root = document.createElement('div');
+    document.body.append(root);
+    const file = new File({
+      theme,
+      preferredHighlighter: backend,
+      useTokenTransformer: true,
+    });
+    const editor = new Editor('file');
+    try {
+      file.render({
+        file: { name: 'tasks.md', contents: 'plain' },
+        fileContainer: root,
+      });
+      editor.edit(file);
+      await waitFor(() => editor.getText() === 'plain');
+      editor.applyEdits([
+        edit(0, '# Heading\n\n- [x] **Done** and *verified* ~~old~~', 0, 5),
+      ]);
+
+      const tokenStyle = (word: string) =>
+        [
+          ...root.shadowRoot!.querySelectorAll<HTMLSpanElement>(
+            '[data-line] [data-char]'
+          ),
+        ].find((span) => span.textContent.includes(word))?.style;
+      await waitFor(() => Boolean(tokenStyle('old')?.color));
+      if (backend === 'shiki-js') {
+        expect(tokenStyle('Heading')?.fontWeight).toBe('bold');
+        expect(tokenStyle('x')?.textDecoration).toBe('underline');
+      }
+      expect(tokenStyle('Done')?.fontWeight).toBe('bold');
+      expect(tokenStyle('verified')?.fontStyle).toBe('italic');
+      expect(tokenStyle('old')?.textDecoration).toBe('line-through');
+    } finally {
+      editor.cleanUp();
+      file.cleanUp();
+      dom.cleanup();
+    }
+  });
+
   for (const [name, scenario] of Object.entries(scenarios)) {
     test(`${backend}: rows match a fresh render after ${name}`, async () => {
       const highlighter = await getSharedHighlighter({

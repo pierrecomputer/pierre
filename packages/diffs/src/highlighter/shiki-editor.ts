@@ -607,11 +607,14 @@ function tokenizeLine(
     const metadata = rawTokens[2 * j + 1];
     if (resolveTokens) {
       const fg = EncodedTokenMetadata.getForeground(metadata);
-      resolvedTokens.push([
+      const token: HighlightedToken = [
         offset,
         colorMap[fg],
         lineText.slice(offset, nextOffset),
-      ]);
+      ];
+      const fontStyle = EncodedTokenMetadata.getFontStyle(metadata);
+      if (fontStyle !== 0) token[3] = fontStyle;
+      resolvedTokens.push(token);
     }
     if (
       collectBracketIgnoredRanges &&
