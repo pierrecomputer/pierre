@@ -357,11 +357,7 @@ export class SearchPanelWidget<TMatch = MatchRange> {
     this.#themeStyle.setAttribute(THEME_CSS_ATTRIBUTE, '');
     this.setUnsafeCSS(unsafeCSS);
 
-    // Hosts install the panel before its initial results can be delivered.
-    // An earlier input or refresh has already done that work; closing the
-    // panel also makes this deferred update obsolete. Select the initial query
-    // on mount so this frame never changes the user's later focus or input
-    // caret.
+    // An input or a mount callback may already have run the initial search.
     this.#initializeMatches = () => {
       if (matchesUpdated || this.#closed) {
         return;
@@ -404,14 +400,20 @@ export class SearchPanelWidget<TMatch = MatchRange> {
       if (this.#closed) return;
       containerElement.before(this.#host);
       emitState(true);
-      if (!this.#closed) queueRender(this.#initializeMatches);
     };
   }
 
   // Inserts the panel and reports its initial state. Separate from the
   // constructor so the host holds the panel before any callback can close it.
-  mount(): void {
-    this.#mount?.();
+  mount(options?: { deferInitialSearch?: boolean }): void {
+    if (this.#mount == null) return;
+    this.#mount();
+    if (this.#closed) return;
+    if (options?.deferInitialSearch === true) {
+      queueRender(this.#initializeMatches);
+    } else {
+      this.#initializeMatches();
+    }
   }
 
   getHostElement(): HTMLDivElement {

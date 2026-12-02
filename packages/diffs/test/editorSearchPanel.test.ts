@@ -90,6 +90,7 @@ function createWidget(
     defaultQuery?: string;
     mode?: SearchPanelOptions['mode'];
     selectCurrent?: boolean;
+    deferInitialSearch?: boolean;
   } = {}
 ): WidgetHarness {
   const { defaultQuery = '', mode, selectCurrent = true } = options;
@@ -139,7 +140,7 @@ function createWidget(
       closed = true;
     },
   });
-  widget.mount();
+  widget.mount({ deferInitialSearch: options.deferInitialSearch });
 
   const query = (selector: string) =>
     getSearchPanelRoot().querySelector<HTMLElement>(selector);
@@ -254,7 +255,7 @@ describe('SearchPanelWidget', () => {
   });
 
   test.each(['', 'foo'])(
-    'initializes query "%s" once and uses the host preferred match',
+    'initializes query "%s" once during mount and uses the host preferred match',
     async (defaultQuery) => {
       const dom = installDom();
       const searches: string[] = [];
@@ -283,7 +284,6 @@ describe('SearchPanelWidget', () => {
         });
         widget.mount();
         expect(widget.hasQuery()).toBe(defaultQuery !== '');
-        await waitForAnimationFrame();
         expect(searches).toEqual(defaultQuery === '' ? [] : ['foo']);
         expect(updates).toEqual([defaultQuery === '' ? [] : matches]);
         expect(
@@ -305,9 +305,10 @@ describe('SearchPanelWidget', () => {
         const harness = createWidget('foo foo', {
           defaultQuery,
           mode: 'replace',
+          deferInitialSearch: true,
         });
         try {
-          // Enter the query and navigate before the constructor's frame runs.
+          // Enter the query and navigate before the deferred search runs.
           harness.widget.focus();
           setInputValue(harness.input, 'foo');
           pressKey(harness.input, 'Enter');
@@ -349,6 +350,7 @@ describe('SearchPanelWidget', () => {
   test('closing before the initial frame prevents a late result update', async () => {
     const harness = createWidget('foo foo', {
       defaultQuery: 'foo',
+      deferInitialSearch: true,
     });
     try {
       harness.widget.close();

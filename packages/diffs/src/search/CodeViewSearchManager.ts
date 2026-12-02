@@ -175,12 +175,12 @@ export class CodeViewSearchManager<LAnnotation, Caret> {
       },
     });
     this.panel = panel;
-    // The panel runs its first search a frame from now. A scroll before then
-    // still comes after the query.
+    // Defer the first scan so a scroll immediately after openSearch can
+    // select the first match without jumping away from the requested viewport.
     if (panel.hasQuery()) {
       this.state.pendingNavigation = 'jump';
     }
-    panel.mount();
+    panel.mount({ deferInitialSearch: true });
     // The state callback may close the panel while it mounts.
     if (this.panel !== panel) {
       return;

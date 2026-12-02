@@ -24,7 +24,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
   type RefObject,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -134,7 +134,7 @@ function SearchPopup({ search, state, inputRef }: SearchPopupProps) {
 
   // React mounts the portal after the editor's open-time focus() call, so the
   // popup focuses its own input when it first renders.
-  useEffect(() => {
+  useLayoutEffect(() => {
     focusFindInput(inputRef.current);
   }, [inputRef]);
 

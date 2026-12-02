@@ -490,7 +490,7 @@ import type {
 import { File } from '@pierre/diffs/react';
 import {
   type RefObject,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -555,7 +555,7 @@ function SearchPopup({
 }) {
   // React mounts the portal after the editor's open-time focus() call, so
   // focus the input when the popup first renders.
-  useEffect(() => {
+  useLayoutEffect(() => {
     inputRef.current?.focus();
     inputRef.current?.select();
   }, [inputRef]);

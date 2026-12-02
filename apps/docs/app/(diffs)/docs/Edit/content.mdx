@@ -434,7 +434,8 @@ built-in one. Pierre keeps search, match highlighting, navigation, replacement,
 and undo; your UI calls the context and renders the state passed to `update`.
 The function runs each time the panel opens (Cmd/Ctrl+F, or Cmd/Ctrl+Alt+F for
 replace mode). You can call `search.setState()` inside the renderer to restore
-the query and search options; the editor searches after mounting the panel.
+the query and search options. The editor delivers the initial matches during
+mount.
 
 <DocsCodeExample {...editSearchPanelExample} />
 

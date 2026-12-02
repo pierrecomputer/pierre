@@ -2488,14 +2488,13 @@ async function createCustomSearchPanelFixture(
 }
 
 describe('Editor renderSearchPanel', () => {
-  test('initializes the query and search options inside the renderer', async () => {
+  test('applies renderer search options and paints matches before the shortcut returns', async () => {
     const fixture = await createCustomSearchPanelFixture('Foo foo', {
       onRender: (search) =>
         search.setState({ text: 'Foo', caseSensitive: true }),
     });
     try {
       fixture.pressKey({ key: 'f', code: 'KeyF', metaKey: true });
-      await wait(20);
 
       expect(fixture.element()?.isConnected).toBe(true);
       expect(fixture.states.at(-1)).toMatchObject({
