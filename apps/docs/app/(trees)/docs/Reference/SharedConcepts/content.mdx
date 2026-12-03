@@ -63,6 +63,33 @@ runtimes.
 | `initialVisibleRowCount`  | Optional first-render row budget before the browser measures height. | Tune SSR and hydration work without pinning steady-state size.               |
 | `unsafeCSS`               | Advanced CSS injection into the tree shadow root.                    | Narrow escape hatch when supported styling surfaces are not enough.          |
 
+#### Name truncation
+
+`nameTruncationPriority` controls which side of a file or folder name keeps
+space first. The default, `'end'`, favors the final extension or the end of an
+extensionless name. Choose `'start'` to favor the beginning instead. When space
+is tight, the browser clips the entire name from the opposite edge.
+
+With `flattenEmptyDirectories`, choose how a chain of folders shares space using
+`flattenedSegmentsTruncation`.
+
+- `'per-segment'` (default) shortens each folder individually.
+- `'keep-last'` shortens each parent individually before shortening the last
+  folder. Short parents keep their natural width.
+- `'end'` clips the entire path at the end.
+
+Narrow chains and chains longer than 12 folders use one ellipsis. In
+`'keep-last'` mode it appears at the start of the path to preserve the last
+folder. Visible folders remain individual drop targets, and renaming edits the
+last folder.
+
+Flattened display names, including context-menu names, use `a/b`. The tree adds
+2px of CSS spacing on each side of the slash. Canonical paths are unchanged. If
+you use `unsafeCSS`, the old `--truncate-*` marker properties have no effect.
+The browser draws the ellipsis in the label's text color. Row decorations are
+now inside the content section, so target `[data-item-section='decoration']`
+without assuming it is a direct child of the row.
+
 #### Tree-shape options
 
 The tree-shape options are `paths`, `preparedInput`, `initialExpansion`,

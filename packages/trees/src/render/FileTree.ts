@@ -6,6 +6,7 @@ import {
   isColoredBuiltInIconSet,
 } from '../builtInIcons';
 import {
+  ensureFileTreeStyles,
   FileTreeContainerLoaded,
   prepareFileTreeShadowRoot,
 } from '../components/web-components';
@@ -42,6 +43,7 @@ import type {
   FileTreeOptions,
   FileTreePublicId,
   FileTreeRemoveOptions,
+  FileTreeRenderOptions,
   FileTreeRenderProps,
   FileTreeResetOptions,
   FileTreeResetPreparedOptions,
@@ -190,10 +192,7 @@ export class FileTree
   readonly #searchFakeFocus: boolean;
   readonly #slotHost = new FileTreeManagedSlotHost();
   readonly #density: FileTreeDensityPreset;
-  readonly #viewOptions: Pick<
-    FileTreeOptions,
-    'initialVisibleRowCount' | 'itemHeight' | 'overscan' | 'stickyFolders'
-  >;
+  readonly #viewOptions: FileTreeRenderOptions;
   #fileTreeContainer: HTMLElement | undefined;
   #gitStatusState: FileTreeGitStatusState | null;
   #icons: FileTreeOptions['icons'];
@@ -232,6 +231,8 @@ export class FileTree
       searchBlurBehavior,
       searchFakeFocus,
       stickyFolders,
+      flattenedSegmentsTruncation,
+      nameTruncationPriority,
       unsafeCSS,
       initialVisibleRowCount,
       ...controllerOptions
@@ -253,6 +254,8 @@ export class FileTree
       itemHeight: this.#density.itemHeight,
       overscan,
       stickyFolders,
+      flattenedSegmentsTruncation,
+      nameTruncationPriority,
       initialVisibleRowCount,
     };
     this.#controller = new FileTreeController({
@@ -558,6 +561,20 @@ export class FileTree
     const host = this.#prepareHost(fileTreeContainer);
     const wrapper = this.#getOrCreateWrapper(host);
     this.#syncHeaderSlotContent();
+    // Preact hydration preserves server attributes. Reconcile cached marker
+    // markup normally so the old labels and inline fallback CSS get updated.
+    if (wrapper.querySelector('[data-truncate-grid]') != null) {
+      const shadow = host.shadowRoot;
+      const inlineStyle = shadow?.querySelector(
+        `style[${FILE_TREE_STYLE_ATTRIBUTE}]`
+      );
+      if (shadow != null && inlineStyle != null) {
+        inlineStyle.remove();
+        ensureFileTreeStyles(shadow);
+      }
+      renderFileTreeRoot(wrapper, this.#getViewProps());
+      return;
+    }
     hydrateFileTreeRoot(wrapper, this.#getViewProps());
   }
 
@@ -574,20 +591,14 @@ export class FileTree
     renderFileTreeRoot(wrapper, this.#getViewProps());
   }
 
-  #getInitialViewOptions(): {
-    initialViewportHeight: number;
-    itemHeight?: number;
-    overscan?: number;
-    stickyFolders?: boolean;
-  } {
+  #getInitialViewOptions() {
+    const { initialVisibleRowCount, ...options } = this.#viewOptions;
     return {
+      ...options,
       initialViewportHeight: resolveInitialViewportHeight({
-        initialVisibleRowCount: this.#viewOptions.initialVisibleRowCount,
-        itemHeight: this.#viewOptions.itemHeight,
+        initialVisibleRowCount,
+        itemHeight: options.itemHeight,
       }),
-      itemHeight: this.#viewOptions.itemHeight,
-      overscan: this.#viewOptions.overscan,
-      stickyFolders: this.#viewOptions.stickyFolders,
     };
   }
 
@@ -896,6 +907,8 @@ export function preloadFileTree(options: FileTreeOptions): FileTreeSsrPayload {
     searchBlurBehavior,
     searchFakeFocus,
     stickyFolders,
+    flattenedSegmentsTruncation,
+    nameTruncationPriority,
     unsafeCSS,
     initialVisibleRowCount,
     ...controllerOptions
@@ -946,6 +959,8 @@ export function preloadFileTree(options: FileTreeOptions): FileTreeSsrPayload {
       searchEnabled: search === true,
       searchFakeFocus: searchFakeFocus === true,
       stickyFolders,
+      flattenedSegmentsTruncation,
+      nameTruncationPriority,
       initialViewportHeight,
     })
   );

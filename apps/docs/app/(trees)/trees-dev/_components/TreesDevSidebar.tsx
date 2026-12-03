@@ -13,6 +13,7 @@ const DEMO_PAGES = [
   { slug: 'react', label: 'React' },
   { slug: 'responsiveness', label: 'Responsiveness' },
   { slug: 'density', label: 'Density' },
+  { slug: 'truncation', label: 'Truncation' },
   { slug: 'search', label: 'Search' },
   { slug: 'git-status', label: 'Git Status' },
   { slug: 'item-customization', label: 'Item Customization' },

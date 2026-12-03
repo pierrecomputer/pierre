@@ -11,7 +11,7 @@ import {
 } from 'preact/hooks';
 
 import { Icon } from '../components/Icon';
-import { MiddleTruncate, Truncate } from '../components/OverflowText';
+import { MiddleTruncate } from '../components/OverflowText';
 import {
   CONTEXT_MENU_SLOT_NAME,
   CONTEXT_MENU_TRIGGER_TYPE,
@@ -73,6 +73,12 @@ import {
   type FileTreeRowClickMode,
 } from './rowClickPlan';
 
+// Preserve spaces in labels without letting line breaks create extra rows.
+// Accessible names, path keys and rename values still use the original text.
+function singleLineName(name: string): string {
+  return name.replace(/\r\n?|\n/g, ' ');
+}
+
 function formatFlattenedSegments(
   row: FileTreeVisibleRow,
   renameInput: JSX.Element | null = null,
@@ -85,29 +91,29 @@ function formatFlattenedSegments(
   }
 
   return (
-    <span data-item-flattened-subitems>
-      {segments.map((segment, index) => {
-        const isLast = index === segments.length - 1;
-        return (
-          <Fragment key={segment.path}>
-            <span
-              data-item-flattened-subitem={segment.path}
-              data-item-flattened-subitem-drag-target={
-                dragTargetFlattenedSegmentPath === segment.path
-                  ? 'true'
-                  : undefined
-              }
-            >
-              {isLast && renameInput != null ? (
-                renameInput
-              ) : (
-                <Truncate>{segment.name}</Truncate>
-              )}
-            </span>
-            {index < segments.length - 1 ? ' / ' : ''}
-          </Fragment>
-        );
-      })}
+    <span data-item-flattened-path>
+      <span data-item-flattened-subitems>
+        {segments.map((segment, index) => {
+          const isLast = index === segments.length - 1;
+          return (
+            <Fragment key={segment.path}>
+              <span
+                data-item-flattened-subitem={segment.path}
+                data-item-flattened-subitem-drag-target={
+                  dragTargetFlattenedSegmentPath === segment.path
+                    ? 'true'
+                    : undefined
+                }
+              >
+                {isLast && renameInput != null
+                  ? renameInput
+                  : singleLineName(segment.name)}
+              </span>
+              {isLast ? null : '/'}
+            </Fragment>
+          );
+        })}
+      </span>
     </span>
   );
 }
@@ -119,13 +125,16 @@ function getFileTreeRowPath(row: FileTreeVisibleRow): string {
     : row.path;
 }
 
+// Browsers insert spaces between flex items when deriving an accessible
+// name. Name the row once so changing the truncation layout can't introduce
+// spaces inside a filename or around a path separator.
 function getFileTreeRowAriaLabel(row: FileTreeVisibleRow): string {
   const flattenedSegments = row.flattenedSegments;
   if (flattenedSegments == null || flattenedSegments.length === 0) {
     return row.name;
   }
 
-  return flattenedSegments.map((segment) => segment.name).join(' / ');
+  return flattenedSegments.map((segment) => segment.name).join('/');
 }
 
 type FileTreeViewLayoutState = {
@@ -843,6 +852,7 @@ function renderFileTreeRowContent(
     customDecoration = null,
     decorationLaneEnabled = false,
     dragTargetFlattenedSegmentPath = null,
+    nameTruncationPriority,
     gitDecoration = null,
     gitLaneActive = false,
     renameInput = null,
@@ -852,6 +862,7 @@ function renderFileTreeRowContent(
     customDecoration?: FileTreeRowDecoration | null;
     decorationLaneEnabled?: boolean;
     dragTargetFlattenedSegmentPath?: string | null;
+    nameTruncationPriority?: FileTreeViewProps['nameTruncationPriority'];
     gitDecoration?: FileTreeRowDecoration | null;
     gitLaneActive?: boolean;
     renameInput?: JSX.Element | null;
@@ -888,18 +899,22 @@ function renderFileTreeRowContent(
               dragTargetFlattenedSegmentPath
             )
           : (renameInput ?? (
-              <MiddleTruncate minimumLength={5} split="extension">
-                {row.name}
+              <MiddleTruncate
+                minimumLength={5}
+                split="extension"
+                priority={nameTruncationPriority}
+              >
+                {singleLineName(row.name)}
               </MiddleTruncate>
             ))}
+        {decorationLaneEnabled ? (
+          <div data-item-section="decoration">
+            {customDecoration != null
+              ? renderRowDecoration(customDecoration, resolveIcon)
+              : null}
+          </div>
+        ) : null}
       </div>
-      {decorationLaneEnabled ? (
-        <div data-item-section="decoration">
-          {customDecoration != null
-            ? renderRowDecoration(customDecoration, resolveIcon)
-            : null}
-        </div>
-      ) : null}
       {gitLaneActive ? (
         <div data-item-section="git">
           {renderRowDecoration(gitDecoration, resolveIcon)}
@@ -927,6 +942,7 @@ type FileTreeRenderedRowMode = FileTreeRowClickMode;
 // flow paths can share the same logical invariants by passing in a frame
 // with a different `registerButton` target.
 type FileTreeRenderRowFrame = {
+  nameTruncationPriority: FileTreeViewProps['nameTruncationPriority'];
   controller: FileTreeController;
   renameView: ReturnType<FileTreeController[typeof FILE_TREE_RENAME_VIEW]>;
   visualFocusPath: string | null;
@@ -1075,6 +1091,7 @@ function renderStyledRow(
       />
     );
   const rowContent = renderFileTreeRowContent(row, resolveIcon, {
+    nameTruncationPriority: frame.nameTruncationPriority,
     actionLaneEnabled,
     customDecoration,
     decorationLaneEnabled,
@@ -1242,6 +1259,8 @@ export function FileTreeView({
   searchFakeFocus = false,
   slotHost,
   stickyFolders = false,
+  flattenedSegmentsTruncation,
+  nameTruncationPriority,
   initialViewportHeight = FILE_TREE_DEFAULT_VIEWPORT_HEIGHT,
 }: FileTreeViewProps): JSX.Element {
   'use no memo';
@@ -3682,6 +3701,7 @@ export function FileTreeView({
   // for where each ref is registered, which is the invariant sticky reuse
   // depends on.
   const flowRowFrame: FileTreeRenderRowFrame = {
+    nameTruncationPriority,
     contextHoverPath: visualContextHoverPath,
     contextMenuButtonTriggerEnabled,
     contextMenuButtonVisibility,
@@ -3737,6 +3757,7 @@ export function FileTreeView({
           : undefined
       }
       data-file-tree-has-git-lane={gitLaneActive ? 'true' : undefined}
+      data-flattened-truncation={flattenedSegmentsTruncation}
       data-file-tree-virtualized-root="true"
       onDragLeave={dragAndDropEnabled ? handleTreeDragLeave : undefined}
       onDragOver={dragAndDropEnabled ? handleTreeDragOver : undefined}
