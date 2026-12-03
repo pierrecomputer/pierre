@@ -501,6 +501,7 @@ function SearchPopup({ search, inputRef }: {
   inputRef: (input: HTMLInputElement | null) => void;
 }) {
   const state = useSearchState(search);
+  const canReplace = state.canReplace && !state.searching && state.matchCount > 0;
   return (
     <div role="search">
       <input
@@ -539,8 +540,8 @@ function SearchPopup({ search, inputRef }: {
             value={state.replaceText}
             onChange={(e) => search.setState({ replaceText: e.target.value })}
           />
-          <button onClick={search.replace}>Replace</button>
-          <button onClick={search.replaceAll}>Replace all</button>
+          <button disabled={!canReplace} onClick={search.replace}>Replace</button>
+          <button disabled={!canReplace} onClick={search.replaceAll}>Replace all</button>
         </>
       )}
     </div>

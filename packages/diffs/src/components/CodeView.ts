@@ -91,11 +91,10 @@ export type CodeViewCreateEditorOptions<
 >;
 
 /**
- * Which items a search covers. `'focused'` scopes to the focused editor, or
- * keeps the current scope while the panel itself has focus, and otherwise
- * searches every item. `'all'` always searches every item. An item id scopes
- * to that item while it is an expanded edit-mode item, and otherwise falls
- * back to every item.
+ * When opening search, `'focused'` keeps the scope if the panel has focus or
+ * uses the focused editor. If neither has focus and the view's only item
+ * is a file, it uses that file's id. An item id scopes to an expanded edit-mode
+ * item. In all other cases, including `'all'`, search covers every item.
  */
 export type CodeViewSearchScope = 'focused' | 'all' | { itemId: string };
 

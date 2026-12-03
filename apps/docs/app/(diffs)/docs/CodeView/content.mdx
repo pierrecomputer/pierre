@@ -168,16 +168,14 @@ viewport fallback, offsets, and selection-state behavior.
 
 ### Search
 
-`CodeView` owns one find/replace panel for everything it renders, in place of
-the per-editor panel. Cmd/Ctrl+F opens it, Escape closes it, and Cmd/Ctrl+G and
-Shift+Cmd/Ctrl+G step through matches. Search covers every item unless an editor
-has focus; then it covers that editor alone and the replace row appears.
-Collapsed items and a diff's collapsed unchanged context are searched too, and
-landing on a match inside one expands it. Opening while the panel itself has
-focus keeps the current scope and query. A fresh panel scoped to an editor opens
-on that editor's selection when it stays on one line, or the word under its
-caret. A fresh panel that searches every item opens on the text selected in a
-code line, when the selection stays on that line.
+Cmd/Ctrl+F opens Find in `CodeView`, Escape closes it, and Cmd/Ctrl+G and
+Shift+Cmd/Ctrl+G step through matches. Find can search the whole view, including
+collapsed items and collapsed diff context. Navigating to a hidden match expands
+it. Opening Find from an editor limits the search to that item and enables
+replacement.
+
+Find can start with the selected text or the word under the caret. Pass `query`
+to `openSearch` to set the initial text explicitly.
 
 Configure the panel through `searchOptions`:
 
@@ -189,27 +187,15 @@ Configure the panel through `searchOptions`:
   preference always scrolls instantly.
 - `defaults` presets the case, whole-word, and regex toggles for a fresh panel.
   An open panel keeps whatever the user toggled.
-- `renderSearchPanel` accepts the same renderer as the editor's custom search
-  panel. CodeView slots your controls over the view and runs its own scoped,
-  incremental search. Use `search.setState({ text, regex: true })` for a regex
-  query. Read `search.getSnapshot()` for the initial state and call
-  `search.subscribe(listener)` for every subsequent snapshot or
-  `search.subscribe(s => s.matchCount, updateCount)` for count changes. Enable
-  replacement when `state.canReplace && !state.searching`.
 
-In React, pass `renderSearchPanel={(search, inputRef) => ...}` directly to
-`<CodeView>`. Attach `inputRef` to the Find input and use
-`useSearchState(search)` from `@pierre/diffs/react` for the full snapshot. Pass
-a selector to observe a specific value. A spinner can use
-`useSearchState(search, s => s.searching)`.
+To render your own controls, pass `renderSearchPanel` directly to `<CodeView>`
+in React or set `searchOptions.renderSearchPanel` in vanilla JS. See the
+[custom search panel example](#edit-mode-extend-the-editing-ui-search-panel).
 
-`onSearchStateChange` reports the query, options, shown mode, whether replace is
-available, the match count, the current match index, and `searching` after every
-change, and `undefined` when the panel closes. Large views search in background
-slices, starting with rendered items. Matches and counts arrive as items finish;
-`searching` becomes `false` when the count is final. Next and previous step
-through matches found so far. Replace actions are disabled until the scan
-finishes.
+`onSearchStateChange` reports the current search state after each change and
+`undefined` when the panel closes. While `searching` is true, `matchCount` can
+grow and users can navigate the matches found so far. Keep replacement disabled
+until the search finishes.
 
 Clicking a highlighted match makes it the current match. Clearing the query or
 closing find undoes any automatic jumps since you last scrolled, chose a match,

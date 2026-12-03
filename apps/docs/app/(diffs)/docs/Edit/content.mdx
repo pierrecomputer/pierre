@@ -432,7 +432,7 @@ or replace selected text, `applyEdits`, and `close`:
 Pass `renderSearchPanel={(search, inputRef) => ...}` to a React file, diff, or
 CodeView to render custom controls over the code. Attach `inputRef` to the Find
 input so Pierre can focus and select its query on mount and on keyboard focus
-requests. Each opening creates a fresh `SearchSession` with the seeded query.
+requests.
 
 Use `useSearchState(search, s => s.matchCount)` from `@pierre/diffs/react` in a
 counter, or select `s => s.matchCount > 0` in a navigation button. The hook

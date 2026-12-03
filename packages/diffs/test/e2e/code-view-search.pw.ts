@@ -1210,6 +1210,54 @@ test('refreshes search after typing and undo without a host update', async ({
   await expectSearchHighlights(line, 1);
 });
 
+test('Find can expand to Replace before the sole editor has focus', async ({
+  page,
+}) => {
+  await page.goto('/test/e2e/fixtures/code-view-search.html');
+  const root = page.locator('[data-code-view-root]');
+  const editor = root.locator('[contenteditable="true"]');
+  await expect(editor).toBeVisible();
+  const getText = () =>
+    page.evaluate(() => window.__codeView!.getEditor('file')!.getText());
+  const original = await getText();
+
+  for (const focusViewport of [false, true]) {
+    if (focusViewport) await root.focus();
+    await expect(editor).not.toBeFocused();
+    await page.evaluate(() =>
+      window.__codeView!.openSearch({ mode: 'find', query: 'github' })
+    );
+    const panel = root.locator('[data-search-panel-overlay]');
+    const input = panel.getByRole('textbox', { name: 'Search' });
+    await expect(input).toBeFocused();
+    await expect(panel.locator('[data-matches]')).toHaveText('1/4');
+    await panel.locator('[data-replace-toggle]').click();
+    const replacement = panel.getByRole('textbox', {
+      name: 'Replace',
+      exact: true,
+    });
+    await replacement.fill('updated');
+    await input.press('Enter');
+    await expect(panel.locator('[data-matches]')).toHaveText('2/4');
+    const destination = focusViewport ? root : page.locator('[data-outside]');
+    if (focusViewport) await destination.focus();
+    else await destination.click();
+    await expect(destination).toBeFocused();
+    await input.click();
+    await expect(panel.locator('[data-matches]')).toHaveText('2/4');
+    await expect(replacement).toBeVisible();
+    await expect(replacement).toHaveValue('updated');
+    await replacement.press('Enter');
+    expect(await getText()).toBe(
+      original.replace('github match at 126', 'updated match at 126')
+    );
+    await page.evaluate(() => window.__codeView!.getEditor('file')!.undo());
+    expect(await getText()).toBe(original);
+    await input.press('Escape');
+    await expect(panel).toHaveCount(0);
+  }
+});
+
 test('find from an editable CodeView uses its panel and reaches offscreen matches', async ({
   page,
 }) => {

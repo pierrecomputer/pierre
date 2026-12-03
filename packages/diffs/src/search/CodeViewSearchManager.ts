@@ -406,8 +406,8 @@ export class CodeViewSearchManager<LAnnotation, Caret> {
     this.markMatchesDirty();
   }
 
-  // Editor callbacks identify the owner. Document focus is only needed to
-  // clear scope when focus leaves the panel or moves to non-editor content.
+  // Editor callbacks identify the focused editor. Document focus also
+  // catches moves between the panel and controls outside the editor.
   private handleFocusIn = (event: FocusEvent): void => {
     this.blurredPanelControl = undefined;
     if (
@@ -450,14 +450,15 @@ export class CodeViewSearchManager<LAnnotation, Caret> {
         panel.focus();
       }
     }
-    if (this.panel !== panel || this.isPanelFocused()) {
+    if (this.panel !== panel) {
       return;
     }
-    this.setScope(
-      this.view.focusedEditor != null
-        ? { itemId: this.view.focusedEditor.id }
-        : undefined
-    );
+    // An open global search (including an explicit 'all') only narrows
+    // when an editor takes focus.
+    if (this.state.scope == null && this.view.focusedEditor == null) {
+      return;
+    }
+    this.setScope(this.resolveScope('focused'));
   };
 
   // A click on highlighted text picks the match without scrolling to it.
@@ -531,9 +532,14 @@ export class CodeViewSearchManager<LAnnotation, Caret> {
       if (this.isPanelFocused()) {
         return this.state.scope;
       }
-      return this.view.focusedEditor != null
-        ? { itemId: this.view.focusedEditor.id }
-        : undefined;
+      const { focusedEditor, items } = this.view;
+      if (focusedEditor != null) {
+        return { itemId: focusedEditor.id };
+      }
+      // A lone file has the same searchable text in either scope. A diff
+      // needs global search to include matches on its deleted side.
+      if (items.length !== 1 || items[0].item.type !== 'file') return undefined;
+      scope = { itemId: items[0].item.id };
     }
     const item = this.view.idToItem.get(scope.itemId);
     return item != null && this.view.isItemInEditMode(item)

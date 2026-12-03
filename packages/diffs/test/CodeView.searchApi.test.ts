@@ -254,6 +254,43 @@ describe('CodeView search API', () => {
     }
   });
 
+  test.each([
+    { reason: 'read-only', edit: false, collapsed: false, scope: 'focused' },
+    { reason: 'collapsed', edit: true, collapsed: true, scope: 'focused' },
+    { reason: 'explicit all', edit: true, collapsed: false, scope: 'all' },
+  ] as const)(
+    'keeps single-item search global for $reason',
+    async ({ edit, collapsed, scope }) => {
+      const dom = installDom();
+      const viewer = new CodeView({
+        useTokenTransformer: true,
+        createEditor: (type, options, key) => new Editor(type, options, key),
+      });
+      try {
+        const root = createRoot();
+        root.tabIndex = 0;
+        viewer.setup(root);
+        await renderItems(viewer, [
+          {
+            id: 'a',
+            type: 'file',
+            edit,
+            collapsed,
+            file: { name: 'a.txt', contents: 'target' },
+          },
+        ]);
+        viewer.openSearch({ scope });
+        expect(getSearchState(viewer).scope).toBeUndefined();
+        root.focus();
+        getSearchInput(root).focus();
+        expect(getSearchState(viewer).scope).toBeUndefined();
+      } finally {
+        viewer.cleanUp();
+        dom.cleanup();
+      }
+    }
+  );
+
   test('opens, scopes, navigates, and closes search programmatically', async () => {
     const dom = installDom();
     const viewer = new CodeView({
