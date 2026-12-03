@@ -25,6 +25,7 @@ import {
   type SearchParams,
 } from './index';
 import searchPanelCSS from './SearchPanelWidget.css?inline';
+import { createSearchSession, type SearchSession } from './SearchSession';
 
 export interface SearchResult<TMatch> {
   matches: TMatch[];
@@ -40,7 +41,7 @@ export interface SearchPanelReplaceHandlers<TMatch> {
   replaceAll: (matches: TMatch[], searchParams: SearchParams) => void;
 }
 
-/** Actions a search panel uses to drive the editor's search. */
+/** Actions a search panel uses to drive its host's search. */
 export interface SearchPanelContext {
   /**
    * Updates the query, search options, replace text, or mode. Changing the
@@ -57,15 +58,15 @@ export interface SearchPanelContext {
   close(): void;
 }
 
-/** Search panel UI returned from the editor's `renderSearchPanel` option. */
+/** Search panel UI returned from `renderSearchPanel`. */
 export interface SearchPanelView {
   /**
-   * Panel root. The editor slots it over the top of the code from the light
+   * Panel root. The host slots it over the top of the code from the light
    * DOM, so page styles apply. Position it with its own margins.
    */
   element: HTMLElement;
   /** Called with the latest search state after every change. */
-  update(state: SearchPanelState): void;
+  update?(state: SearchPanelState): void;
   /** Focus the find input and select its text on mount, mode switch, or focus restoration. */
   focus(): void;
   /** Called once when the panel closes, after its element is removed. */
@@ -74,14 +75,9 @@ export interface SearchPanelView {
 
 export interface SearchPanelOptions<TMatch = MatchRange> {
   containerElement: HTMLElement;
-  /**
-   * A custom panel from the editor's `renderSearchPanel` option and the light
-   * DOM host its element is slotted from. Omit to use the built-in panel.
-   */
-  customPanel?: {
-    render: (search: SearchPanelContext) => SearchPanelView;
-    host: HTMLElement;
-  };
+  renderSearchPanel?: (search: SearchSession) => SearchPanelView;
+  /** Forward the panel slot through the editor's enclosing shadow root. */
+  slotHost?: HTMLElement;
 
   themeCSS?: string;
   unsafeCSS?: string;
@@ -126,10 +122,12 @@ export class SearchPanelWidget<TMatch = MatchRange> {
   #initializeMatches: () => void;
   #mount?: () => void;
   #closed = false;
+  #disposeSession: () => void;
   #updateMatches?: (options?: { skipNavigation?: boolean }) => void;
   #applyMode?: (mode: SearchPanelMode) => void;
   #setReplaceHandlers?: (
-    handlers: SearchPanelReplaceHandlers<TMatch> | undefined
+    handlers: SearchPanelReplaceHandlers<TMatch> | undefined,
+    pending?: boolean
   ) => void;
   #navigate?: (findPrevious: boolean) => void;
   #setQuery?: (text: string) => void;
@@ -139,7 +137,8 @@ export class SearchPanelWidget<TMatch = MatchRange> {
   constructor(options: SearchPanelOptions<TMatch>) {
     const {
       containerElement,
-      customPanel,
+      renderSearchPanel,
+      slotHost,
       themeCSS,
       unsafeCSS,
       defaultQuery,
@@ -178,22 +177,16 @@ export class SearchPanelWidget<TMatch = MatchRange> {
 
     const getSearchParamsSnapshot = (): SearchParams => ({ ...searchParams });
 
-    const emitState = (focus = false) => {
-      if (this.#closed) {
-        return;
-      }
-      const state = {
-        ...getSearchParamsSnapshot(),
-        mode: normalizeMode(requestedMode),
-        canReplace: replaceHandlers != null,
-        matchCount: matches.all.length,
-        searching,
-        currentMatchIndex: matches.currentIndex,
-      };
-      this.#view?.update(state);
-      if (focus) this.#view?.focus();
-      if (!this.#closed) onStateChange?.(state);
-    };
+    const readState = (): SearchPanelState => ({
+      ...searchParams,
+      mode: normalizeMode(requestedMode),
+      canReplace: replaceHandlers != null,
+      matchCount: matches.all.length,
+      searching,
+      currentMatchIndex: matches.currentIndex,
+    });
+
+    const emitState = () => store.publish(readState());
 
     // A query the panel opens with is searching until its first results
     // arrive.
@@ -201,7 +194,9 @@ export class SearchPanelWidget<TMatch = MatchRange> {
 
     let matchesUpdated = false;
     const updateMatches = (options?: { skipNavigation?: boolean }) => {
-      if (this.#closed || (customPanel != null && this.#view == null)) return;
+      if (this.#closed || (renderSearchPanel != null && this.#view == null)) {
+        return;
+      }
       matchesUpdated = true;
       const result =
         searchParams.text !== ''
@@ -221,8 +216,9 @@ export class SearchPanelWidget<TMatch = MatchRange> {
       Object.assign(searchParams, params);
       requestedMode = mode ?? requestedMode;
       // A renderer may seed preferences before returning its view.
-      if (customPanel != null && this.#view == null) {
+      if (renderSearchPanel != null && this.#view == null) {
         searching = searchParams.text !== '';
+        emitState();
         return;
       }
       if (
@@ -287,16 +283,28 @@ export class SearchPanelWidget<TMatch = MatchRange> {
         return;
       }
 
-      const currentIndex = matches.currentIndex ?? 0;
-      if (matches.currentIndex == null) findNextMatch(false, true);
-      if (this.#closed) return;
-      const currentMatch = matches.all[currentIndex];
+      const currentMatch = matches.all[matches.currentIndex ?? 0];
+      if (matches.currentIndex == null) {
+        findNextMatch(false, true);
+        // A navigation subscriber can close Find or change the search target.
+        if (
+          this.#closed ||
+          searching ||
+          replace !== replaceHandlers ||
+          matches.currentIndex == null ||
+          matches.all[matches.currentIndex] !== currentMatch
+        )
+          return;
+      }
 
       const nextMatch = replace.replaceMatch(
         currentMatch,
         getSearchParamsSnapshot()
       );
 
+      if (this.#closed) {
+        return;
+      }
       // Collapse after the replacement so the next search pass advances.
       if (nextMatch !== undefined) {
         scrollToMatch(nextMatch, true);
@@ -332,14 +340,20 @@ export class SearchPanelWidget<TMatch = MatchRange> {
     this.#close = close;
 
     this.#hasReplaceHandlers = () => replaceHandlers != null;
-    this.#setReplaceHandlers = (handlers) => {
+    this.#setReplaceHandlers = (handlers, pending) => {
       replaceHandlers = handlers;
+      if (pending === true) {
+        matches.all = [];
+        matches.currentIndex = undefined;
+        searching = true;
+      }
       emitState();
     };
 
     this.#applyMode = (mode) => {
       requestedMode = mode;
-      emitState(true);
+      emitState();
+      this.#view?.focus();
     };
 
     this.#host = h('div', {
@@ -365,41 +379,52 @@ export class SearchPanelWidget<TMatch = MatchRange> {
       updateMatches();
     };
 
-    const context: SearchPanelContext = {
+    const store = createSearchSession(readState(), {
       setState,
       navigate: (direction) => this.navigate(direction === 'previous'),
       replace: replaceCurrentMatch,
       replaceAll: replaceAllMatches,
       close,
-    };
+    });
+    const { session } = store;
+    this.#disposeSession = store.dispose;
 
     this.#mount = () => {
       if (this.#closed) return;
       this.#mount = undefined;
       const panel = h('div', { dataset: 'searchPanel' }, shadowRoot);
-      if (customPanel != null) {
-        const view = customPanel.render(context);
+      if (renderSearchPanel != null) {
+        const view = renderSearchPanel(session);
         if (this.#closed) {
           view.element.remove();
           view.cleanup?.();
           return;
         }
         this.#view = view;
-        // Forward the editor's named slot through the widget's shadow root
-        // so the page owns and styles the custom element.
-        panel.append(h('slot', {}));
-        this.#host.append(h('slot', { name: 'search-panel' }));
+        panel.append(h('slot', { name: 'search-panel' }));
+        if (slotHost != null) {
+          this.#host.append(
+            h('slot', { name: 'search-panel', slot: 'search-panel' })
+          );
+        }
         view.element.slot = 'search-panel';
-        customPanel.host.append(view.element);
+        (slotHost ?? this.#host).append(view.element);
       } else {
-        const view = createDefaultSearchPanel(context, findNextMatch);
+        const view = createDefaultSearchPanel(session, findNextMatch);
         this.#view = view;
         this.#restoreFocus = view.restoreFocus;
         panel.append(view.element);
       }
       if (this.#closed) return;
       containerElement.before(this.#host);
-      emitState(true);
+      const report = (state: SearchPanelState) => {
+        this.#view?.update?.(state);
+        if (!this.#closed && session.getSnapshot() === state)
+          onStateChange?.(state);
+      };
+      session.subscribe(report);
+      report(session.getSnapshot());
+      this.#view?.focus();
     };
   }
 
@@ -488,9 +513,10 @@ export class SearchPanelWidget<TMatch = MatchRange> {
   }
 
   setReplaceHandlers(
-    handlers: SearchPanelReplaceHandlers<TMatch> | undefined
+    handlers: SearchPanelReplaceHandlers<TMatch> | undefined,
+    pending?: boolean
   ): void {
-    this.#setReplaceHandlers?.(handlers);
+    this.#setReplaceHandlers?.(handlers, pending);
   }
 
   // Tears the panel down the way the close button and Escape-in-input do: runs
@@ -506,6 +532,7 @@ export class SearchPanelWidget<TMatch = MatchRange> {
   cleanup(): void {
     if (this.#closed) return;
     this.#closed = true;
+    this.#disposeSession();
     const view = this.#view;
     this.#view = undefined;
     this.#restoreFocus = undefined;
@@ -801,6 +828,34 @@ function createDefaultSearchPanel(
     inputElement.focus();
     inputElement.select();
   };
+  // Move focus within the panel before hiding or disabling the control that
+  // owns it. Otherwise the browser can drop focus and end a file-scoped search.
+  const updateControls = (state: SearchPanelState) => {
+    const { mode, canReplace, searching } = state;
+    const showReplaceRow = mode === 'replace';
+    const disableNavigation = state.matchCount === 0;
+    if (
+      (disableNavigation && navElement.matches(':focus-within')) ||
+      (!canReplace && replaceToggleElement.matches(':focus')) ||
+      (!showReplaceRow &&
+        (replaceInputBox.matches(':focus-within') ||
+          replaceActionsElement.matches(':focus-within')))
+    ) {
+      inputElement.focus({ preventScroll: true });
+    } else if (searching && replaceActionsElement.matches(':focus-within')) {
+      replaceInputElement.focus({ preventScroll: true });
+    }
+    // A focus listener can synchronously publish a newer state.
+    if (latestState !== state) return;
+    replaceButton.disabled = searching;
+    replaceAllButton.disabled = searching;
+    prevButton.disabled = disableNavigation;
+    nextButton.disabled = disableNavigation;
+    gridElement.dataset.mode = mode;
+    gridElement.toggleAttribute('data-can-replace', canReplace);
+    replaceToggleElement.hidden = !canReplace;
+    replaceToggleElement.ariaExpanded = String(showReplaceRow);
+  };
   refreshMessages();
   return {
     element: h('div', { dataset: 'editorWidget', children: [gridElement] }),
@@ -810,14 +865,6 @@ function createDefaultSearchPanel(
     update(state) {
       latestState = state;
       renderCount(state);
-      replaceButton.disabled = state.searching;
-      replaceAllButton.disabled = state.searching;
-      prevButton.disabled = state.matchCount === 0;
-      nextButton.disabled = state.matchCount === 0;
-      gridElement.dataset.mode = state.mode;
-      gridElement.toggleAttribute('data-can-replace', state.canReplace);
-      replaceToggleElement.hidden = !state.canReplace;
-      replaceToggleElement.ariaExpanded = String(state.mode === 'replace');
       if (inputElement.value !== state.text) {
         inputElement.value = state.text;
       }
@@ -827,6 +874,7 @@ function createDefaultSearchPanel(
       caseSensitiveToggle.ariaPressed = String(state.caseSensitive);
       wholeWordToggle.ariaPressed = String(state.wholeWord);
       regexToggle.ariaPressed = String(state.regex);
+      updateControls(state);
     },
   };
 }

@@ -6,19 +6,18 @@ import {
   dequeueRender,
   queueRender,
 } from '../managers/UniversalRenderingManager';
+import type { SearchSession } from '../search';
 import {
   buildSearchReplacementText,
   type MatchRange,
   type SearchPanelMode,
   type SearchParams,
 } from '../search';
-import { revealMatchHorizontally } from '../search/revealMatchHorizontally';
 import {
   SearchHighlighter,
   type SearchHighlightRange,
 } from '../search/SearchHighlighter';
 import {
-  type SearchPanelContext,
   type SearchPanelView,
   SearchPanelWidget,
   type SearchResult,
@@ -39,6 +38,7 @@ import { getComposedSelectionRange } from '../utils/getComposedSelectionRange';
 import { getFiletypeFromFileName } from '../utils/getFiletypeFromFileName';
 import { isGutterUtilityPath } from '../utils/isGutterUtilityPath';
 import { normalizeLineBreaks } from '../utils/lineEndings';
+import { revealHorizontally } from '../utils/revealHorizontally';
 import { roundToDevicePixel } from '../utils/roundToDevicePixel';
 import { cloneRetainedDiffSessionSnapshot } from './cloneRetainedDiffSessionSnapshot';
 import {
@@ -179,6 +179,7 @@ export type {
 } from './editPrediction';
 
 export type {
+  SearchSession,
   SearchPanelMode,
   SearchPanelState,
   SearchParams,
@@ -211,6 +212,10 @@ function createFullDocumentChange(
     },
   };
 }
+
+// FIXME(amadeus): This shouldn't exist, we need to figure out a solution for
+// properly identifying where the panel is and if it needs to be avoided lol
+const SEARCH_SCROLL_MARGIN = 48;
 
 interface ViewportBounds {
   top: number;
@@ -398,7 +403,7 @@ export interface EditorOptions<EType extends EditorType, LAnnotation, Caret> {
    * of the code from the light DOM, so page styles apply to it. The editor
    * keeps search, highlighting, navigation, replacement, and undo.
    */
-  renderSearchPanel?: (search: SearchPanelContext) => SearchPanelView;
+  renderSearchPanel?: (search: SearchSession) => SearchPanelView;
   /**
    * Render an externally owned caret at its normalized document position.
    */
@@ -4328,7 +4333,7 @@ export class Editor<
 
   #scrollToPrimaryCaret(
     noFocus = false,
-    scrollPosition: ScrollLogicalPosition = 'nearest'
+    scrollPosition: 'nearest' | 'center' = 'nearest'
   ) {
     const primarySelection = this.#selections?.at(-1);
     if (primarySelection === undefined) {
@@ -4338,10 +4343,7 @@ export class Editor<
     if (this.#virtualizedInstance !== undefined) {
       this.#requestCaretReveal(scrollPosition);
     } else if (primaryCaretElement !== undefined) {
-      primaryCaretElement.scrollIntoView({
-        block: scrollPosition,
-        inline: 'nearest',
-      });
+      this.#revealCaret(primaryCaretElement, scrollPosition);
     } else {
       const pos = getCaretPosition(primarySelection);
       this.#scrollToLine(pos.line, pos.character, noFocus);
@@ -4395,7 +4397,7 @@ export class Editor<
   // caret as thousands of pixels tall once the host is scrolled down, which
   // mis-scrolls the caret line (e.g. pinning it to the viewport bottom).
   #getScrollMargin() {
-    const top = this.#searchPanel !== undefined ? 48 : 0;
+    const top = this.#searchPanel !== undefined ? SEARCH_SCROLL_MARGIN : 0;
     const start = this.#getGutterWidth() + this.#metrics.ch;
     const end = this.#metrics.ch;
     return `${top}px ${end}px 0 ${start}px`;
@@ -4442,7 +4444,7 @@ export class Editor<
     const virtualCaret = this.#createVirtualCaret();
     virtualCaret.style.top = approximateLineY + 'px';
     this.#fileContainer?.shadowRoot?.appendChild(virtualCaret);
-    virtualCaret.scrollIntoView({ block: 'center', inline: 'nearest' });
+    this.#revealCaret(virtualCaret, 'center');
     virtualCaret.remove();
 
     if (
@@ -4467,7 +4469,7 @@ export class Editor<
   #scrollCaretIntoView(
     line: number,
     char: number,
-    block: ScrollLogicalPosition
+    block: 'nearest' | 'center'
   ): boolean {
     if (!this.#isRendering || this.#getLineElement(line) === undefined) {
       return false;
@@ -4478,13 +4480,43 @@ export class Editor<
       this.#getLineY(line) + wrapLine * this.#metrics.lineHeight + 'px';
     virtualCaret.style.left = left + 'px';
     this.#overlayElement?.appendChild(virtualCaret);
-    virtualCaret.scrollIntoView({ block, inline: 'nearest' });
+    this.#revealCaret(virtualCaret, block);
     virtualCaret.remove();
     return true;
   }
 
-  // A temporary one-line element that native scrollIntoView can target in
-  // place of a caret that is not rendered.
+  // Native scrollIntoView can move every ancestor. A nested editor owns
+  // vertical movement within its viewport and horizontal movement in its column.
+  #revealCaret(caret: HTMLElement, block: 'center' | 'nearest') {
+    const viewport = this.#getScrollViewport();
+    if (!(viewport instanceof HTMLElement)) {
+      caret.scrollIntoView({ block, inline: 'nearest' });
+      return;
+    }
+
+    const row = caret.getBoundingClientRect();
+    if (row.height === 0) return;
+    const top = viewport.getBoundingClientRect().top + viewport.clientTop;
+    const margin = this.#searchPanel != null ? SEARCH_SCROLL_MARGIN : 0;
+    const fromTop = row.top - margin - top;
+    const fromBottom = row.bottom - (top + viewport.clientHeight);
+    let delta = 0;
+    if (block === 'center') {
+      delta = (fromTop + fromBottom) / 2;
+    } else if (fromTop < 0 && fromBottom < 0) {
+      delta = Math.max(fromTop, fromBottom);
+    } else if (fromTop > 0 && fromBottom > 0) {
+      delta = Math.min(fromTop, fromBottom);
+    }
+    revealHorizontally(caret, this.#metrics.ch);
+    if (delta !== 0)
+      viewport.scrollTo({
+        top: viewport.scrollTop + delta,
+        behavior: 'instant',
+      });
+  }
+
+  // A temporary one-line element for a caret that is not rendered.
   #createVirtualCaret(): HTMLElement {
     return h('div', {
       style: {
@@ -6654,7 +6686,7 @@ export class Editor<
       if (this.#pendingSearchHorizontalReveal) {
         const range = highlighter.currentMatchRange;
         this.#pendingSearchHorizontalReveal =
-          range == null || !revealMatchHorizontally(range);
+          range == null || !revealHorizontally(range);
       }
     }
   }
@@ -6780,10 +6812,8 @@ export class Editor<
 
     const renderSearchPanel = this.#options.renderSearchPanel;
     const searchPanel = new SearchPanelWidget({
-      customPanel:
-        renderSearchPanel !== undefined
-          ? { render: renderSearchPanel, host: fileContainer }
-          : undefined,
+      renderSearchPanel,
+      slotHost: fileContainer,
       containerElement: preElement,
       unsafeCSS: this.#fileInstance?.options.unsafeCSS,
       defaultQuery,
@@ -7336,10 +7366,8 @@ export class Editor<
           this.#requestCaretReveal('nearest');
         } else if (this.#primaryCaretElement !== undefined) {
           requestAnimationFrame(() => {
-            this.#primaryCaretElement?.scrollIntoView({
-              block: 'nearest',
-              inline: 'nearest',
-            });
+            if (this.#primaryCaretElement != null)
+              this.#revealCaret(this.#primaryCaretElement, 'nearest');
           });
         } else if (newSelections.length > 0) {
           const pos = getCaretPosition(newSelections.at(-1)!);

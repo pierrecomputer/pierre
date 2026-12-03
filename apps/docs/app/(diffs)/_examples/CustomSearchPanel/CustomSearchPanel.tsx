@@ -1,13 +1,11 @@
 'use client';
 
 import {
-  type EditorOptions,
   resolveEditorCommandFromKeyboardEvent,
   resolveFindAgainShortcut,
-  type SearchPanelContext,
-  type SearchPanelState,
+  type SearchSession,
 } from '@pierre/diffs/edit';
-import { File } from '@pierre/diffs/react';
+import { File, useSearchState } from '@pierre/diffs/react';
 import type { PreloadedFileResult } from '@pierre/diffs/ssr';
 import {
   IconArrowShort,
@@ -23,9 +21,7 @@ import {
 import {
   type KeyboardEvent,
   type ReactNode,
-  type RefObject,
-  useLayoutEffect,
-  useMemo,
+  useCallback,
   useRef,
   useState,
 } from 'react';
@@ -46,46 +42,8 @@ interface CustomSearchPanelProps {
   prerenderedFile: PreloadedFileResult<undefined, undefined>;
 }
 
-// An open search panel: the element the editor slots over the code, the
-// actions that drive Pierre's search, and the latest state the editor pushed.
-interface OpenSearchPanel {
-  element: HTMLElement;
-  search: SearchPanelContext;
-  state: SearchPanelState;
-}
-
-// Focuses the find input and selects its query so typing replaces it.
-function focusFindInput(input: HTMLInputElement | null) {
-  input?.focus();
-  input?.select();
-}
-
 export function CustomSearchPanel({ prerenderedFile }: CustomSearchPanelProps) {
-  const [panel, setPanel] = useState<OpenSearchPanel>();
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  // The editor calls renderSearchPanel when find opens (Cmd/Ctrl+F). The
-  // returned element lives in the page's light DOM, so the popup portaled into
-  // it below uses the site's own components and styles. `mx-auto` moves it
-  // from the built-in top-right spot to the top center of the code, and the
-  // width keeps a gutter on narrow screens. It is also the container the
-  // popup's layout queries.
-  const editorOptions = useMemo<EditorOptions<'file', undefined, undefined>>(
-    () => ({
-      renderSearchPanel(search) {
-        const element = document.createElement('div');
-        element.className = '@container mx-auto w-[min(30rem,100%_-_2rem)]';
-        return {
-          element,
-          update: (state) => setPanel({ element, search, state }),
-          focus: () => focusFindInput(inputRef.current),
-          cleanup: () => setPanel(undefined),
-        };
-      },
-    }),
-    []
-  );
-
+  const [panelHost, setPanelHost] = useState<HTMLDivElement | null>(null);
   return (
     <div className="space-y-5">
       <FeatureHeader
@@ -95,48 +53,57 @@ export function CustomSearchPanel({ prerenderedFile }: CustomSearchPanelProps) {
           <>
             Replace the editor&apos;s find panel with your own UI through{' '}
             <code>renderSearchPanel</code>. Diffs keeps search, highlighting,
-            navigation, replacement, and undo; your panel renders in the
+            navigation, replacement, and undo. Your panel renders in the
             page&apos;s light DOM, so it uses your app&apos;s styles. Click into
             the code and press <kbd>⌘F</kbd> (or <kbd>⌘⌥F</kbd> to replace).
           </>
         }
       />
-      <File
-        {...prerenderedFile}
-        className="diff-container max-h-[420px] overflow-auto"
-        edit
-        editorOptions={editorOptions}
-      />
-      {panel != null &&
-        createPortal(
-          <SearchPopup
-            search={panel.search}
-            state={panel.state}
-            inputRef={inputRef}
-          />,
-          panel.element
-        )}
+      <div className="diff-container relative">
+        <div
+          ref={setPanelHost}
+          className="pointer-events-none absolute inset-x-0 top-4 z-10"
+        />
+        <div className="isolate max-h-[420px] overflow-auto">
+          <File
+            {...prerenderedFile}
+            edit
+            renderSearchPanel={(search, inputRef) =>
+              panelHost != null &&
+              createPortal(
+                <div className="@container pointer-events-auto mx-auto w-[min(30rem,100%_-_2rem)]">
+                  <SearchPopup search={search} inputRef={inputRef} />
+                </div>,
+                panelHost
+              )
+            }
+          />
+        </div>
+      </div>
     </div>
   );
 }
 
 interface SearchPopupProps {
-  search: SearchPanelContext;
-  state: SearchPanelState;
-  inputRef: RefObject<HTMLInputElement | null>;
+  search: SearchSession;
+  inputRef: (input: HTMLInputElement | null) => void;
 }
 
 // App-styled find/replace popup. Every action goes through `search`, so
 // matching, navigation, and replacement behave exactly like the built-in panel.
-function SearchPopup({ search, state, inputRef }: SearchPopupProps) {
+function SearchPopup({ search, inputRef }: SearchPopupProps) {
+  const state = useSearchState(search);
   const { matchCount, currentMatchIndex } = state;
   const hasMatches = matchCount > 0;
 
-  // React mounts the portal after the editor's open-time focus() call, so the
-  // popup focuses its own input when it first renders.
-  useLayoutEffect(() => {
-    focusFindInput(inputRef.current);
-  }, [inputRef]);
+  const findInput = useRef<HTMLInputElement | null>(null);
+  const attachInput = useCallback(
+    (node: HTMLInputElement | null) => {
+      findInput.current = node;
+      inputRef(node);
+    },
+    [inputRef]
+  );
 
   // Keep the built-in input shortcuts, including IME confirmation, while
   // letting the app own the panel's controls and focus.
@@ -164,14 +131,14 @@ function SearchPopup({ search, state, inputRef }: SearchPopupProps) {
         search.setState({
           mode: command === 'openSearchReplacePanel' ? 'replace' : 'find',
         });
-        focusFindInput(inputRef.current);
+        findInput.current?.focus();
+        findInput.current?.select();
       }
     };
 
   return (
-    // The slotted element inherits color and font from the editor, so the
-    // popup sets its own. Three columns keep the find and replace inputs the
-    // same width; narrow popups move each row's actions under its input.
+    // Three columns keep the find and replace inputs the same width.
+    // Narrow popups move each row's actions under its input.
     <div className="bg-background/95 text-foreground grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1 rounded-xl border p-1.5 font-sans shadow-lg backdrop-blur @max-md:grid-cols-[auto_minmax(0,1fr)]">
       <Button
         variant="ghost"
@@ -196,7 +163,7 @@ function SearchPopup({ search, state, inputRef }: SearchPopupProps) {
           <IconSearch size={14} />
         </InputGroupIcon>
         <InputGroupInput
-          ref={inputRef}
+          ref={attachInput}
           className="h-8 pr-20 pl-9"
           placeholder="Find"
           value={state.text}

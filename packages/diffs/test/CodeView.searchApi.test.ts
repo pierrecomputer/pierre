@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 
-import type { SearchPanelState } from '../src';
+import type { SearchPanelContext, SearchPanelState } from '../src';
 import { CodeView, type CodeViewOptions } from '../src/components/CodeView';
 import { Editor } from '../src/editor/editor';
 import {
   disposeHighlighter,
   getSharedHighlighter,
 } from '../src/highlighter/shared_highlighter';
+import type { SearchPanelSlot } from '../src/search/SearchPanelSlot';
 import {
   dispatchEscape,
   dispatchFindAgain,
@@ -42,6 +43,77 @@ afterAll(async () => {
 });
 
 describe('CodeView search API', () => {
+  test('a custom panel searches and replaces regex captures in the focused file', async () => {
+    const dom = installDom();
+    const input = document.createElement('input');
+    const states: SearchPanelState[] = [];
+    let search: SearchPanelContext | undefined;
+    const viewer = new CodeView({
+      useTokenTransformer: true,
+      createEditor: (type, options, key) => new Editor(type, options, key),
+      searchOptions: {
+        renderSearchPanel(context) {
+          search = context;
+          context.setState({
+            text: 'item(\\d)',
+            regex: true,
+            replaceText: 'row$1',
+          });
+          return {
+            element: input,
+            update: (state) => states.push(state),
+            focus: () => input.focus(),
+          };
+        },
+      },
+    });
+    try {
+      const root = createRoot();
+      viewer.setup(root);
+      await renderItems(viewer, [
+        {
+          id: 'a',
+          type: 'file',
+          edit: true,
+          file: { name: 'a.txt', contents: 'item1 item2' },
+        },
+        {
+          id: 'b',
+          type: 'file',
+          edit: true,
+          file: { name: 'b.txt', contents: 'item3' },
+        },
+      ]);
+      const content = getEditorContent(viewer, 'a');
+      content.focus();
+      dispatchPrimaryFind(content);
+      expect(document.activeElement).toBe(input);
+      expect(input.assignedSlot?.name).toBe('search-panel');
+      expect(states.at(-1)?.searching).toBe(true);
+      await waitFor(() => states.at(-1)?.searching === false);
+      expect(states.at(-1)).toMatchObject({
+        regex: true,
+        canReplace: true,
+        matchCount: 2,
+        currentMatchIndex: 0,
+      });
+
+      search!.navigate('next');
+      expect(states.at(-1)?.currentMatchIndex).toBe(1);
+      search!.replaceAll();
+      expect(viewer.getEditor('a')?.getText()).toBe('row1 row2');
+      expect(viewer.getEditor('b')?.getText()).toBe('item3');
+      dispatchEscape(input);
+      expect(viewer.isSearchOpen()).toBe(false);
+      expect(input.isConnected).toBe(false);
+      const editorRoot = content.getRootNode() as ShadowRoot;
+      await waitFor(() => editorRoot.activeElement === content);
+    } finally {
+      viewer.cleanUp();
+      dom.cleanup();
+    }
+  });
+
   test('opens a find-only panel from the primary find shortcut', async () => {
     const dom = installDom();
     const viewer = new CodeView();
@@ -326,7 +398,12 @@ describe('CodeView search API', () => {
 
       viewer.scrollTo({ type: 'item', id: 'far', behavior: 'instant' });
       await waitFor(() => viewer.getEditor('far') != null);
-      await waitFor(() => grid.dataset.mode === 'replace');
+      await waitFor(
+        () =>
+          grid.dataset.mode === 'replace' &&
+          grid.querySelector<HTMLButtonElement>('button[title="Replace"]')
+            ?.disabled === false
+      );
       expect(getSearchState(viewer).scope).toEqual({ itemId: 'far' });
       expect(getSearchState(viewer).matches).toHaveLength(1);
       fillReplace(root, 'done');
@@ -396,19 +473,23 @@ describe('CodeView search API', () => {
         .click();
       expect(last()).toMatchObject({ caseSensitive: true });
 
-      // A scope change reports nothing until its matches are refreshed, so
-      // no snapshot pairs the new scope with the old counts.
+      // Switching scope discards the old count before the deferred refresh.
       const beforeScope = states.length;
       getEditorContent(viewer, 'a').focus();
       viewer.openSearch();
-      expect(states.length).toBe(beforeScope);
+      expect(last()).toMatchObject({
+        searching: true,
+        matchCount: 0,
+        currentMatchIndex: undefined,
+      });
       await wait(0);
       expect(states.length).toBeGreaterThan(beforeScope);
+      expect(last()).toMatchObject({ searching: false, matchCount: 2 });
       for (const state of states.slice(beforeScope)) {
         expect(state).toMatchObject({
           canReplace: true,
           mode: 'replace',
-          matchCount: 2,
+          matchCount: state?.searching === true ? 0 : 2,
         });
       }
 
@@ -940,4 +1021,57 @@ describe('CodeView search API', () => {
       dom.cleanup();
     }
   });
+});
+
+test('the slot coordinator publishes the Find destination only on open and close', async () => {
+  const dom = installDom();
+  const viewer = new CodeView({
+    renderCodeViewHeader: () => document.createElement('span'),
+    onSearchStateChange(state) {
+      if (state?.text === 'cancel during mount') {
+        viewer.closeSearch();
+        viewer.openSearch({ query: 'reopened' });
+      }
+    },
+  });
+  const slots: (SearchPanelSlot | undefined)[] = [];
+  viewer.setSlotCoordinator({
+    hasHeaderRenderers: false,
+    hasGutterRenderer: false,
+    hasAnnotationRenderer: false,
+    hasSearchPanelRenderer: true,
+    onSnapshotChange(snapshot) {
+      slots.push(snapshot?.searchPanel);
+      if (snapshot?.searchPanel != null)
+        expect(snapshot.searchPanel.element.isConnected).toBe(true);
+    },
+  });
+  try {
+    viewer.setup(createRoot());
+    await renderItems(viewer, [
+      { id: 'a', type: 'file', file: { name: 'a.txt', contents: 'bar bar' } },
+    ]);
+    slots.length = 0;
+    viewer.openSearch({ query: 'foo' });
+    const slot = slots[0]!;
+    expect(slot.search.getSnapshot().text).toBe('foo');
+    slot.search.setState({ text: 'bar' });
+    slot.search.navigate('next');
+    viewer.openSearch({ mode: 'find' });
+    viewer.render(true);
+    expect(slot.search.getSnapshot().matchCount).toBe(2);
+    expect(slots).toHaveLength(1);
+    slot.search.close();
+    expect(slots).toHaveLength(2);
+    expect(slots[1]).toBeUndefined();
+    expect(slot.element.isConnected).toBe(false);
+    viewer.openSearch({ query: 'cancel during mount' });
+    expect(slots).toHaveLength(3);
+    expect(slots[2]!.search.getSnapshot().text).toBe('reopened');
+    expect(slots[2]!.search).not.toBe(slot.search);
+    expect(slots[2]!.element).not.toBe(slot.element);
+  } finally {
+    viewer.cleanUp();
+    dom.cleanup();
+  }
 });

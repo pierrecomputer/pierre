@@ -4,6 +4,7 @@ import { PieceTable } from '../src/editor/pieceTable';
 import { TextDocument } from '../src/editor/textDocument';
 import type { ResolvedTextEdit } from '../src/editor/types';
 import { i18n } from '../src/i18n/I18n';
+import type { SearchSession } from '../src/search';
 import type { MatchRange, SearchPanelState, SearchParams } from '../src/search';
 import { buildSearchReplacementText } from '../src/search';
 import {
@@ -1643,19 +1644,17 @@ function mountCustomPanel(contents: string): CustomPanelHarness {
   const panel = new SearchPanelWidget({
     search: (params) => ({ matches: textDocument.search(params) }),
     containerElement: preElement,
-    customPanel: {
-      host,
-      render: (context) => {
-        search = context;
-        return {
-          element,
-          update: (state) => states.push(state),
-          focus: () => {},
-          cleanup: () => {
-            cleanupCount++;
-          },
-        };
-      },
+    slotHost: host,
+    renderSearchPanel: (context) => {
+      search = context;
+      return {
+        element,
+        update: (state) => states.push(state),
+        focus: () => {},
+        cleanup: () => {
+          cleanupCount++;
+        },
+      };
     },
     defaultQuery: '',
     scrollToMatch: () => {},
@@ -1742,4 +1741,84 @@ describe('custom search panel', () => {
       harness.cleanup();
     }
   });
+});
+
+test('a session publishes immutable progress and only notifies changed selections', () => {
+  const dom = installDom();
+  let search!: SearchSession;
+  let count = 0;
+  let searching = true;
+  const counts: number[] = [];
+  const enabled: boolean[] = [];
+  const queries: string[] = [];
+  const pending: boolean[] = [];
+  const objects: { count: number }[] = [];
+  const states: SearchPanelState[] = [];
+  const panel = new SearchPanelWidget({
+    containerElement: document.createElement('pre'),
+    defaultQuery: 'seed',
+    renderSearchPanel(session) {
+      search = session;
+      expect(search.getSnapshot()).toMatchObject({
+        text: 'seed',
+        searching: true,
+      });
+      search.subscribe(
+        (s) => s.matchCount,
+        (value) => counts.push(value)
+      );
+      search.subscribe(
+        (s) => s.matchCount > 0,
+        (value) => enabled.push(value)
+      );
+      search.subscribe(
+        (s) => s.text,
+        (value) => queries.push(value)
+      );
+      search.subscribe(
+        (s) => s.searching,
+        (value) => pending.push(value)
+      );
+      search.subscribe(
+        (s) => ({ count: s.matchCount }),
+        (value) => objects.push(value),
+        (a, b) => a.count === b.count
+      );
+      return { element: document.createElement('div'), focus() {} };
+    },
+    search: () => ({
+      matches: Array.from({ length: count }, (_, index) => index),
+      searching,
+    }),
+    onStateChange: (state) => {
+      expect(state).toBe(search.getSnapshot());
+      states.push(state);
+    },
+    onUpdate: () => undefined,
+    scrollToMatch() {},
+    onClose() {},
+  });
+  try {
+    panel.mount();
+    const first = search.getSnapshot();
+    expect(Object.isFrozen(first)).toBe(true);
+    panel.updateMatches();
+    expect(search.getSnapshot()).toBe(first);
+    count = 12;
+    panel.updateMatches();
+    count = 47;
+    panel.updateMatches();
+    searching = false;
+    panel.updateMatches();
+    expect(first.matchCount).toBe(0);
+    expect(counts).toEqual([12, 47]);
+    expect(enabled).toEqual([true]);
+    expect(queries).toEqual([]);
+    expect(pending).toEqual([false]);
+    expect(objects).toEqual([{ count: 12 }, { count: 47 }]);
+    expect(states).toHaveLength(4);
+  } finally {
+    panel.cleanup();
+    dom.cleanup();
+  }
 });

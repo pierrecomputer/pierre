@@ -45,6 +45,12 @@
       const windowed = params.has('windowed');
       if (params.has('nested'))
         mount.style.cssText = 'height: 560px; overflow: auto';
+      let containerWrapper = mount;
+      if (params.has('horizontal-wrapper')) {
+        containerWrapper = document.createElement('div');
+        containerWrapper.style.overflowX = 'auto';
+        mount.append(containerWrapper);
+      }
       const file = {
         name: 'editable.ts',
         contents: params.has('horizontal')
@@ -113,7 +119,7 @@ const baz = foo;
       });
       instance.render({
         file,
-        containerWrapper: mount,
+        containerWrapper,
         renderRange: windowed ? renderRange(0) : undefined,
       });
       window.__renderEditorWindow = (startingLine) =>

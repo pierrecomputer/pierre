@@ -803,13 +803,14 @@ for (const width of [1200, 360]) {
     await root.focus();
     await expect(replacement).toBeHidden();
     await expect(toggle).toBeHidden();
+    await expect(root).toBeFocused();
     await content.focus();
     await expect(replacement).toBeVisible();
     await expect(replacement).toHaveValue('retained');
   });
 }
 
-test('ending edit mode with replacement input focused leaves find usable', async ({
+test('ending edit mode moves focus from the replacement input to find', async ({
   page,
 }) => {
   await page.goto('/test/e2e/fixtures/code-view-search.html?scope');
@@ -831,10 +832,39 @@ test('ending edit mode with replacement input focused leaves find usable', async
   });
   await expect(replacement).toBeHidden();
   await expect(panel.locator('[data-matches]')).toContainText('5');
-  await search.click();
   await expect(search).toBeFocused();
   await search.fill('readonly');
   await expect(panel.locator('[data-matches]')).toHaveText('1/1');
+});
+
+test('losing scoped matches moves focus from navigation to find', async ({
+  page,
+}) => {
+  await page.goto('/test/e2e/fixtures/code-view-search.html?scope');
+  const root = page.locator('[data-code-view-root]');
+  await root.locator('[contenteditable="true"]').nth(1).click();
+  await page.keyboard.press('ControlOrMeta+f');
+  const search = root.getByRole('textbox', { name: 'Search' });
+  const next = root.getByRole('button', { name: 'Next', exact: true });
+  await search.fill('target');
+  await expect(next).toBeEnabled();
+  await next.focus();
+  await expect(next).toBeFocused();
+  await page.evaluate(() => {
+    const editor = window.__codeView!.getEditor('second')!;
+    editor.applyEdits([
+      {
+        range: {
+          start: { line: 0, character: 0 },
+          end: { line: 0, character: 13 },
+        },
+        newText: 'other',
+      },
+    ]);
+  });
+  await expect(search).toBeFocused();
+  await expect(next).toBeDisabled();
+  await expect(root.locator('[data-matches]')).toHaveText('0/0');
 });
 
 for (const diffStyle of ['split', 'unified'] as const) {
@@ -952,6 +982,74 @@ test('search scope follows focus across editors, the panel, and outside CodeView
   await expect(root.locator('[data-search-panel]')).toHaveCount(0);
 });
 
+for (const change of [
+  'disable',
+  'remove',
+  'disable while searching',
+] as const) {
+  test(`custom Replace All keeps file scope when the panel updates its focused button (${change})`, async ({
+    page,
+  }) => {
+    await page.goto('/test/e2e/fixtures/code-view-search.html?scope');
+    const root = page.locator('[data-code-view-root]');
+    const editor = root.locator('[contenteditable="true"]').nth(1);
+    await editor.click();
+    await page.evaluate((change) => {
+      const view = window.__codeView!;
+      view.setOptions({
+        ...view.options,
+        searchOptions: {
+          renderSearchPanel(search) {
+            const element = document.createElement('div');
+            const input = document.createElement('input');
+            const button = document.createElement('button');
+            const count = document.createElement('output');
+            button.textContent = 'Replace All';
+            button.onclick = search.replaceAll;
+            element.append(input, button, count);
+            search.setState({ replaceText: 'other' });
+            return {
+              element,
+              focus: () => input.focus(),
+              update(state) {
+                input.value = state.text;
+                count.value = state.searching
+                  ? 'busy'
+                  : String(state.matchCount);
+                if (change === 'disable while searching') {
+                  button.disabled = state.searching;
+                } else if (!state.searching && state.matchCount === 0) {
+                  if (change === 'remove') button.remove();
+                  else button.disabled = true;
+                }
+              },
+            };
+          },
+        },
+      });
+      view.openSearch({ mode: 'replace', query: 'target' });
+    }, change);
+    const panel = root.locator('[data-search-panel-overlay]');
+    const input = panel.locator('input');
+    const count = panel.locator('output');
+    await expect(count).toHaveText('2');
+    await panel.getByRole('button', { name: 'Replace All' }).click();
+    await expect(editor).toContainText('other other');
+    await expect(input).toBeFocused();
+    await expect(count).toHaveText('0');
+
+    await input.press('Shift+Tab');
+    await expect(input).not.toBeFocused();
+    await editor.focus();
+    await input.focus();
+    await expect(count).toHaveText('0');
+    const outside = page.locator('[data-outside]');
+    await outside.click();
+    await expect(outside).toBeFocused();
+    await expect(count).toHaveText('3');
+  });
+}
+
 test('scoped replacement advances past inserted matches and replace all is one undo step', async ({
   page,
 }) => {
@@ -993,6 +1091,7 @@ test('scoped replacement advances past inserted matches and replace all is one u
   await expect(count).toHaveText('5 results');
   await replacement.fill('new');
   await panel.getByRole('button', { name: 'Replace All', exact: true }).click();
+  await expect(replacement).toBeFocused();
   await expect(content).toContainText('new newnew newnew');
   await expect(count).toHaveText('0/0');
   await expectSearchHighlights(root, 0);

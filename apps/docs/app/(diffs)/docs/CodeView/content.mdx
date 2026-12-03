@@ -189,6 +189,19 @@ Configure the panel through `searchOptions`:
   preference always scrolls instantly.
 - `defaults` presets the case, whole-word, and regex toggles for a fresh panel.
   An open panel keeps whatever the user toggled.
+- `renderSearchPanel` accepts the same renderer as the editor's custom search
+  panel. CodeView slots your controls over the view and runs its own scoped,
+  incremental search. Use `search.setState({ text, regex: true })` for a regex
+  query. Read `search.getSnapshot()` for the initial state and call
+  `search.subscribe(listener)` for every subsequent snapshot or
+  `search.subscribe(s => s.matchCount, updateCount)` for count changes. Enable
+  replacement when `state.canReplace && !state.searching`.
+
+In React, pass `renderSearchPanel={(search, inputRef) => ...}` directly to
+`<CodeView>`. Attach `inputRef` to the Find input and use
+`useSearchState(search)` from `@pierre/diffs/react` for the full snapshot. Pass
+a selector to observe a specific value. A spinner can use
+`useSearchState(search, s => s.searching)`.
 
 `onSearchStateChange` reports the query, options, shown mode, whether replace is
 available, the match count, the current match index, and `searching` after every

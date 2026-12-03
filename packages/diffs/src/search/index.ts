@@ -1,7 +1,9 @@
+export type { SearchSession } from './SearchSession';
 import { compileSearchQuery, matchSearchLine } from './lineSearch';
 
 export * from './lineSearch';
 export * from './codeViewSearch';
+export type { SearchPanelContext, SearchPanelView } from './SearchPanelWidget';
 
 export type MatchRange = [startOffset: number, endOffset: number];
 

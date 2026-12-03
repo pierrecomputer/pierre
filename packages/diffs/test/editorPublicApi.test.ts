@@ -255,6 +255,11 @@ function setEditorViewport(
 ): void {
   if (viewport instanceof HTMLElement) {
     viewport.style.overflowY = 'auto';
+    // Model the scrollable pane around the rows positioned by setRect.
+    Object.defineProperties(viewport, {
+      clientHeight: { get: () => viewport.getBoundingClientRect().height },
+      scrollHeight: { value: 200 },
+    });
     viewport.appendChild(fileContainer);
   }
 }
@@ -1913,9 +1918,8 @@ describe('Editor focus lifecycle', () => {
       const fileContainer = (content.getRootNode() as ShadowRoot)
         .host as HTMLElement;
       const viewport = document.createElement('div');
-      viewport.style.overflowY = 'auto';
       document.body.appendChild(viewport);
-      viewport.appendChild(fileContainer);
+      setEditorViewport(fileContainer, viewport);
       setRect(viewport, 10, 50);
 
       const rows = getLineRows(content);

@@ -53,6 +53,7 @@ export interface UnresolvedFileProps<LAnnotation> extends Omit<
   | 'fileDiff'
   | 'options'
   | 'edit'
+  | 'renderSearchPanel'
   | 'editorOptions'
   | 'onEditChange'
   | 'onEditComplete'

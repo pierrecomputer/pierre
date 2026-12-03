@@ -482,84 +482,25 @@ export const EDIT_SEARCH_PANEL_EXAMPLE: PreloadFileOptions<
   file: {
     name: 'editor_search_panel.tsx',
     contents: `import type { FileContents } from '@pierre/diffs';
-import type {
-  EditorOptions,
-  SearchPanelContext,
-  SearchPanelState,
-} from '@pierre/diffs/edit';
-import { File } from '@pierre/diffs/react';
-import {
-  type RefObject,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
-import { createPortal } from 'react-dom';
-
-interface OpenPanel {
-  element: HTMLElement;
-  search: SearchPanelContext;
-  state: SearchPanelState;
-}
+import { File, useSearchState, type SearchSession } from '@pierre/diffs/react';
 
 export function EditableFile({ file }: { file: FileContents }) {
-  const [panel, setPanel] = useState<OpenPanel>();
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  const editorOptions = useMemo<EditorOptions<'file', undefined, undefined>>(
-    () => ({
-      // Runs each time find opens. The element is slotted over the code from
-      // the light DOM, so it picks up your app's styles.
-      renderSearchPanel(search) {
-        const element = document.createElement('div');
-        element.className = 'search-panel';
-        return {
-          element,
-          update: (state) => setPanel({ element, search, state }),
-          focus: () => {
-            inputRef.current?.focus();
-            inputRef.current?.select();
-          },
-          cleanup: () => setPanel(undefined),
-        };
-      },
-    }),
-    []
-  );
-
   return (
-    <>
-      <File file={file} edit editorOptions={editorOptions} />
-      {panel != null &&
-        createPortal(
-          <SearchPopup
-            search={panel.search}
-            state={panel.state}
-            inputRef={inputRef}
-          />,
-          panel.element
-        )}
-    </>
+    <File
+      file={file}
+      edit
+      renderSearchPanel={(search, inputRef) => (
+        <SearchPopup search={search} inputRef={inputRef} />
+      )}
+    />
   );
 }
 
-function SearchPopup({
-  search,
-  state,
-  inputRef,
-}: {
-  search: SearchPanelContext;
-  state: SearchPanelState;
-  inputRef: RefObject<HTMLInputElement | null>;
+function SearchPopup({ search, inputRef }: {
+  search: SearchSession;
+  inputRef: (input: HTMLInputElement | null) => void;
 }) {
-  // React mounts the portal after the editor's open-time focus() call, so
-  // focus the input when the popup first renders.
-  useLayoutEffect(() => {
-    inputRef.current?.focus();
-    inputRef.current?.select();
-  }, [inputRef]);
-
+  const state = useSearchState(search);
   return (
     <div role="search">
       <input
@@ -617,14 +558,21 @@ export const EDIT_SEARCH_PANEL_TYPES: PreloadFileOptions<undefined, undefined> =
   /** Slotted over the code from the light DOM; position it with margins. */
   element: HTMLElement;
   /** Receives the latest state after every change. */
-  update(state: SearchPanelState): void;
+  update?(state: SearchPanelState): void;
   /** Focus and select your search input. */
   focus(): void;
   /** Runs once after the panel closes and the element is removed. */
   cleanup?(): void;
 }
 
-export interface SearchPanelContext {
+export interface SearchSession {
+  getSnapshot(): Readonly<SearchPanelState>;
+  subscribe(listener: (state: Readonly<SearchPanelState>) => void): () => void;
+  subscribe<T>(
+    selector: (state: Readonly<SearchPanelState>) => T,
+    listener: (value: T) => void,
+    isEqual?: (previous: T, next: T) => boolean
+  ): () => void;
   /** Query and option changes re-run the search; replaceText and mode don't. */
   setState(patch: Partial<SearchParams & { mode: SearchPanelMode }>): void;
   /** Moves to the next or previous match, wrapping around. */
@@ -1488,7 +1436,7 @@ interface EditorOptions<EType extends EditorType, LAnnotation, Caret> {
   renderSelectionAction?: (context) => HTMLElement;
 
   // Custom find/replace panel UI. See Search panel docs for the view contract.
-  renderSearchPanel?: (search: SearchPanelContext) => SearchPanelView;
+  renderSearchPanel?: (search: SearchSession) => SearchPanelView;
 
   // Render an externally owned caret at its normalized document position.
   renderCaret?: (caret: EditorCaret<Caret>) => HTMLElement;

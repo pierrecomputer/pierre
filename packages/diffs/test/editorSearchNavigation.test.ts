@@ -104,6 +104,10 @@ async function withSearchFixture(
     for (let line = 1; line < contents.length; line++) {
       lineTops.push(lineTops[line - 1] + heightAt(line - 1));
     }
+    Object.defineProperties(root, {
+      clientHeight: { value: root.getBoundingClientRect().height },
+      scrollHeight: { value: lineTops.at(-1)! + heightAt(contents.length - 1) },
+    });
     const viewportOffset = (options.rowTop ?? 0) - lineTops[baseLine];
     const topAt = (line: number): number => lineTops[line] + viewportOffset;
     for (const row of content.children) {
