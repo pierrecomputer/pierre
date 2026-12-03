@@ -1498,6 +1498,7 @@ export function TreeApp<LAnnotation = unknown>({
       ...resolvedFileOptions,
       overflow: 'wrap',
       disableFileHeader: true,
+      useTokenTransformer: true,
     }),
     [resolvedFileOptions]
   );

@@ -21,6 +21,7 @@ const TREE_APP_DARK_FILE_OPTIONS = {
   overflow: 'wrap',
   theme: 'pierre-dark',
   themeType: 'dark',
+  useTokenTransformer: true,
 } as const;
 
 const TREE_APP_LIGHT_FILE_OPTIONS = {
@@ -28,6 +29,7 @@ const TREE_APP_LIGHT_FILE_OPTIONS = {
   overflow: 'wrap',
   theme: 'pierre-light',
   themeType: 'light',
+  useTokenTransformer: true,
 } as const;
 
 export async function DemoTreeApp() {
