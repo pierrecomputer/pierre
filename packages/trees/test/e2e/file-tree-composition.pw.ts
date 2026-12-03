@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 declare global {
   interface Window {
@@ -30,6 +30,19 @@ async function pressFocusedRowKey(page: Page, key: string): Promise<void> {
       })
     );
   }, key);
+}
+
+// The row owns the accessible name. The visible text should occur once,
+// with no hidden copies or independently named truncation fragments.
+async function expectSingleRowLabel(row: Locator, name: string): Promise<void> {
+  await expect(row).toHaveAccessibleName(name);
+  const label = row.locator('[data-item-section="content"]');
+  await expect(label).toHaveText(name);
+  await expect(
+    row.locator(
+      ':is([data-item-section="content"], [data-item-section="content"] *):is([aria-hidden="true"], [hidden], [inert], [aria-label], [aria-labelledby])'
+    )
+  ).toHaveCount(0);
 }
 
 test.describe('file-tree composition surfaces', () => {
@@ -196,149 +209,196 @@ test.describe('file-tree composition surfaces', () => {
     expect(triggerCenterY).toBeLessThanOrEqual(rowBox.y + rowBox.height);
   });
 
-  test('truncated markers match translucent row states and leave focused outlines clear', async ({
+  for (const priority of ['end', 'start'] as const) {
+    test(`native ellipsis preserves the ${priority} as the tree resizes`, async ({
+      page,
+    }) => {
+      await page.goto(
+        `/test/e2e/fixtures/file-tree-composition.html?priority=${priority}`
+      );
+      const mount = page.locator('[data-file-tree-composition-mount]');
+      const name = 'useFileTreeKeyboardNavigation.test.tsx';
+      const row = page.getByRole('treeitem', { name, exact: true });
+      const label = row.locator('[data-item-section="content"]');
+      const pair = label.locator('[data-truncate-priority]');
+      await expectSingleRowLabel(row, name);
+      await expect(pair).toHaveAttribute('data-truncate-priority', priority);
+      await mount.evaluate((el) => {
+        el.style.height = '500px';
+        el.style.width = '240px';
+        el.querySelector<HTMLElement>('file-tree-container')?.style.setProperty(
+          '--trees-bg-muted-override',
+          'rgba(0, 0, 0, 0.25)'
+        );
+      });
+      await row.hover();
+      await expect(row).toHaveCSS('background-color', 'rgba(0, 0, 0, 0.25)');
+      await mount.evaluate((el) => {
+        el.style.zoom = '125%';
+      });
+      const checkOverflow = () =>
+        pair.evaluate((el) =>
+          Array.from(
+            el.children,
+            (child) => child.scrollWidth > child.clientWidth
+          )
+        );
+      await expect
+        .poll(checkOverflow)
+        .toEqual([priority === 'end', priority === 'start']);
+      for (const segment of await pair.locator(':scope > span').all()) {
+        await expect(segment).toHaveCSS('text-overflow', 'ellipsis');
+        await expect(segment).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      }
+
+      await mount.evaluate((el) => {
+        el.style.width = '125px';
+      });
+      await expect(pair).toHaveCSS('display', 'inline');
+      await expectSingleRowLabel(row, name);
+      const single = label.locator(':scope > span');
+      await expect(single).toHaveCSS(
+        'direction',
+        priority === 'end' ? 'rtl' : 'ltr'
+      );
+      await expect(single).toHaveCSS('text-overflow', 'ellipsis');
+      expect(
+        await single.evaluate(
+          (el) => el.clientWidth > 0 && el.scrollWidth > el.clientWidth
+        )
+      ).toBe(true);
+
+      await mount.evaluate((el) => {
+        el.style.width = '540px';
+      });
+      await expect(pair).toHaveCSS('display', 'flex');
+      await expect.poll(checkOverflow).toEqual([false, false]);
+    });
+  }
+
+  test('per-folder overflow falls back to one line before separators crowd out names', async ({
     page,
   }) => {
     await page.goto('/test/e2e/fixtures/file-tree-composition.html');
-    await page.waitForFunction(
-      () => window.__fileTreeCompositionFixtureReady === true
-    );
-
-    await page.evaluate(() => {
-      const mount = document.querySelector(
-        '[data-file-tree-composition-mount]'
-      );
-      const host = document.querySelector('file-tree-container');
-      if (!(mount instanceof HTMLElement) || !(host instanceof HTMLElement)) {
-        throw new Error('Expected file-tree composition fixture elements.');
-      }
-
-      mount.style.width = '48px';
-      host.style.setProperty('--trees-bg-override', 'rgb(240, 240, 240)');
-      host.style.setProperty(
-        '--trees-bg-muted-override',
-        'rgba(0, 0, 0, 0.25)'
-      );
-      host.style.setProperty('--trees-focus-ring-width-override', '2px');
+    const mount = page.locator('[data-file-tree-composition-mount]');
+    const name = 'packages/components/Button';
+    const row = page.getByRole('treeitem', { name, exact: true });
+    const path = row.locator('[data-item-flattened-path]');
+    const folders = path.locator('[data-item-flattened-subitems]');
+    const segments = folders.locator('[data-item-flattened-subitem]');
+    await expect(segments.first()).toHaveCSS('margin-inline-end', '2px');
+    await expect(segments.last()).toHaveCSS('margin-inline-start', '2px');
+    await mount.evaluate((el) => {
+      el.style.width = '250px';
     });
-
-    const flattenedPath = await page.evaluate(() => {
-      const host = document.querySelector('file-tree-container');
-      const flattenedRow = Array.from(
-        host?.shadowRoot?.querySelectorAll('button[data-type="item"]') ?? []
-      ).find(
-        (row) => row.querySelector('[data-item-flattened-subitems]') != null
-      );
-
-      return flattenedRow instanceof HTMLElement
-        ? (flattenedRow.dataset.itemPath ?? null)
-        : null;
-    });
-
-    if (flattenedPath == null) {
-      throw new Error('Expected a flattened row in the composition fixture.');
-    }
-
-    const row = page.locator(
-      `file-tree-container button[data-item-path="${flattenedPath}"]`
-    );
-    await row.hover();
-
-    await expect
-      .poll(() =>
-        page.evaluate((path) => {
-          const host = document.querySelector('file-tree-container');
-          const rowElement = Array.from(
-            host?.shadowRoot?.querySelectorAll('button[data-type="item"]') ?? []
-          ).find(
-            (candidate) => candidate.getAttribute('data-item-path') === path
-          );
-          const marker = rowElement?.querySelector('[data-truncate-marker]');
-          return marker instanceof HTMLElement
-            ? getComputedStyle(marker).opacity
-            : null;
-        }, flattenedPath)
+    await expect(folders).toHaveCSS('display', 'flex');
+    await expectSingleRowLabel(row, name);
+    expect(
+      await folders.evaluate((el) =>
+        Array.from(el.children).some(
+          (folder) => folder.scrollWidth > folder.clientWidth
+        )
       )
-      .toBe('1');
+    ).toBe(true);
+    await mount.evaluate((el) => {
+      el.style.width = '145px';
+    });
+    await expect(folders).toHaveCSS('display', 'inline');
+    await expect(path).toHaveCSS('text-overflow', 'ellipsis');
+    await expectSingleRowLabel(row, name);
+  });
 
-    const hoverStyles = await page.evaluate((path) => {
-      const host = document.querySelector('file-tree-container');
-      const rowElement = Array.from(
-        host?.shadowRoot?.querySelectorAll('button[data-type="item"]') ?? []
-      ).find((candidate) => candidate.getAttribute('data-item-path') === path);
-      const marker = rowElement?.querySelector('[data-truncate-marker]');
-      if (
-        !(rowElement instanceof HTMLElement) ||
-        !(marker instanceof HTMLElement)
-      ) {
-        throw new Error('Expected truncated flattened row marker.');
-      }
+  test('keep-last shortens parents before the last folder and clips from the left in tight rows', async ({
+    page,
+  }) => {
+    await page.goto(
+      '/test/e2e/fixtures/file-tree-composition.html?folders=keep-last'
+    );
+    const mount = page.locator('[data-file-tree-composition-mount]');
+    const name = 'components/templates/NavigationBar';
+    const row = page.getByRole('treeitem', { name, exact: true });
+    const path = row.locator('[data-item-flattened-path]');
+    const folders = path.locator('[data-item-flattened-subitems]');
+    const overflow = () =>
+      folders.evaluate((el) =>
+        Array.from(
+          el.children,
+          (folder) => folder.scrollWidth > folder.clientWidth
+        )
+      );
+    const resize = (width: number) =>
+      mount.evaluate((el, width) => {
+        el.style.width = `${width}px`;
+      }, width);
 
-      const rowStyle = getComputedStyle(rowElement);
-      const markerStyle = getComputedStyle(marker);
-      return {
-        markerBackgroundClip: markerStyle.backgroundClip,
-        markerBackgroundColor: markerStyle.backgroundColor,
-        markerBackgroundImage: markerStyle.backgroundImage,
-        rowBackgroundColor: rowStyle.backgroundColor,
-      };
-    }, flattenedPath);
+    await resize(270);
+    await expectSingleRowLabel(row, name);
+    await expect(folders).toHaveCSS('display', 'flex');
+    await expect.poll(overflow).toEqual([true, true, false]);
+    await resize(215);
+    await expect.poll(overflow).toEqual([true, true, true]);
 
-    expect(hoverStyles.rowBackgroundColor).toBe('rgba(0, 0, 0, 0.25)');
-    expect(hoverStyles.markerBackgroundColor).toBe('rgb(240, 240, 240)');
-    expect(hoverStyles.markerBackgroundImage).toContain('rgba(0, 0, 0, 0.25)');
-    expect(hoverStyles.markerBackgroundClip).toBe('content-box');
+    await resize(165);
+    await expect(folders).toHaveCSS('display', 'inline');
+    await expect(path).toHaveCSS('direction', 'rtl');
+    await expect(path).toHaveCSS('text-overflow', 'ellipsis');
+    await expect(folders).toHaveCSS('direction', 'ltr');
+    await row.press('F2');
+    const input = row.getByRole('textbox', {
+      name: `Rename ${name}`,
+      exact: true,
+    });
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue('NavigationBar');
+    await expect(input).toBeInViewport({ ratio: 0.95 });
+    await input.press('Escape');
+    await expect(row).toBeFocused();
+    await expectSingleRowLabel(row, name);
 
-    await row.focus();
+    await resize(520);
+    await expect(folders).toHaveCSS('display', 'flex');
+    await expect.poll(overflow).toEqual([false, false, false]);
+  });
 
-    const focusStyles = await page.evaluate((path) => {
-      const host = document.querySelector('file-tree-container');
-      const rowElement = Array.from(
-        host?.shadowRoot?.querySelectorAll('button[data-type="item"]') ?? []
-      ).find((candidate) => candidate.getAttribute('data-item-path') === path);
-      const marker = rowElement?.querySelector('[data-truncate-marker]');
-      if (!(marker instanceof HTMLElement)) {
-        throw new Error('Expected focused flattened row marker.');
-      }
-
-      const markerStyle = getComputedStyle(marker);
-      const markerBeforeStyle = getComputedStyle(marker, '::before');
-      return {
-        markerHeight: Number.parseFloat(markerStyle.height),
-        markerPaddingBottom: Number.parseFloat(markerStyle.paddingBottom),
-        markerPaddingTop: Number.parseFloat(markerStyle.paddingTop),
-        markerBeforeHeight: Number.parseFloat(markerBeforeStyle.height),
-        markerBeforeTop: Number.parseFloat(markerBeforeStyle.top),
-      };
-    }, flattenedPath);
-
-    expect(focusStyles.markerPaddingTop).toBe(2);
-    expect(focusStyles.markerPaddingBottom).toBe(2);
-    expect(focusStyles.markerBeforeTop).toBe(2);
-    expect(focusStyles.markerBeforeHeight).toBe(focusStyles.markerHeight - 4);
+  test('whole-path truncation retains segment targets and a visible terminal rename input', async ({
+    page,
+  }) => {
+    await page.goto(
+      '/test/e2e/fixtures/file-tree-composition.html?folders=end'
+    );
+    const name = 'packages/components/Button';
+    const row = page.getByRole('treeitem', { name, exact: true });
+    await expectSingleRowLabel(row, name);
+    const path = row.locator('[data-item-flattened-path]');
+    const folders = path.locator('[data-item-flattened-subitems]');
+    await page.locator('[data-file-tree-composition-mount]').evaluate((el) => {
+      el.style.width = '220px';
+    });
+    await expect(folders).toHaveCSS('display', 'inline');
+    await expect(path).toHaveCSS('text-overflow', 'ellipsis');
+    expect(await path.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(
+      true
+    );
+    await expect(folders.locator('[data-item-flattened-subitem]')).toHaveCount(
+      3
+    );
+    await row.press('F2');
+    const input = folders.locator(
+      '[data-item-flattened-subitem="packages/components/Button/"] input'
+    );
+    await expect(input).toBeFocused();
+    await expect(input).toHaveAccessibleName(`Rename ${name}`);
+    await expect(input).toHaveValue('Button');
+    await expect(input).toBeInViewport({ ratio: 0.95 });
+    await input.press('Escape');
+    await expect(folders).toHaveCSS('display', 'inline');
 
     await page
-      .locator('file-tree-container button[data-item-path="README.md"]')
-      .focus();
-
-    const fileMarkerPadding = await page.evaluate(() => {
-      const host = document.querySelector('file-tree-container');
-      const marker = host?.shadowRoot?.querySelector(
-        'button[data-item-path="README.md"] [data-truncate-marker]'
-      );
-      if (!(marker instanceof HTMLElement)) {
-        throw new Error('Expected focused README.md row marker.');
-      }
-
-      const markerStyle = getComputedStyle(marker);
-      return {
-        bottom: Number.parseFloat(markerStyle.paddingBottom),
-        top: Number.parseFloat(markerStyle.paddingTop),
-      };
-    });
-
-    expect(fileMarkerPadding.top).toBe(0);
-    expect(fileMarkerPadding.bottom).toBe(0);
+      .getByRole('treeitem', { name: 'README.md' })
+      .dragTo(folders.locator('[data-item-flattened-subitem="packages/"]'));
+    await expect(
+      page.locator('button[data-item-path="packages/README.md"]')
+    ).toBeVisible();
   });
 
   test('keyboard navigation retargets the focused row trigger away from a stale hover', async ({

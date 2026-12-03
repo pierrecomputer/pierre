@@ -2,11 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { splitCenter, splitExtension } from '../src/components/OverflowText';
 
-// A split boundary that lands adjacent to whitespace causes the boundary space
-// to collapse under `white-space: nowrap`, making the name visually lose its
-// space (issue #744 — "Hello world" rendered as "Helloworld"). These tests
-// assert the boundary is never adjacent to whitespace when a clean boundary
-// exists, so the space stays interior to one rendered segment.
+// Keep spaces inside a segment where possible (issue #744).
 function boundaryIsWhitespaceFree([first, second]: [string, string]): boolean {
   const before = first[first.length - 1];
   const after = second[0];
@@ -62,5 +58,40 @@ describe('splitCenter whitespace boundary (issue #744)', () => {
 
   test('name without spaces still splits near the center', () => {
     expect(splitCenter('abcdef')).toEqual(['abc', 'def']);
+  });
+});
+
+describe('filename split priority', () => {
+  test('bounds the retained portion of long names without an extension', () => {
+    expect(splitExtension('extra-long-identifier')).toEqual([
+      'extra-long-ident',
+      'ifier',
+    ]);
+    expect(
+      splitExtension('extra-long-identifier.ts', { priority: 'start' })
+    ).toEqual(['extra', '-long-identifier.ts']);
+    expect(splitExtension('.gitignore')).toEqual(['.giti', 'gnore']);
+    expect(splitExtension('archive.1234567890')).toEqual([
+      'archive.',
+      '1234567890',
+    ]);
+    expect(splitExtension('archive.12345678901')).toEqual([
+      'archive.123456',
+      '78901',
+    ]);
+    expect(splitExtension('trailing.')).toEqual(['trail', 'ing.']);
+  });
+
+  test('keeps graphemes, contextual forms and bidirectional runs together', () => {
+    expect(splitCenter('ab👩🏽‍💻cd')).toEqual(['ab', '👩🏽‍💻cd']);
+    expect(splitExtension('abcde\u0301fgh', { priority: 'start' })).toEqual([
+      'abcd',
+      'e\u0301fgh',
+    ]);
+    expect(splitExtension('קובץ-בדיקה-123')).toEqual(['קובץ-בדיקה-123', '']);
+    expect(splitExtension('إعدادات-المستخدم.ts')).toEqual([
+      'إعدادات-المستخدم.',
+      'ts',
+    ]);
   });
 });

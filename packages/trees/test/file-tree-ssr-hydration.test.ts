@@ -36,6 +36,74 @@ describe('file-tree SSR and hydration', () => {
     expect(payload.shadowHtml).toContain('README.md');
   });
 
+  for (const mode of ['end', 'keep-last'] as const) {
+    test(`preload renders ${mode} truncation and individual folder targets`, async () => {
+      const preloadFileTree = await loadPreloadFileTree();
+      const { shadowHtml } = preloadFileTree({
+        flattenEmptyDirectories: true,
+        flattenedSegmentsTruncation: mode,
+        nameTruncationPriority: 'start',
+        initialExpansion: 'open',
+        paths: ['src/lib/LongComponentName.tsx'],
+      });
+      expect(shadowHtml).toContain(`data-flattened-truncation="${mode}"`);
+      expect(shadowHtml).toContain('data-item-flattened-subitem="src/"');
+      expect(shadowHtml).toContain('data-item-flattened-subitem="src/lib/"');
+      expect(shadowHtml).toContain('data-truncate-priority="start"');
+      expect(shadowHtml).toContain('aria-label="LongComponentName.tsx"');
+      expect(shadowHtml).not.toContain('data-truncate-marker');
+    });
+  }
+
+  test('hydrates cached marker rows without stale labels, duplicate text or old styles', async () => {
+    const { cleanup, dom } = installDom();
+    try {
+      const preloadFileTree = await loadPreloadFileTree();
+      const FileTree = await loadFileTree();
+      const options = {
+        flattenEmptyDirectories: true,
+        initialExpansion: 'open',
+        initialSelectedPaths: ['src/lib/Button.ts'],
+        paths: ['src/lib/Button.ts'],
+        unsafeCSS: ':host { --trees-bg-override: pink; }',
+      } satisfies ConstructorParameters<typeof FileTree>[0];
+      const mount = dom.window.document.createElement('div');
+      mount.innerHTML = serializeFileTreeSsrPayload(
+        preloadFileTree(options),
+        'dom'
+      );
+      const host = mount.querySelector<HTMLElement>('file-tree-container')!;
+      const template = host.querySelector('template')!.content;
+      const folder = template.querySelector('[data-item-path="src/lib/"]')!;
+      folder.setAttribute('aria-label', 'src / lib');
+      folder.querySelector('[data-item-section="content"]')!.innerHTML =
+        '<div data-truncate-grid>src / lib<div aria-hidden="true">src / lib</div></div>';
+      template.querySelector('[data-file-tree-style]')!.textContent =
+        '[data-truncate-grid] { display: grid }';
+      dom.window.document.body.appendChild(mount);
+
+      const tree = new FileTree(options);
+      tree.hydrate({ fileTreeContainer: host });
+      await flushDom();
+      const row = getItemButton(host.shadowRoot, dom, 'src/lib/');
+      expect(row.getAttribute('aria-label')).toBe('src/lib');
+      expect(
+        row.querySelector('[data-item-section="content"]')?.textContent
+      ).toBe('src/lib');
+      expect(host.shadowRoot?.innerHTML).not.toContain('data-truncate-grid');
+      expect(
+        host.shadowRoot?.querySelector('[data-file-tree-unsafe-css]')
+          ?.textContent
+      ).toContain(options.unsafeCSS);
+      expect(getSelectedItemPaths(host.shadowRoot, dom)).toEqual(
+        options.initialSelectedPaths
+      );
+      tree.cleanUp();
+    } finally {
+      cleanup();
+    }
+  });
+
   test('preloadFileTree includes initial selected row attributes', async () => {
     const preloadFileTree = await loadPreloadFileTree();
 

@@ -10,16 +10,12 @@ export type CSSPropertiesWithVars = CSSProperties & {
   [key: `--${string}`]: string | number | undefined;
 };
 
-export interface MarkerProps extends PropsWithChildren {}
-
 export type TruncateMode = 'truncate' | 'fruncate';
 
 export interface OverflowTextProps extends PropsWithChildren {
   mode?: TruncateMode;
   style?: Omit<CSSPropertiesWithVars, 'height' | 'overflow'>;
   className?: string;
-  marker?: ComponentChildren | ((props: MarkerProps) => ComponentChildren);
-  variant?: 'default' | 'fade';
 }
 
 export type MiddleTruncateProps = Omit<OverflowTextProps, 'mode' | 'children'> &
@@ -37,7 +33,7 @@ export type MiddleTruncateProps = Omit<OverflowTextProps, 'mode' | 'children'> &
 
 export type MiddleTruncateFilteredProps = Pick<
   MiddleTruncateProps,
-  'priority' | 'variant'
+  'priority'
 > & { splitIndex?: number; splitOffset?: number };
 
 export type CustomSplitFn = (
@@ -57,14 +53,8 @@ type AllowableContentGroups =
       children: string;
     };
 
-// When a split boundary lands adjacent to whitespace, the trailing/leading
-// space sits at the seam between the two inline segments. Because the visible
-// content is rendered with `white-space: nowrap`, the browser collapses that
-// boundary whitespace and the name visually loses its space (e.g. "Hello world"
-// rendering as "Helloworld"). To keep the space visible, nudge the proposed
-// center index to the nearest position where neither side of the seam is
-// whitespace, so the space stays interior to one segment. Returns the original
-// index when no whitespace-free boundary exists (e.g. all-whitespace input).
+// Keep whitespace inside a segment where possible, so truncation doesn't
+// introduce a gap between the ellipsis and the retained text.
 const isWhitespace = (char: string | undefined): boolean =>
   char !== undefined && /\s/.test(char);
 
@@ -95,35 +85,51 @@ const avoidWhitespaceBoundary = (
   return centerIndex;
 };
 
-const centerSplitIndex = (contents: string): number =>
-  avoidWhitespaceBoundary(contents, Math.ceil(contents.length / 2));
+let graphemes: Intl.Segmenter | undefined;
 
-// Split the contents into two equal segments
-export const splitCenter: CustomSplitFn = (contents) => {
-  if (contents.length < 2) {
+// Separate boxes cannot shape a character together. Keep emoji sequences,
+// combining marks and surrogate pairs intact, without segmenting ASCII names.
+function splitAt(contents: string, index: number): [string, string] {
+  if (/[^\p{ASCII}]/u.test(contents)) {
+    if (typeof Intl.Segmenter === 'undefined') return [contents, ''];
+    graphemes ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+    const cluster = graphemes.segment(contents).containing(index);
+    if (cluster != null) index = cluster.index;
+  }
+  return [contents.slice(0, index), contents.slice(index)];
+}
+
+export const splitCenter: CustomSplitFn = (contents) =>
+  splitAt(
+    contents,
+    avoidWhitespaceBoundary(contents, Math.ceil(contents.length / 2))
+  );
+
+const rightToLeft = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/u;
+
+// Keep a recognizable end even without an extension, but don't let half of
+// a very long name crowd out the entire beginning of the label.
+export const splitExtension: CustomSplitFn = (contents, { priority } = {}) => {
+  if (contents.length < 4) return [contents, ''];
+  const dot = contents.lastIndexOf('.');
+  const length = contents.length - dot - 1;
+  if (dot > 0 && length > 0 && length <= 10 && priority !== 'start') {
+    if (rightToLeft.test(contents.slice(dot + 1))) return [contents, ''];
+    return splitAt(contents, dot + 1);
+  }
+  // Splitting a right-to-left run into two left-to-right boxes reverses
+  // its halves and can break contextual letter forms.
+  if (rightToLeft.test(contents)) {
     return [contents, ''];
   }
-  const splitIndex = centerSplitIndex(contents);
-  return [contents.slice(0, splitIndex), contents.slice(splitIndex)];
-};
-
-// Find the last dot in the contents and split a that index
-export const splitExtension: CustomSplitFn = (contents) => {
-  if (contents.length < 4) {
-    return [contents, ''];
-  }
-  const lastDotIndex = contents.lastIndexOf('.');
-  const extensionIndex = lastDotIndex + 1;
-  const impliedExtensionLength = contents.length - extensionIndex;
-  const maxExtensionLength = 10;
-  const isTooLong = impliedExtensionLength > maxExtensionLength;
-
-  const splitIndex =
-    extensionIndex >= 1 && !isTooLong
-      ? extensionIndex
-      : centerSplitIndex(contents);
-
-  return [contents.slice(0, splitIndex), contents.slice(splitIndex)];
+  const center = Math.ceil(contents.length / 2);
+  const index =
+    priority === 'start'
+      ? Math.min(center, 5)
+      : Math.max(center, contents.length - 5);
+  const nearby = avoidWhitespaceBoundary(contents, index);
+  // Long runs of spaces shouldn't push the split across the entire name.
+  return splitAt(contents, Math.abs(nearby - index) <= 2 ? nearby : index);
 };
 
 export const splitLeafPath: CustomSplitFn = (contents) => {
@@ -139,15 +145,14 @@ export const splitLeafPath: CustomSplitFn = (contents) => {
     leafPathIndex >= 1 && !isTooLong
       ? leafPathIndex
       : Math.ceil(contents.length / 2);
-  return [contents.slice(0, splitIndex), contents.slice(splitIndex)];
+  return splitAt(contents, splitIndex);
 };
 
 export const splitByIndex: CustomSplitFn = (contents, { splitIndex } = {}) => {
   if (typeof splitIndex !== 'number') {
-    const centerIndex = Math.ceil(contents.length / 2);
-    return [contents.slice(0, centerIndex), contents.slice(centerIndex)];
+    return splitCenter(contents);
   }
-  return [contents.slice(0, splitIndex), contents.slice(splitIndex)];
+  return splitAt(contents, splitIndex);
 };
 
 export const splitLast: CustomSplitFn = (
@@ -160,12 +165,11 @@ export const splitLast: CustomSplitFn = (
     splitOffset <= 0 ||
     splitOffset >= contents.length
   ) {
-    const centerIndex = Math.ceil(contents.length / 2);
-    return [contents.slice(0, centerIndex), contents.slice(centerIndex)];
+    return splitCenter(contents);
   }
 
   const splitIndex = contents.length - splitOffset;
-  return [contents.slice(0, splitIndex), contents.slice(splitIndex)];
+  return splitAt(contents, splitIndex);
 };
 
 export const splitFirst: CustomSplitFn = (
@@ -178,114 +182,46 @@ export const splitFirst: CustomSplitFn = (
     splitOffset <= 0 ||
     splitOffset >= contents.length
   ) {
-    const centerIndex = Math.ceil(contents.length / 2);
-    return [contents.slice(0, centerIndex), contents.slice(centerIndex)];
+    return splitCenter(contents);
   }
 
   const splitIndex = splitOffset;
-  return [contents.slice(0, splitIndex), contents.slice(splitIndex)];
+  return splitAt(contents, splitIndex);
 };
-
-function OverflowMarker({
-  children,
-  marker,
-  variant = 'default',
-}: OverflowTextProps) {
-  'use no memo';
-  const isFadeVariant = variant === 'fade';
-  return (
-    <div aria-hidden data-truncate-marker-cell>
-      <div data-truncate-marker>
-        {typeof marker === 'function' ? (
-          marker({ children })
-        ) : isFadeVariant ? (
-          <span data-truncate-fade />
-        ) : (
-          marker
-        )}
-      </div>
-    </div>
-  );
-}
-
-function OverflowContent(options: OverflowTextProps) {
-  'use no memo';
-  const { mode, children } = options;
-
-  // The inner span wrapper here is only needed to implement
-  // the right aligned internals for fruncate
-  return (
-    <div>
-      <div data-truncate-content="visible">
-        {mode === 'fruncate' ? <span>{children}</span> : children}
-      </div>
-      <div data-truncate-content="overflow" aria-hidden>
-        {mode === 'fruncate' ? <span>{children}</span> : children}
-      </div>
-    </div>
-  );
-}
 
 export function OverflowText({
   children,
   mode = 'truncate',
-  marker = '…',
-  variant = 'default',
   ...props
 }: OverflowTextProps): JSX.Element {
   'use no memo';
-  const contentNode = (
-    <OverflowContent key="content" mode={mode}>
-      {children}
-    </OverflowContent>
-  );
-  const markerNode = (
-    <OverflowMarker
-      key="marker"
-      marker={marker}
-      mode={mode}
-      variant={variant}
-    />
-  );
-  const fillNode = <div key="fill" data-truncate-fill></div>;
-
   return (
-    <div
-      data-truncate-container={mode}
-      data-truncate-variant={variant}
-      {...props}
-    >
-      <div data-truncate-grid>
-        {mode === 'truncate'
-          ? [contentNode, markerNode]
-          : [markerNode, contentNode, fillNode]}
-      </div>
-    </div>
+    <span data-truncate-container={mode} {...props}>
+      {mode === 'fruncate' ? (
+        <span data-truncate-content>{children}</span>
+      ) : (
+        children
+      )}
+    </span>
   );
 }
 
-export function Truncate({
-  children,
-  ...props
-}: Omit<OverflowTextProps, 'mode'>): JSX.Element {
-  'use no memo';
-  return (
-    <OverflowText mode="truncate" {...props}>
-      {children}
-    </OverflowText>
-  );
-}
-
-export function Fruncate({
-  children,
-  ...props
-}: Omit<OverflowTextProps, 'mode'>): JSX.Element {
-  'use no memo';
-  return (
-    <OverflowText mode="fruncate" {...props}>
-      {children}
-    </OverflowText>
-  );
+// Resolve the split once per name. CSS handles all resizing after render.
+function splitName(
+  text: string,
+  split: MiddleTruncateProps['split'],
+  priority: MiddleTruncateProps['priority']
+): [string, string] {
+  if (typeof split === 'function') return split(text, { priority });
+  if (typeof split === 'number')
+    return splitByIndex(text, { splitIndex: split });
+  if (Array.isArray(split)) {
+    const [side, splitOffset] = split;
+    return (side === 'first' ? splitFirst : splitLast)(text, { splitOffset });
+  }
+  if (split === 'extension') return splitExtension(text, { priority });
+  if (split === 'leaf-path') return splitLeafPath(text);
+  return splitCenter(text);
 }
 
 export function MiddleTruncate({
@@ -296,135 +232,36 @@ export function MiddleTruncate({
   minimumLength = 12,
   className,
   style,
-  ...props
-}: MiddleTruncateProps): JSX.Element | null {
+}: MiddleTruncateProps): JSX.Element {
   'use no memo';
-  let firstSegment: ComponentChildren | null = null;
-  let secondSegment: ComponentChildren | null = null;
-  if (Array.isArray(contents)) {
-    if (contents.length !== 2) {
-      console.error('MiddleTruncate: contents must be an array of two items');
-      return null;
-    }
-    firstSegment = <Truncate {...props}>{contents[0]}</Truncate>;
-    secondSegment = <Fruncate {...props}>{contents[1]}</Fruncate>;
-  } else {
-    // TODO: figure out how to support ReactNode children in the future
-    if (typeof children !== 'string') {
-      console.error('MiddleTruncate: children must be a string');
-      return null;
-    }
+  const mode = priority === 'end' ? 'fruncate' : 'truncate';
+  const [first, last] =
+    contents ??
+    (children.length < minimumLength
+      ? [children, '']
+      : splitName(children, split, priority));
 
-    // In case styling relies on the presence of the component, we will return a div
-    if (children.length === 0) {
-      return <div className={className} style={style}></div>;
-    }
-
-    // If the minimumLength is not met, we will still truncate the text,
-    // but we will not split it into two segments.
-    if (children.length < minimumLength) {
-      if (priority === 'end') {
-        return (
-          <Fruncate {...props} className={className} style={style}>
-            {children}
-          </Fruncate>
-        );
-      } else {
-        // 'start' and 'equal' both fall back to standard end-clipping.
-        return (
-          <Truncate {...props} className={className} style={style}>
-            {children}
-          </Truncate>
-        );
-      }
-    }
-
-    let splitFn: CustomSplitFn | null = null;
-    let splitIndex: number | null = null;
-    let splitOffset: number | null = null;
-
-    // A little ugly, but want to make it fast?
-    if (typeof split === 'string') {
-      if (split === 'center') {
-        splitFn = splitCenter;
-      } else if (split === 'extension') {
-        splitFn = splitExtension;
-      } else if (split === 'leaf-path') {
-        splitFn = splitLeafPath;
-      }
-    } else if (typeof split === 'number') {
-      splitFn = splitByIndex;
-      splitIndex = split;
-    } else if (Array.isArray(split)) {
-      const [offsetType, offsetValue] = split;
-      splitOffset = offsetValue;
-      if (offsetType === 'last') {
-        splitFn = splitLast;
-      } else if (offsetType === 'first') {
-        splitFn = splitFirst;
-      }
-    } else if (typeof split === 'function') {
-      splitFn = split;
-    }
-
-    // If we can't determine the split function, use the center split
-    splitFn ??= splitCenter;
-
-    const [firstHalfMessage, secondHalfMessage] = splitFn(children, {
-      priority,
-      variant: props.variant,
-      splitIndex: typeof splitIndex === 'number' ? splitIndex : undefined,
-      splitOffset: typeof splitOffset === 'number' ? splitOffset : undefined,
-    });
-
-    const firstIsLarger = firstHalfMessage.length >= secondHalfMessage.length;
-    const secondIsLarger = !firstIsLarger;
-
-    const firstCanBeSimple = priority === 'equal' && secondIsLarger;
-    const secondCanBeSimple = priority === 'equal' && firstIsLarger;
-
-    const firstPropOverrides: Partial<OverflowTextProps> = {};
-    const secondPropOverrides: Partial<OverflowTextProps> = {};
-
-    if (firstCanBeSimple) {
-      firstPropOverrides.marker = '';
-    }
-    if (secondCanBeSimple) {
-      secondPropOverrides.marker = '';
-    }
-
-    firstSegment = (
-      <Truncate {...props} {...firstPropOverrides}>
-        {firstHalfMessage}
-      </Truncate>
-    );
-    secondSegment = (
-      <Fruncate {...props} {...secondPropOverrides}>
-        {secondHalfMessage}
-      </Fruncate>
+  if (first === '' || last === '') {
+    return (
+      <OverflowText mode={mode} className={className} style={style}>
+        {first === '' ? last : first}
+      </OverflowText>
     );
   }
 
+  const preferred = priority === 'end' ? last : first;
+  const length = typeof preferred === 'string' ? preferred.length : 0;
   return (
-    <div
-      data-truncate-group-container="middle"
-      className={className}
-      style={style}
-    >
-      <div
-        data-truncate-segment-priority={
-          priority === 'start' || priority === 'equal' ? '1' : '2'
+    <span data-truncate-container={mode} className={className} style={style}>
+      <span
+        data-truncate-priority={priority}
+        data-truncate-size={
+          length <= 3 ? 'short' : length <= 5 ? 'medium' : 'long'
         }
       >
-        {firstSegment}
-      </div>
-      <div
-        data-truncate-segment-priority={
-          priority === 'end' || priority === 'equal' ? '1' : '2'
-        }
-      >
-        {secondSegment}
-      </div>
-    </div>
+        <OverflowText>{first}</OverflowText>
+        <OverflowText mode="fruncate">{last}</OverflowText>
+      </span>
+    </span>
   );
 }

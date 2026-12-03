@@ -499,7 +499,10 @@ describe('file-tree keyboard and selection', () => {
         '[data-item-flattened-subitems]'
       );
 
-      expect(flattenedContainer?.innerHTML).toContain(' / ');
+      expect(flattenedContainer?.textContent).toBe('src/lib');
+      expect(
+        flattenedContainer?.closest('button')?.getAttribute('aria-label')
+      ).toBe('src/lib');
       expect(
         flattenedContainer?.querySelectorAll(
           ':scope > [data-item-flattened-subitem]'
@@ -593,7 +596,7 @@ describe('file-tree keyboard and selection', () => {
       fileTree.render({ containerWrapper });
       const shadowRoot = fileTree.getFileTreeContainer()?.shadowRoot;
 
-      // Click the flattened row (src / lib) to set it as anchor
+      // Click the flattened row (src/lib) to set it as anchor
       clickItem(shadowRoot, dom, 'src/lib/');
       await flushDom();
       expect(fileTree.getSelectedPaths()).toEqual(['src/lib/']);

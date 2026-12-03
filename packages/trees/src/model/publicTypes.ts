@@ -157,6 +157,10 @@ export interface FileTreeRenderOptions {
   itemHeight?: number;
   overscan?: number;
   stickyFolders?: boolean;
+  /** Side of a name to preserve first. Defaults to 'end' (the extension, when present). */
+  nameTruncationPriority?: 'start' | 'end';
+  /** Shorten each folder equally (default), shorten parents first, or clip the whole path at the end. */
+  flattenedSegmentsTruncation?: 'per-segment' | 'keep-last' | 'end';
 }
 
 export type FileTreeScrollOffset = 'top' | 'center' | 'nearest';
