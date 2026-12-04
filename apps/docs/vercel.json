@@ -1,4 +1,0 @@
-{
-  "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "set -e; if [ -d apps/docs ]; then cd apps/docs; fi; bash scripts/build-vercel.sh"
-}
