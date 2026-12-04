@@ -167,17 +167,12 @@ function getRowDecorationAccessibleText(
 function getFileTreeRowAccessibleName(
   row: FileTreeVisibleRow,
   customDecoration: FileTreeRowDecoration | null,
-  gitDecoration: FileTreeRowDecoration | null
+  gitTitle: string | undefined
 ): string {
-  const parts = [getFileTreeRowAriaLabel(row)];
-  for (const decoration of [customDecoration, gitDecoration]) {
-    const text = getRowDecorationAccessibleText(decoration);
-    if (text != null) {
-      parts.push(text);
-    }
-  }
-
-  return parts.join(', ');
+  const name = getFileTreeRowAriaLabel(row);
+  const decoration = getRowDecorationAccessibleText(customDecoration);
+  const decoratedName = decoration == null ? name : `${name}, ${decoration}`;
+  return gitTitle ? `${decoratedName}, ${gitTitle}` : decoratedName;
 }
 
 type FileTreeViewLayoutState = {
@@ -1148,7 +1143,9 @@ function renderStyledRow(
     ariaLabel: getFileTreeRowAccessibleName(
       row,
       customDecoration,
-      gitDecoration
+      effectiveGitStatus != null
+        ? labels.gitStatusTitles[effectiveGitStatus]
+        : gitDecoration?.title
     ),
     domId: row.isFocused
       ? getFileTreeFocusedRowDomId(instanceId, targetPath, isParked)
@@ -3833,6 +3830,7 @@ export function FileTreeView({
             ref={searchInputRef}
             aria-activedescendant={activeDescendantId}
             aria-controls={treeDomId}
+            aria-label={labels.searchAriaLabel}
             placeholder={labels.searchPlaceholder}
             data-file-tree-search-input
             data-file-tree-search-input-fake-focus={

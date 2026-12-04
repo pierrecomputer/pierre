@@ -63,6 +63,13 @@ runtimes.
 | `initialVisibleRowCount`  | Optional first-render row budget before the browser measures height. | Tune SSR and hydration work without pinning steady-state size.               |
 | `unsafeCSS`               | Advanced CSS injection into the tree shadow root.                    | Narrow escape hatch when supported styling surfaces are not enough.          |
 
+#### Accessible labels
+
+Use `labels.searchAriaLabel` to name the built-in search input. It defaults to
+your custom `labels.searchPlaceholder` or “Search files”. Update translations
+with `setLabels()`. Tree item names include decoration titles (or fallback text)
+and localized Git status, including ignored items.
+
 #### Name truncation
 
 `nameTruncationPriority` controls which side of a file or folder name keeps

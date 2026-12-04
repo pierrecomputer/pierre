@@ -280,6 +280,9 @@ describe('file-tree git status', () => {
       expect(getGitLabel(srcFolder)).toBeNull();
       expect(cardButton.getAttribute('data-item-git-status')).toBe('ignored');
       expect(getGitLabel(cardButton)).toBeNull();
+      expect(workerButton.getAttribute('aria-label')).toBe(
+        'worker.ts, Git status: ignored'
+      );
       expect(workerButton.getAttribute('data-item-git-status')).toBe('ignored');
       expect(getGitLabel(workerButton)).toBeNull();
       expect(indexButton.getAttribute('data-item-git-status')).toBe('modified');

@@ -10,6 +10,7 @@ const FILES = ['README.md', 'src/index.ts', 'src/utils/worker.ts'] as const;
 
 const FRENCH_LABELS: FileTreeLabelsOption = {
   searchPlaceholder: 'Rechercher…',
+  searchAriaLabel: 'Rechercher des fichiers',
   gitStatusTitles: {
     modified: 'Statut git : modifie',
     untracked: 'Statut git : non suivi',
@@ -114,6 +115,8 @@ describe('file-tree labels', () => {
       const fileTree = await renderTree(dom);
       const shadowRoot = fileTree.getFileTreeContainer()?.shadowRoot;
 
+      const input = shadowRoot?.querySelector('[data-file-tree-search-input]');
+      expect(input?.getAttribute('aria-label')).toBe('Search files');
       fileTree.setLabels(FRENCH_LABELS);
       await flushDom();
 
@@ -122,9 +125,16 @@ describe('file-tree labels', () => {
         'Statut git : non suivi'
       );
 
+      expect(input?.getAttribute('aria-label')).toBe('Rechercher des fichiers');
+      expect(
+        shadowRoot
+          ?.querySelector('[data-item-path="src/index.ts"]')
+          ?.getAttribute('aria-label')
+      ).toBe('index.ts, Statut git : modifie');
       fileTree.setLabels({ searchPlaceholder: 'Suchen…' });
       await flushDom();
 
+      expect(input?.getAttribute('aria-label')).toBe('Suchen…');
       expect(getSearchPlaceholder(shadowRoot)).toBe('Suchen…');
       expect(getGitTitle(shadowRoot, 'README.md')).toBe(
         'Git status: untracked'
@@ -155,6 +165,9 @@ describe('file-tree labels', () => {
       initialVisibleRowCount: 180 / 30,
     });
 
+    expect(payload.shadowHtml).toContain(
+      'aria-label="Rechercher des fichiers"'
+    );
     expect(payload.shadowHtml).toContain('placeholder="Rechercher…"');
     expect(payload.shadowHtml).toContain('title="Statut git : modifie"');
     expect(payload.shadowHtml).not.toContain('Git status: modified');

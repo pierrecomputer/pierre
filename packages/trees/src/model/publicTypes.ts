@@ -246,6 +246,8 @@ export interface FileTreeRenamingConfig {
 export interface FileTreeLabels {
   /** Placeholder of the built-in search input. */
   searchPlaceholder: string;
+  /** Accessible name of the built-in search input. */
+  searchAriaLabel?: string;
   /** Accessible name of the row action button that opens the context menu. */
   contextMenuTrigger: string;
   /** Accessible name of the inline rename input, given the row's name. */
