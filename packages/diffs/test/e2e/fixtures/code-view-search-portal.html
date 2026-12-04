@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>CodeView with a window-level Find panel</title>
+    <style>
+      [role='search'] {
+        position: fixed;
+        inset: 0 0 auto;
+        height: 100px;
+        background: white;
+        z-index: 100;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module">
+      import { createElement as h, StrictMode } from 'react';
+      import { createPortal } from 'react-dom';
+      import { createRoot } from 'react-dom/client';
+      import { Editor } from '/dist/edit/index.js';
+      import {
+        CodeView,
+        EditProvider,
+        useSearchState,
+      } from '/dist/react/index.js';
+
+      const params = new URLSearchParams(location.search);
+      const lines = Array.from({ length: 80 }, (_, i) =>
+        i === 19 || i === 39 ? 'target' : 'line ' + (i + 1)
+      );
+      const items = [
+        {
+          type: 'file',
+          id: 'a',
+          edit: true,
+          file: { name: 'a.txt', contents: lines.join('\n') },
+        },
+        {
+          type: 'file',
+          id: 'b',
+          edit: true,
+          file: { name: 'b.txt', contents: 'target' },
+        },
+      ];
+      function Panel({ search, inputRef }) {
+        const state = useSearchState(search);
+        return createPortal(
+          h(
+            'div',
+            {
+              role: 'search',
+              ref: params.has('missing') ? undefined : search.panelRef,
+            },
+            h('input', {
+              ref: inputRef,
+              'aria-label': 'Find',
+              value: state.text,
+              onChange: (event) =>
+                search.setState({ text: event.target.value }),
+            }),
+            h('output', null, state.matchCount),
+            state.mode === 'replace' &&
+              h('input', {
+                'aria-label': 'Replace',
+                value: state.replaceText,
+                onChange: (event) =>
+                  search.setState({ replaceText: event.target.value }),
+              }),
+            state.mode === 'replace' &&
+              h(
+                'button',
+                {
+                  disabled:
+                    !state.canReplace ||
+                    state.searching ||
+                    state.matchCount === 0,
+                  onClick: search.replaceAll,
+                },
+                'Replace all'
+              )
+          ),
+          document.body
+        );
+      }
+      createRoot(document.getElementById('app')).render(
+        h(
+          StrictMode,
+          null,
+          h(
+            EditProvider,
+            { createEditor: (...args) => new Editor(...args) },
+            h(CodeView, {
+              ref: (handle) => {
+                window.__codeView = handle?.getInstance();
+              },
+              items,
+              disableWorkerPool: true,
+              style: { height: 400, overflow: 'auto' },
+              options: { useTokenTransformer: true, disableFileHeader: true },
+              renderSearchPanel: (search, inputRef) =>
+                h(Panel, { search, inputRef }),
+            })
+          )
+        )
+      );
+    </script>
+  </body>
+</html>

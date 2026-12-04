@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 
-import { CodeView } from '../src/components/CodeView';
+import {
+  CodeView,
+  type CodeViewSearchOptions,
+} from '../src/components/CodeView';
 import { Editor } from '../src/editor/editor';
 import {
   disposeHighlighter,
@@ -11,6 +14,7 @@ import {
   CodeViewSearchScan,
   MAX_SEARCH_MATCHES,
   type SearchPanelState,
+  type SearchSession,
 } from '../src/search';
 import type { CodeViewItem } from '../src/types';
 import { parseDiffFromFile } from '../src/utils/parseDiffFromFile';
@@ -62,6 +66,7 @@ async function withViewer(
   options: {
     diffStyle?: 'split' | 'unified';
     tokenizeMaxLineLength?: number;
+    searchOptions?: CodeViewSearchOptions;
   } = {}
 ): Promise<void> {
   const dom = installDom();
@@ -1058,4 +1063,150 @@ describe('CodeView sliced find', () => {
       );
     });
   }
+});
+
+test('session and host share current results across sliced queries, edits and scope changes', async () => {
+  let search!: SearchSession;
+  const received: SearchPanelState[] = [];
+  const large = ('foo bar ' + 'x'.repeat(80) + '\n').repeat(4000);
+  await withViewer(
+    [fileItem('small', 'foo foo', true), fileItem('large', large, true)],
+    async ({ viewer, states, finish }) => {
+      search.setState({ text: 'foo' });
+      expect(search.getSnapshot()).toMatchObject({
+        matchCount: 2,
+        searching: true,
+      });
+      search.setState({ text: 'bar' });
+      expect(search.getSnapshot()).toMatchObject({
+        matchCount: 0,
+        searching: true,
+        currentMatchIndex: undefined,
+      });
+      const editor = viewer.getEditor('small')!;
+      editor.applyEdits([
+        {
+          range: {
+            start: { line: 0, character: 0 },
+            end: { line: 0, character: 3 },
+          },
+          newText: 'bar',
+        },
+      ]);
+      await finish();
+      expect(search.getSnapshot().matchCount).toBe(4001);
+      expect(
+        received
+          .filter((s) => s.text === 'bar')
+          .every((s) => [0, 1, 4001].includes(s.matchCount))
+      ).toBe(true);
+
+      viewer.openSearch({ scope: { itemId: 'small' } });
+      expect(search.getSnapshot()).toMatchObject({
+        matchCount: 0,
+        searching: true,
+        canReplace: true,
+        currentMatchIndex: undefined,
+      });
+      search.setState({ replaceText: 'changed' });
+      search.replaceAll();
+      expect(editor.getText()).toBe('bar foo');
+      await finish();
+      expect(search.getSnapshot().matchCount).toBe(1);
+      editor.applyEdits([
+        {
+          range: {
+            start: { line: 0, character: 0 },
+            end: { line: 0, character: 3 },
+          },
+          newText: 'foo',
+        },
+      ]);
+      expect(search.getSnapshot()).toMatchObject({
+        matchCount: 0,
+        searching: true,
+      });
+      search.replace();
+      expect(editor.getText()).toBe('foo foo');
+      await finish();
+      expect(search.getSnapshot()).toMatchObject({
+        matchCount: 0,
+        searching: false,
+      });
+      expect(received.length).toBe(states.length);
+      received.forEach((snapshot, index) =>
+        expect(snapshot).toBe(states[index])
+      );
+    },
+    {
+      searchOptions: {
+        renderSearchPanel(session) {
+          search = session;
+          received.push(search.getSnapshot());
+          search.subscribe((state) => received.push(state));
+          const element = document.createElement('input');
+          return { element, focus: () => element.focus() };
+        },
+      },
+    }
+  );
+});
+
+test('a subscriber can unsubscribe another or close and reopen during a scan', async () => {
+  let search!: SearchSession;
+  let cleaned = 0;
+  await withViewer(
+    [fileItem('large')],
+    async ({ viewer, finish }) => {
+      const previous = search;
+      const calls: string[] = [];
+      previous.subscribe(
+        (s) => s.text,
+        () => unsubscribe()
+      );
+      const unsubscribe = previous.subscribe((state) => calls.push(state.text));
+      previous.setState({ text: 'target' });
+      expect(calls).toEqual([]);
+      expect(previous.getSnapshot().searching).toBe(true);
+      previous.subscribe(
+        (s) => s.replaceText,
+        () => {
+          previous.close();
+          viewer.openSearch({ query: 'new' });
+        }
+      );
+      previous.subscribe(
+        (s) => s.replaceText,
+        (value) => calls.push(value)
+      );
+      previous.setState({ replaceText: 'close' });
+      previous.setState({ text: 'late' });
+      previous.navigate('next');
+      previous.replaceAll();
+      previous.close();
+      await finish();
+      expect(cleaned).toBe(1);
+      expect(calls).toEqual([]);
+      expect(search).not.toBe(previous);
+      expect(search.getSnapshot()).toMatchObject({
+        text: 'new',
+        matchCount: 0,
+        searching: false,
+      });
+    },
+    {
+      searchOptions: {
+        renderSearchPanel(session) {
+          search = session;
+          return {
+            element: document.createElement('div'),
+            focus() {},
+            cleanup() {
+              cleaned++;
+            },
+          };
+        },
+      },
+    }
+  );
 });

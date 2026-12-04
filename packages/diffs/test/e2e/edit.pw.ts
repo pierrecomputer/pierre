@@ -911,3 +911,71 @@ test.describe('clicking read-only diff text', () => {
     });
   }
 });
+
+test('caret navigation and undo reveal the row in a partially visible editor without moving the page', async ({
+  page,
+}) => {
+  await page.goto(
+    '/test/e2e/fixtures/editable.html?horizontal&nested&horizontal-wrapper'
+  );
+  await page.waitForFunction(() => window.__editableReady === true);
+  await page.addStyleTag({
+    content:
+      'body {padding-block: 800px;} [data-diff-mount] {max-height: 240px;}',
+  });
+  const mount = page.locator('[data-diff-mount]');
+  const move = (line: number, character = 0) =>
+    page.evaluate(
+      (position) => {
+        window.__editor!.setSelections([
+          { start: position, end: position, direction: 'none' },
+        ]);
+      },
+      { line, character }
+    );
+  const settle = () =>
+    page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
+    );
+  await move(1);
+  await settle();
+  await mount.evaluate((e) =>
+    window.scrollBy(
+      0,
+      e.getBoundingClientRect().top - (window.innerHeight - 80)
+    )
+  );
+  const offset = await page.evaluate(() => window.scrollY);
+  const checkCaret = async () => {
+    await settle();
+    expect(await page.evaluate(() => window.scrollY)).toBe(offset);
+    const caret = (await mount.locator('[data-caret]').boundingBox())!;
+    const bounds = (await mount.boundingBox())!;
+    expect(caret.y).toBeGreaterThanOrEqual(bounds.y - 1);
+    expect(caret.y + caret.height).toBeLessThanOrEqual(
+      bounds.y + bounds.height + 1
+    );
+    expect(caret.x).toBeGreaterThanOrEqual(bounds.x);
+    expect(caret.x + caret.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+    return { caret, bounds };
+  };
+  await move(200, 280);
+  const { caret, bounds } = await checkCaret();
+  expect(
+    Math.abs(caret.y + caret.height - bounds.y - bounds.height)
+  ).toBeLessThanOrEqual(1);
+  const top = await mount.evaluate((e) => e.scrollTop);
+  await move(200, 281);
+  await checkCaret();
+  expect(await mount.evaluate((e) => e.scrollTop)).toBe(top);
+  await page.keyboard.type('x');
+  await checkCaret();
+  await move(0);
+  await checkCaret();
+  await page.keyboard.press('ControlOrMeta+z');
+  await checkCaret();
+  expect(await mount.evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
+});

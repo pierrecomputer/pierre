@@ -726,3 +726,37 @@ test('custom CSS updates an open standalone search panel', async ({ page }) => {
   await expect(input).toHaveValue('target');
   await expect(input).toBeFocused();
 });
+
+test('find jumps inside a nested editor without scrolling the page', async ({
+  page,
+}) => {
+  await page.goto(
+    '/test/e2e/fixtures/editable.html?viewport&nested&horizontal-wrapper'
+  );
+  await page.waitForFunction(() => window.__editableReady === true);
+  await page.addStyleTag({
+    content:
+      'body { padding-block: 800px; } [data-diff-mount] { max-height: 240px; }',
+  });
+  const content = page.locator(CONTENT);
+  await content.focus();
+  await page.keyboard.press('ControlOrMeta+f');
+  const input = page.locator(SEARCH_INPUT);
+  const mount = page.locator('[data-diff-mount]');
+  // Offset the editor from the page center so centering in both would move the page.
+  await mount.evaluate((element) =>
+    window.scrollBy(0, element.getBoundingClientRect().top - 80)
+  );
+  const pageOffset = await page.evaluate(() => window.scrollY);
+  const expectJump = async (line: number) => {
+    await expect(content.locator(`[data-line="${line}"]`)).toBeInViewport();
+    expect(await page.evaluate(() => window.scrollY)).toBe(pageOffset);
+    await expect(input).toBeFocused();
+  };
+  await input.fill('target');
+  await expectJump(20);
+  await input.press('Enter');
+  await expectJump(100);
+  await input.press('Shift+Enter');
+  await expectJump(20);
+});

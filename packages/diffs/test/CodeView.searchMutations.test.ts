@@ -266,8 +266,15 @@ describe('CodeView incremental find', () => {
           fillSearch(root, 'target');
           if (stage === 'finished') await finish();
           const earlier = [...getSearchState(viewer).matches];
+          const currentIndex = states.at(-1)?.currentMatchIndex;
+          const beforeAppend = states.length;
           slice();
           viewer.addItems([fileItem('appended', largeMatches)]);
+          expect(states.at(-1)).toMatchObject({
+            matchCount: earlier.length,
+            currentMatchIndex: currentIndex,
+            searching: true,
+          });
           viewer.render(true);
           expect(states.at(-1)?.searching).toBe(true);
           for (const match of earlier)
@@ -278,6 +285,10 @@ describe('CodeView incremental find', () => {
           for (let index = 0; index < earlier.length; index++)
             expect(matches[index]).toBe(earlier[index]);
           expect(states.at(-1)?.matchCount).toBe(4001);
+          for (const state of states.slice(beforeAppend)) {
+            expect(state.matchCount).toBeGreaterThanOrEqual(earlier.length);
+            expect(state.currentMatchIndex).toBe(currentIndex);
+          }
           expect(label(root)).toContain('4,001');
           viewer.render(true);
           await wait(0);
@@ -565,7 +576,7 @@ describe('CodeView incremental find', () => {
   test('outside changes leave a scoped search intact and removing its item clears scope', async () => {
     await withViewer(
       [fileItem('scoped', 'target target', true), fileItem('other')],
-      async ({ viewer, finish }) => {
+      async ({ viewer, states, finish }) => {
         viewer.openSearch({
           query: 'target',
           scope: { itemId: 'scoped' },
@@ -573,11 +584,14 @@ describe('CodeView incremental find', () => {
         });
         await finish();
         const before = getSearchState(viewer).matches;
+        const beforeAppend = states.length;
+        viewer.addItems([fileItem('new')]);
+        await finish();
+        expect(states).toHaveLength(beforeAppend);
         viewer.updateItem({
           ...fileItem('other', 'target target'),
           version: 1,
         });
-        viewer.addItems([fileItem('new')]);
         await finish();
         expect(getSearchState(viewer).matches).toBe(before);
         viewer.removeItem('new');

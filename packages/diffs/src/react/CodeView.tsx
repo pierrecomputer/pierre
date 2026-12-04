@@ -48,9 +48,11 @@ import {
 } from '../index';
 import { getCodeViewItemRenderData } from '../utils/getCodeViewItemRenderData';
 import { useCreateEditor } from './EditContext';
+import type { SearchPanelRenderer } from './types';
 import { assignRef } from './utils/assignRef';
 import { renderDiffChildren } from './utils/renderDiffChildren';
 import { renderFileChildren } from './utils/renderFileChildren';
+import { renderSearchPanelPortal } from './utils/useSearchPanel';
 import { useStableCallback } from './utils/useStableCallback';
 import { WorkerPoolContext } from './WorkerPoolContext';
 
@@ -81,6 +83,7 @@ export type CodeViewReactOptions<LAnnotation, Caret> = Omit<
 >;
 
 interface CodeViewBaseProps<LAnnotation, Caret> {
+  renderSearchPanel?: SearchPanelRenderer;
   options?: CodeViewReactOptions<LAnnotation, Caret>;
   /**
    * Creation-time options passed to the nearest EditProvider factory.
@@ -243,6 +246,7 @@ function CodeViewInner<LAnnotation = undefined, Caret = undefined>(
     className,
     containerRef,
     disableWorkerPool = false,
+    renderSearchPanel,
     editorOptions,
     getEditStateKey,
     initialItems,
@@ -263,6 +267,7 @@ function CodeViewInner<LAnnotation = undefined, Caret = undefined>(
     selectedLines,
     style,
   } = props;
+  const hasSearchPanelRenderer = renderSearchPanel != null;
   const controlled = controlledItems !== undefined;
   const contextCreateEditor = useCreateEditor<LAnnotation, Caret>();
   const poolManager = useContext(WorkerPoolContext);
@@ -277,8 +282,6 @@ function CodeViewInner<LAnnotation = undefined, Caret = undefined>(
     renderHeaderPrefix != null ||
     renderHeaderFilenameSuffix != null ||
     renderHeaderMetadata != null;
-  const hasRenderers =
-    hasHeaderRenderers || hasAnnotationRenderer || hasGutterRenderer;
   const hasCodeViewHeader = renderCodeViewHeader != null;
   const hasCodeViewFooter = renderCodeViewFooter != null;
   const emitSelectedLinesChange = useStableCallback(
@@ -391,6 +394,7 @@ function CodeViewInner<LAnnotation = undefined, Caret = undefined>(
       (node == null ||
         node !== cachedDataRef.current.instance.getContainerElement())
     ) {
+      cachedDataRef.current.disableFlushSync = true;
       cachedDataRef.current.instance.cleanUp();
       slotContentStore.publish(undefined);
       cachedDataRef.current = createDefaultCache<LAnnotation, Caret>(
@@ -432,8 +436,9 @@ function CodeViewInner<LAnnotation = undefined, Caret = undefined>(
   const slotCoordinator: CodeViewCoordinator<LAnnotation, Caret> | undefined =
     useMemo(() => {
       // A coordinator is needed whenever React portals anything — per-item
-      // slots and codeview header and footer
+      // slots, header, footer, and search panel
       if (
+        !hasSearchPanelRenderer &&
         !hasHeaderRenderers &&
         !hasAnnotationRenderer &&
         !hasGutterRenderer &&
@@ -443,6 +448,7 @@ function CodeViewInner<LAnnotation = undefined, Caret = undefined>(
         return undefined;
       } else {
         return {
+          hasSearchPanelRenderer,
           hasHeaderRenderers,
           hasAnnotationRenderer,
           hasGutterRenderer,
@@ -451,6 +457,7 @@ function CodeViewInner<LAnnotation = undefined, Caret = undefined>(
       }
     }, [
       onSnapshotChange,
+      hasSearchPanelRenderer,
       hasAnnotationRenderer,
       hasGutterRenderer,
       hasHeaderRenderers,
@@ -698,8 +705,9 @@ function CodeViewInner<LAnnotation = undefined, Caret = undefined>(
   return (
     <>
       <div ref={nodeRef} className={className} style={style} />
-      {(hasRenderers || hasCodeViewHeader || hasCodeViewFooter) && (
+      {slotCoordinator != null && (
         <SlotPortals<LAnnotation, Caret>
+          renderSearchPanel={renderSearchPanel}
           managedContentStore={slotContentStore}
           renderCustomHeader={renderCustomHeader}
           renderHeaderPrefix={renderHeaderPrefix}
@@ -926,6 +934,7 @@ interface FileItemSlotsProps<LAnnotation, Caret> extends CodeViewItemRenderers<
 }
 
 interface SlotPortalsProps<LAnnotation, Caret> {
+  renderSearchPanel?: SearchPanelRenderer;
   managedContentStore: ManagedContentStore<LAnnotation, Caret>;
   renderCustomHeader: CodeViewBaseProps<
     LAnnotation,
@@ -960,6 +969,7 @@ interface SlotPortalsProps<LAnnotation, Caret> {
 
 const SlotPortals = memo(function SlotPortals<LAnnotation, Caret>({
   managedContentStore,
+  renderSearchPanel,
   renderCustomHeader,
   renderHeaderPrefix,
   renderHeaderFilenameSuffix,
@@ -1043,8 +1053,13 @@ const SlotPortals = memo(function SlotPortals<LAnnotation, Caret>({
       ? createPortal(renderCodeViewFooter(), snapshot.footer)
       : null;
   }, [renderCodeViewFooter, snapshot?.footer]);
+  const renderedSearchPanel = useMemo(
+    () => renderSearchPanelPortal(snapshot?.searchPanel, renderSearchPanel),
+    [snapshot?.searchPanel, renderSearchPanel]
+  );
   return (
     <>
+      {renderedSearchPanel}
       {renderedItems}
       {renderedHeader}
       {renderedFooter}

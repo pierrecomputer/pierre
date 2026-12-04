@@ -12,6 +12,8 @@ import type {
 } from '../components/FileDiff';
 import type { EditorOptions } from '../edit';
 import type { GetHoveredLineResult } from '../managers/InteractionManager';
+import type { SearchPanelState, SearchSession } from '../search';
+import type { SearchPanelSlot } from '../search/SearchPanelSlot';
 import type {
   DiffLineAnnotation,
   FileContents,
@@ -20,6 +22,14 @@ import type {
   SelectedLineRange,
   VirtualFileMetrics,
 } from '../types';
+
+export type { SearchPanelState, SearchSession };
+
+/** Attach inputRef to the Find input for mount and keyboard focus requests. */
+export type SearchPanelRenderer = (
+  search: SearchSession,
+  inputRef: SearchPanelSlot['inputRef']
+) => ReactNode;
 
 type ReactOwnedEditCallbacks = 'onEditChange' | 'onEditComplete';
 
@@ -37,6 +47,7 @@ export interface DiffBasePropsReact<LAnnotation, Caret> {
   options?: FileDiffOptions<LAnnotation, Caret>;
   /** Whether this surface has an active edit session. */
   edit?: boolean;
+  renderSearchPanel?: SearchPanelRenderer;
   /** Creation-time options passed to the nearest EditProvider factory. */
   editorOptions?: EditorOptions<'file-diff', LAnnotation, Caret>;
   /** Retain this editable draft and its undo/redo history in memory. */
@@ -83,6 +94,7 @@ export interface FileProps<LAnnotation, Caret> {
   options?: FileOptions<LAnnotation, Caret>;
   /** Whether this surface has an active edit session. */
   edit?: boolean;
+  renderSearchPanel?: SearchPanelRenderer;
   /** Creation-time options passed to the nearest EditProvider factory. */
   editorOptions?: EditorOptions<'file', LAnnotation, Caret>;
   /** Retain this editable draft and its undo/redo history in memory. */

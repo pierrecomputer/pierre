@@ -4,9 +4,11 @@ import { PieceTable } from '../src/editor/pieceTable';
 import { TextDocument } from '../src/editor/textDocument';
 import type { ResolvedTextEdit } from '../src/editor/types';
 import { i18n } from '../src/i18n/I18n';
-import type { MatchRange, SearchParams } from '../src/search';
+import type { SearchSession } from '../src/search';
+import type { MatchRange, SearchPanelState, SearchParams } from '../src/search';
 import { buildSearchReplacementText } from '../src/search';
 import {
+  type SearchPanelContext,
   type SearchPanelOptions,
   SearchPanelWidget,
   type SearchResult,
@@ -89,6 +91,7 @@ function createWidget(
     defaultQuery?: string;
     mode?: SearchPanelOptions['mode'];
     selectCurrent?: boolean;
+    deferInitialSearch?: boolean;
   } = {}
 ): WidgetHarness {
   const { defaultQuery = '', mode, selectCurrent = true } = options;
@@ -138,7 +141,7 @@ function createWidget(
       closed = true;
     },
   });
-  widget.mount();
+  widget.mount({ deferInitialSearch: options.deferInitialSearch });
 
   const query = (selector: string) =>
     getSearchPanelRoot().querySelector<HTMLElement>(selector);
@@ -253,7 +256,7 @@ describe('SearchPanelWidget', () => {
   });
 
   test.each(['', 'foo'])(
-    'initializes query "%s" once and uses the host preferred match',
+    'initializes query "%s" once during mount and uses the host preferred match',
     async (defaultQuery) => {
       const dom = installDom();
       const searches: string[] = [];
@@ -282,7 +285,6 @@ describe('SearchPanelWidget', () => {
         });
         widget.mount();
         expect(widget.hasQuery()).toBe(defaultQuery !== '');
-        await waitForAnimationFrame();
         expect(searches).toEqual(defaultQuery === '' ? [] : ['foo']);
         expect(updates).toEqual([defaultQuery === '' ? [] : matches]);
         expect(
@@ -304,9 +306,10 @@ describe('SearchPanelWidget', () => {
         const harness = createWidget('foo foo', {
           defaultQuery,
           mode: 'replace',
+          deferInitialSearch: true,
         });
         try {
-          // Enter the query and navigate before the constructor's frame runs.
+          // Enter the query and navigate before the deferred search runs.
           harness.widget.focus();
           setInputValue(harness.input, 'foo');
           pressKey(harness.input, 'Enter');
@@ -348,6 +351,7 @@ describe('SearchPanelWidget', () => {
   test('closing before the initial frame prevents a late result update', async () => {
     const harness = createWidget('foo foo', {
       defaultQuery: 'foo',
+      deferInitialSearch: true,
     });
     try {
       harness.widget.close();
@@ -1608,4 +1612,213 @@ describe('SearchPanelWidget messages', () => {
       i18n.set();
     }
   });
+});
+
+interface CustomPanelHarness {
+  host: HTMLElement;
+  element: HTMLElement;
+  search: SearchPanelContext;
+  states: SearchPanelState[];
+  cleanupCount(): number;
+  isClosed(): boolean;
+  cleanup(): void;
+}
+
+// Mounts a SearchPanel with a custom UI the way the editor does for
+// `renderSearchPanel`: the panel is inserted before a <pre> inside the host's
+// shadow root, and the custom element is slotted from the host's light DOM.
+// Records every state pushed to the custom UI.
+function mountCustomPanel(contents: string): CustomPanelHarness {
+  const dom = installDom();
+  const textDocument = new TextDocument('inmemory://custom-panel', contents);
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const preElement = document.createElement('pre');
+  host.attachShadow({ mode: 'open' }).appendChild(preElement);
+
+  const element = document.createElement('div');
+  const states: SearchPanelState[] = [];
+  let search: SearchPanelContext | undefined;
+  let cleanupCount = 0;
+  let closed = false;
+  const panel = new SearchPanelWidget({
+    search: (params) => ({ matches: textDocument.search(params) }),
+    containerElement: preElement,
+    slotHost: host,
+    renderSearchPanel: (context) => {
+      search = context;
+      return {
+        element,
+        update: (state) => states.push(state),
+        focus: () => {},
+        cleanup: () => {
+          cleanupCount++;
+        },
+      };
+    },
+    defaultQuery: '',
+    scrollToMatch: () => {},
+    onUpdate: ({ matches }) => (matches.length > 0 ? 0 : undefined),
+    onClose: () => {
+      closed = true;
+    },
+  });
+  panel.mount();
+  if (search === undefined) {
+    throw new Error('custom panel was not rendered');
+  }
+
+  return {
+    host,
+    element,
+    search,
+    states,
+    cleanupCount: () => cleanupCount,
+    isClosed: () => closed,
+    cleanup: () => {
+      panel.cleanup();
+      host.remove();
+      dom.cleanup();
+    },
+  };
+}
+
+describe('custom search panel', () => {
+  test('slots the panel from the light DOM and pushes search state', () => {
+    const harness = mountCustomPanel('foo foo foo');
+    try {
+      // Page styles reach the panel because it stays in the light DOM and is
+      // projected into the panel position through a slot.
+      expect(harness.element.parentElement).toBe(harness.host);
+      expect(harness.element.slot).toBe('search-panel');
+      expect(
+        harness.host.shadowRoot?.querySelector(
+          '[data-search-panel] slot[name="search-panel"]'
+        )
+      ).not.toBeNull();
+
+      harness.search.setState({ text: 'foo', regex: true });
+      expect(harness.states.at(-1)).toEqual({
+        text: 'foo',
+        replaceText: '',
+        caseSensitive: false,
+        wholeWord: false,
+        regex: true,
+        mode: 'find',
+        canReplace: false,
+        searching: false,
+        matchCount: 3,
+        currentMatchIndex: 0,
+      });
+
+      harness.search.navigate('previous');
+      expect(harness.states.at(-1)?.currentMatchIndex).toBe(2);
+    } finally {
+      harness.cleanup();
+    }
+  });
+
+  test('close tears the panel down once and ignores later calls', () => {
+    const harness = mountCustomPanel('foo foo foo');
+    try {
+      harness.search.setState({ text: 'foo' });
+      harness.search.close();
+
+      expect(harness.isClosed()).toBe(true);
+      expect(harness.cleanupCount()).toBe(1);
+      expect(harness.element.isConnected).toBe(false);
+      expect(
+        harness.host.shadowRoot?.querySelector('[data-search-panel]')
+      ).toBeNull();
+
+      const stateCount = harness.states.length;
+      harness.search.setState({ text: 'bar' });
+      harness.search.navigate('next');
+      harness.search.close();
+      expect(harness.states).toHaveLength(stateCount);
+      expect(harness.cleanupCount()).toBe(1);
+    } finally {
+      harness.cleanup();
+    }
+  });
+});
+
+test('a session publishes immutable progress and only notifies changed selections', () => {
+  const dom = installDom();
+  let search!: SearchSession;
+  let count = 0;
+  let searching = true;
+  const counts: number[] = [];
+  const enabled: boolean[] = [];
+  const queries: string[] = [];
+  const pending: boolean[] = [];
+  const objects: { count: number }[] = [];
+  const states: SearchPanelState[] = [];
+  const panel = new SearchPanelWidget({
+    containerElement: document.createElement('pre'),
+    defaultQuery: 'seed',
+    renderSearchPanel(session) {
+      search = session;
+      expect(search.getSnapshot()).toMatchObject({
+        text: 'seed',
+        searching: true,
+      });
+      search.subscribe(
+        (s) => s.matchCount,
+        (value) => counts.push(value)
+      );
+      search.subscribe(
+        (s) => s.matchCount > 0,
+        (value) => enabled.push(value)
+      );
+      search.subscribe(
+        (s) => s.text,
+        (value) => queries.push(value)
+      );
+      search.subscribe(
+        (s) => s.searching,
+        (value) => pending.push(value)
+      );
+      search.subscribe(
+        (s) => ({ count: s.matchCount }),
+        (value) => objects.push(value),
+        (a, b) => a.count === b.count
+      );
+      return { element: document.createElement('div'), focus() {} };
+    },
+    search: () => ({
+      matches: Array.from({ length: count }, (_, index) => index),
+      searching,
+    }),
+    onStateChange: (state) => {
+      expect(state).toBe(search.getSnapshot());
+      states.push(state);
+    },
+    onUpdate: () => undefined,
+    scrollToMatch() {},
+    onClose() {},
+  });
+  try {
+    panel.mount();
+    const first = search.getSnapshot();
+    expect(Object.isFrozen(first)).toBe(true);
+    panel.updateMatches();
+    expect(search.getSnapshot()).toBe(first);
+    count = 12;
+    panel.updateMatches();
+    count = 47;
+    panel.updateMatches();
+    searching = false;
+    panel.updateMatches();
+    expect(first.matchCount).toBe(0);
+    expect(counts).toEqual([12, 47]);
+    expect(enabled).toEqual([true]);
+    expect(queries).toEqual([]);
+    expect(pending).toEqual([false]);
+    expect(objects).toEqual([{ count: 12 }, { count: 47 }]);
+    expect(states).toHaveLength(4);
+  } finally {
+    panel.cleanup();
+    dom.cleanup();
+  }
 });

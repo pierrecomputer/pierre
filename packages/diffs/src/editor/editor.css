@@ -377,3 +377,8 @@
   padding: 4px;
   pointer-events: auto;
 }
+
+slot[name='search-panel']::slotted(*) {
+  flex-shrink: 0;
+  margin-inline: auto var(--diffs-search-panel-inset-right, 16px);
+}

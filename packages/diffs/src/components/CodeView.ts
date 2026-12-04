@@ -30,8 +30,11 @@ import type {
   SearchOptionDefaults,
   SearchPanelMode,
   SearchPanelState,
+  SearchPanelView,
+  SearchSession,
 } from '../search';
 import { CodeViewSearchManager } from '../search/CodeViewSearchManager';
+import type { SearchPanelSlot } from '../search/SearchPanelSlot';
 import type {
   CodeViewDiffItem,
   CodeViewFileItem,
@@ -88,11 +91,10 @@ export type CodeViewCreateEditorOptions<
 >;
 
 /**
- * Which items a search covers. `'focused'` scopes to the focused editor, or
- * keeps the current scope while the panel itself has focus, and otherwise
- * searches every item. `'all'` always searches every item. An item id scopes
- * to that item while it is an expanded edit-mode item, and otherwise falls
- * back to every item.
+ * When opening search, `'focused'` keeps an open panel's scope or uses the
+ * focused editor for a new panel. If no editor has focus and the view's only item
+ * is a file, it uses that file's id. An item id scopes to an expanded edit-mode
+ * item. In all other cases, including `'all'`, search covers every item.
  */
 export type CodeViewSearchScope = 'focused' | 'all' | { itemId: string };
 
@@ -110,6 +112,8 @@ export interface CodeViewOpenSearchOptions {
 }
 
 export interface CodeViewSearchOptions {
+  /** Render custom controls for CodeView's scoped find and replace session. */
+  renderSearchPanel?: (search: SearchSession) => SearchPanelView;
   /**
    * Stop binding cmd/ctrl+f and cmd/ctrl+alt+f inside the CodeView root, for
    * apps that bind the shortcut elsewhere, e.g. on window. Escape and
@@ -269,6 +273,7 @@ export interface CodeViewSlotSnapshot<LAnnotation, Caret> {
   // created on a later (theme-ready) render.
   header: HTMLElement | undefined;
   footer: HTMLElement | undefined;
+  searchPanel?: SearchPanelSlot;
 }
 
 export interface CodeViewLineSelection {
@@ -277,6 +282,7 @@ export interface CodeViewLineSelection {
 }
 
 export interface CodeViewCoordinator<LAnnotation, Caret> {
+  hasSearchPanelRenderer?: boolean;
   hasHeaderRenderers: boolean;
   hasAnnotationRenderer: boolean;
   hasGutterRenderer: boolean;
@@ -880,6 +886,7 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
   private renderOptionsRevision = 0;
   private slotCoordinator: CodeViewCoordinator<LAnnotation, Caret> | undefined;
   private slotSnapshot: CodeViewSlotSnapshot<LAnnotation, Caret> | undefined;
+  private searchPanelSlot?: SearchPanelSlot;
   private scrollListeners: Set<CodeViewScrollListener<LAnnotation, Caret>> =
     new Set();
   private scrollHeight = 0;
@@ -932,8 +939,7 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     | ((result: ScrollRequestResult) => void)
     | undefined;
   private pendingLayoutAnchor: ScrollAnchor | undefined;
-  /** @internal Public for CodeViewSearchManager, to skip focus it parked. */
-  public shouldFixContainerFocus = false;
+  private shouldFixContainerFocus = false;
   private focusedItemId: string | undefined;
 
   // Active smooth-scroll animation state. Only populated while a scrollTo
@@ -949,7 +955,11 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
   private root: HTMLElement | undefined;
   private resizeObserver: ResizeObserver | undefined;
   private readonly search: CodeViewSearchManager<LAnnotation, Caret> =
-    new CodeViewSearchManager(this);
+    new CodeViewSearchManager(this, (slot) => {
+      if (this.searchPanelSlot === slot) return;
+      this.searchPanelSlot = slot;
+      this.flushSlotCoordinator();
+    });
 
   /** @internal Public for CodeViewSearchManager, to mount the find panel. */
   public container: HTMLDivElement | undefined = document.createElement('div');
@@ -1347,7 +1357,8 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     this.root.addEventListener('keydown', this.clearPendingScroll, {
       passive: true,
     });
-    this.root.addEventListener('focusin', this.handleFocusIn);
+    this.root.addEventListener('focusin', this.handleItemInteraction, true);
+    this.root.addEventListener('click', this.handleItemInteraction, true);
     this.root.addEventListener('focusout', this.handleFocusOut);
     this.resizeObserver.observe(this.root, { box: 'border-box' });
     this.render(true);
@@ -1476,7 +1487,8 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     this.root?.removeEventListener('pointerdown', this.clearPendingScroll);
     this.root?.removeEventListener('keydown', this.search.handleKeyDown, true);
     this.root?.removeEventListener('keydown', this.clearPendingScroll);
-    this.root?.removeEventListener('focusin', this.handleFocusIn);
+    this.root?.removeEventListener('focusin', this.handleItemInteraction, true);
+    this.root?.removeEventListener('click', this.handleItemInteraction, true);
     this.root?.removeEventListener('focusout', this.handleFocusOut);
     this.focusedItemId = undefined;
     this.root?.style.removeProperty('overflow-anchor');
@@ -1560,7 +1572,6 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     const { element } = item;
     if (element != null && this.renderedItemOwnsFocus(element)) {
       this.shouldFixContainerFocus = true;
-      dequeueRender(this.search.syncFocus);
     }
 
     if (this.focusedEditor?.id === item.item.id) {
@@ -1596,14 +1607,23 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     }
   }
 
-  // Keeps focusedItemId current: focus inside a rendered item names that
-  // item, focus on the root (parked there while the item is away) changes
-  // nothing, focus anywhere else clears it.
-  private handleFocusIn = (event: FocusEvent): void => {
+  // An open search follows the item the user enters, including clicks on
+  // read-only code that cannot receive keyboard focus.
+  private handleItemInteraction = (event: FocusEvent | MouseEvent): void => {
     if (event.target === this.root) {
       return;
     }
-    this.focusedItemId = this.renderedItemInPath(event.composedPath())?.item.id;
+    const focused = event.type === 'focusin';
+    if (!focused && !this.search.isOpen()) {
+      return;
+    }
+    const itemId = this.renderedItemInPath(event.composedPath())?.item.id;
+    if (focused) {
+      this.focusedItemId = itemId;
+    }
+    if (itemId != null && !this.search.ownsEvent(event)) {
+      this.search.followItem(itemId);
+    }
   };
 
   // Focus leaving the CodeView for nothing (a click on the page) or for an
@@ -2380,6 +2400,11 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     return renderedItems;
   }
 
+  /** @internal */
+  public get hasSearchPanelRenderer(): boolean {
+    return this.slotCoordinator?.hasSearchPanelRenderer === true;
+  }
+
   public setSlotCoordinator(
     coordinator?: CodeViewCoordinator<LAnnotation, Caret>
   ): boolean {
@@ -2387,6 +2412,9 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
       return false;
     }
     this.slotCoordinator = coordinator;
+    if (this.searchPanelSlot != null && !this.hasSearchPanelRenderer) {
+      this.search.closeInPlace();
+    }
     this.slotSnapshot = undefined;
     return true;
   }
@@ -2397,19 +2425,33 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     return this.buildSlotSnapshot(coordinator);
   }
 
-  // Combine the per-item slot items with the current header/footer host elements
+  // Combine the per-item slots with the current view-level portal targets
   // into a single snapshot. Returns undefined only when there is nothing for
   // React to portal.
   private buildSlotSnapshot(
     coordinator: CodeViewCoordinator<LAnnotation, Caret>
   ): CodeViewSlotSnapshot<LAnnotation, Caret> | undefined {
-    const items = getSlotItems(this.getRenderedItems(), coordinator);
+    const searchPanel =
+      coordinator.hasSearchPanelRenderer === true
+        ? this.searchPanelSlot
+        : undefined;
+    const items =
+      coordinator.hasHeaderRenderers ||
+      coordinator.hasAnnotationRenderer ||
+      coordinator.hasGutterRenderer
+        ? getSlotItems(this.getRenderedItems(), coordinator)
+        : undefined;
     const { element: header } = this.header;
     const { element: footer } = this.footer;
-    if (items == null && header == null && footer == null) {
+    if (
+      items == null &&
+      header == null &&
+      footer == null &&
+      searchPanel == null
+    ) {
       return undefined;
     }
-    return { items, header, footer };
+    return { items, header, footer, searchPanel };
   }
 
   public subscribeToScroll(
@@ -2610,12 +2652,11 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
         };
         const onFocus = () => {
           this.focusedEditor = state;
-          this.search.syncFocus();
+          this.search.followItem(state.id);
         };
         const onBlur = () => {
           if (this.focusedEditor === state) {
             this.focusedEditor = undefined;
-            queueRender(this.search.syncFocus);
           }
         };
         const onRender = () => {

@@ -475,6 +475,145 @@ export const EDIT_SELECTION_ACTION_CONTEXT_TYPE: PreloadFileOptions<
   options,
 };
 
+export const EDIT_SEARCH_PANEL_EXAMPLE: PreloadFileOptions<
+  undefined,
+  undefined
+> = {
+  file: {
+    name: 'editor_search_panel.tsx',
+    contents: `import type { FileContents } from '@pierre/diffs';
+import { File, useSearchState, type SearchSession } from '@pierre/diffs/react';
+
+export function EditableFile({ file }: { file: FileContents }) {
+  return (
+    <File
+      file={file}
+      edit
+      renderSearchPanel={(search, inputRef) => (
+        <SearchPopup search={search} inputRef={inputRef} />
+      )}
+    />
+  );
+}
+
+function SearchPopup({ search, inputRef }: {
+  search: SearchSession;
+  inputRef: (input: HTMLInputElement | null) => void;
+}) {
+  const state = useSearchState(search);
+  const canReplace = state.canReplace && !state.searching && state.matchCount > 0;
+  return (
+    <div role="search">
+      <input
+        ref={inputRef}
+        value={state.text}
+        onChange={(e) => search.setState({ text: e.target.value })}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
+            return;
+          }
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            search.navigate(e.shiftKey ? 'previous' : 'next');
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            search.close();
+          }
+        }}
+      />
+      <button
+        aria-pressed={state.regex}
+        onClick={() => search.setState({ regex: !state.regex })}
+      >
+        .*
+      </button>
+      <span>
+        {state.currentMatchIndex === undefined
+          ? \`\${state.matchCount} results\`
+          : \`\${state.currentMatchIndex + 1} of \${state.matchCount}\`}
+      </span>
+      <button onClick={() => search.navigate('next')}>Next</button>
+      <button onClick={search.close}>Close</button>
+      {state.mode === 'replace' && (
+        <>
+          <input
+            value={state.replaceText}
+            onChange={(e) => search.setState({ replaceText: e.target.value })}
+          />
+          <button disabled={!canReplace} onClick={search.replace}>Replace</button>
+          <button disabled={!canReplace} onClick={search.replaceAll}>Replace all</button>
+        </>
+      )}
+    </div>
+  );
+}`,
+  },
+  options,
+};
+
+export const EDIT_SEARCH_PANEL_TYPES: PreloadFileOptions<undefined, undefined> =
+  {
+    file: {
+      name: 'search_panel.ts',
+      contents: `export interface SearchPanelView {
+  /** Slotted over the code from the light DOM; position it with margins. */
+  element: HTMLElement;
+  /** Receives the latest state after every change. */
+  update?(state: SearchPanelState): void;
+  /** Focus and select your search input. */
+  focus(): void;
+  /** Runs once after the panel closes and the element is removed. */
+  cleanup?(): void;
+}
+
+export interface SearchSession {
+  /**
+   * You must attach to the element wrapping all Find and Replace controls
+   * inside a portal. This allows CodeView to properly manage focus changes.
+   */
+  panelRef(element: HTMLElement | null): void;
+  getSnapshot(): Readonly<SearchPanelState>;
+  subscribe(listener: (state: Readonly<SearchPanelState>) => void): () => void;
+  subscribe<T>(
+    selector: (state: Readonly<SearchPanelState>) => T,
+    listener: (value: T) => void,
+    isEqual?: (previous: T, next: T) => boolean
+  ): () => void;
+  /** Query and option changes re-run the search; replaceText and mode don't. */
+  setState(patch: Partial<SearchPanelInputs>): void;
+  /** Moves to the next or previous match, wrapping around. */
+  navigate(direction: 'next' | 'previous'): void;
+  /** Replaces the current (or next) match, then moves past it. */
+  replace(): void;
+  /** Replaces every match as a single undo entry. */
+  replaceAll(): void;
+  /** Closes the panel and clears highlights. */
+  close(): void;
+}
+
+export interface SearchPanelInputs extends SearchParams {
+  mode: 'find' | 'replace';
+}
+
+export interface SearchPanelState extends SearchPanelInputs {
+  canReplace: boolean;
+  searching: boolean;
+  matchCount: number;
+  /** Zero-based index of the current match, if any. */
+  currentMatchIndex: number | undefined;
+}
+
+export interface SearchParams {
+  text: string;
+  replaceText: string;
+  caseSensitive: boolean;
+  wholeWord: boolean;
+  regex: boolean;
+}`,
+    },
+    options,
+  };
+
 export const EDIT_CARET_TYPE: PreloadFileOptions<undefined, undefined> = {
   file: {
     name: 'editor_caret.ts',
@@ -1304,6 +1443,9 @@ interface EditorOptions<EType extends EditorType, LAnnotation, Caret> {
 
   // Custom Selection Action UI. See Selection Action docs for context shape.
   renderSelectionAction?: (context) => HTMLElement;
+
+  // Custom find/replace panel UI. See Search panel docs for the view contract.
+  renderSearchPanel?: (search: SearchSession) => SearchPanelView;
 
   // Render an externally owned caret at its normalized document position.
   renderCaret?: (caret: EditorCaret<Caret>) => HTMLElement;

@@ -427,6 +427,41 @@ or replace selected text, `applyEdits`, and `close`:
 
 <DocsCodeExample {...editSelectionActionContextType} />
 
+#### Search panel
+
+Pass `renderSearchPanel={(search, inputRef) => ...}` to a React file, diff, or
+CodeView to render custom controls over the code. Attach `inputRef` to the Find
+input so Pierre can focus and select its query on mount and on keyboard focus
+requests. For a panel rendered elsewhere on the page, see the
+[portal example](#codeview-search).
+
+Use `useSearchState(search, s => s.matchCount)` from `@pierre/diffs/react` in a
+counter, or select `s => s.matchCount > 0` in a navigation button. The hook
+compares selections with `Object.is` by default. For an object selection, pass a
+third argument that compares its members. Call `useSearchState(search)` for the
+full snapshot.
+
+<DocsCodeExample {...editSearchPanelExample} />
+
+In vanilla JS, set `renderSearchPanel(search)` in the editor options or
+CodeView's `searchOptions`. Return a view with an `element` to slot over the
+code and a `focus()` method that focuses and selects the input. Read
+`search.getSnapshot()` for the initial state. Use `search.subscribe(listener)`
+for every subsequent snapshot or
+`search.subscribe(s => s.matchCount, updateCount)` for count changes. Both
+return an unsubscribe function. A selector accepts an optional equality function
+as in React. Closing releases the session's subscriptions and calls the view's
+optional `cleanup()`. Existing views can use `update(state)` for the initial
+state and subsequent changes.
+
+Keys inside the panel's own inputs are your app's job. Ignore events with
+`isComposing` or `keyCode === 229` before handling Enter or Escape.
+`resolveEditorCommandFromKeyboardEvent` identifies the find and replace
+shortcuts; `resolveFindAgainShortcut` handles Cmd/Ctrl+G and Shift+Cmd/Ctrl+G.
+Prevent the browser default when handling a shortcut.
+
+<DocsCodeExample {...editSearchPanelTypes} />
+
 #### Markers
 
 Markers add inline diagnostics with severity styling and hover messages. Call

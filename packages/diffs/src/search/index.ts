@@ -1,7 +1,9 @@
+export type { SearchSession } from './SearchSession';
 import { compileSearchQuery, matchSearchLine } from './lineSearch';
 
 export * from './lineSearch';
 export * from './codeViewSearch';
+export type { SearchPanelContext, SearchPanelView } from './SearchPanelWidget';
 
 export type MatchRange = [startOffset: number, endOffset: number];
 
@@ -20,10 +22,14 @@ export type SearchOptionDefaults = Partial<
   Pick<SearchParams, 'caseSensitive' | 'wholeWord' | 'regex'>
 >;
 
-/** Search state reported after every change while a panel is open. */
-export interface SearchPanelState extends SearchParams {
-  /** Shown mode: `find` whenever replacement is unavailable. */
+/** Fields that a panel can update through `search.setState()`. */
+export interface SearchPanelInputs extends SearchParams {
+  /** The panel shows `find` whenever replacement is unavailable. */
   mode: SearchPanelMode;
+}
+
+/** Search state reported after every change while a panel is open. */
+export interface SearchPanelState extends SearchPanelInputs {
   /** Whether the host bound replacement for the current scope. */
   canReplace: boolean;
   /** True while the search is still running and more matches may arrive. */

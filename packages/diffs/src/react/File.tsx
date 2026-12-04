@@ -10,6 +10,7 @@ import type { FileProps } from './types';
 import { renderFileChildren } from './utils/renderFileChildren';
 import { templateRender } from './utils/templateRender';
 import { useFileInstance } from './utils/useFileInstance';
+import { useSearchPanel } from './utils/useSearchPanel';
 
 export type {
   FileEditChangeHandler,
@@ -23,6 +24,7 @@ export function File<LAnnotation = undefined, Caret = undefined>({
   lineAnnotations,
   selectedLines,
   options,
+  renderSearchPanel,
   editorOptions,
   editStateKey,
   metrics,
@@ -40,6 +42,7 @@ export function File<LAnnotation = undefined, Caret = undefined>({
   onEditChange,
   onEditComplete,
 }: FileProps<LAnnotation, Caret>): React.JSX.Element {
+  const searchPanel = useSearchPanel(renderSearchPanel, editorOptions);
   const {
     ref,
     getHoveredLine,
@@ -49,7 +52,7 @@ export function File<LAnnotation = undefined, Caret = undefined>({
   } = useFileInstance({
     file,
     options,
-    editorOptions,
+    editorOptions: searchPanel.editorOptions,
     editStateKey,
     metrics,
     lineAnnotations,
@@ -77,6 +80,7 @@ export function File<LAnnotation = undefined, Caret = undefined>({
   return (
     <DIFFS_TAG_NAME ref={ref} className={className} style={style}>
       {templateRender(children, prerenderedHTML)}
+      {searchPanel.portal}
     </DIFFS_TAG_NAME>
   );
 }

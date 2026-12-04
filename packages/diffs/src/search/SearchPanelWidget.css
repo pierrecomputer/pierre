@@ -108,6 +108,12 @@
     pointer-events: auto;
   }
 
+  :host([data-search-panel-overlay]) slot::slotted(*) {
+    pointer-events: auto;
+    flex-shrink: 0;
+    margin-inline: auto var(--diffs-search-panel-inset-right, 16px);
+  }
+
   svg {
     display: block;
     fill: currentColor;
