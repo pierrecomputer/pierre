@@ -51,6 +51,12 @@
 
       // Built-in File Icon Color Overrides
       --trees-file-icon-color
+      --trees-file-icon-color-agents
+      --trees-file-icon-color-drizzle
+      --trees-file-icon-color-mise
+      --trees-file-icon-color-nuxt
+      --trees-file-icon-color-prisma
+      --trees-file-icon-color-vercel
       --trees-file-icon-color-astro
       --trees-file-icon-color-babel
       --trees-file-icon-color-bash
@@ -332,6 +338,27 @@
       --trees-file-icon-color,
       var(--trees-icon-gray)
     );
+    --trees-file-icon-color-agents: var(
+      --trees-file-icon-color,
+      var(--trees-icon-gray)
+    );
+    --trees-file-icon-color-drizzle: var(
+      --trees-file-icon-color,
+      var(--trees-icon-green)
+    );
+    --trees-file-icon-color-mise: var(
+      --trees-file-icon-color,
+      var(--trees-icon-purple)
+    );
+    --trees-file-icon-color-nuxt: var(
+      --trees-file-icon-color,
+      var(--trees-icon-green)
+    );
+    --trees-file-icon-color-prisma: var(
+      --trees-file-icon-color,
+      var(--trees-icon-cyan)
+    );
+    --trees-file-icon-color-vercel: var(--trees-file-icon-color, currentColor);
     --trees-file-icon-color-astro: var(
       --trees-file-icon-color,
       var(--trees-icon-purple)
@@ -1003,6 +1030,24 @@
   }
 
   [data-file-tree-colored-icons='true'] {
+    [data-icon-token='agents'] {
+      color: var(--trees-file-icon-color-agents);
+    }
+    [data-icon-token='drizzle'] {
+      color: var(--trees-file-icon-color-drizzle);
+    }
+    [data-icon-token='mise'] {
+      color: var(--trees-file-icon-color-mise);
+    }
+    [data-icon-token='nuxt'] {
+      color: var(--trees-file-icon-color-nuxt);
+    }
+    [data-icon-token='prisma'] {
+      color: var(--trees-file-icon-color-prisma);
+    }
+    [data-icon-token='vercel'] {
+      color: var(--trees-file-icon-color-vercel);
+    }
     [data-icon-token='astro'] {
       color: var(--trees-file-icon-color-astro);
     }

@@ -3,99 +3,105 @@ import {
   IconBrandCursor,
   IconBrandVsCode,
 } from '@pierre/icons';
-import astroIcon from '@pierre/vscode-icons/svgs/astro.svg';
-import babelIcon from '@pierre/vscode-icons/svgs/babel.svg';
-import bashDuoIcon from '@pierre/vscode-icons/svgs/bash-duo.svg';
-import bashIcon from '@pierre/vscode-icons/svgs/bash.svg';
-import biomeIcon from '@pierre/vscode-icons/svgs/biome.svg';
-import bootstrapDuoIcon from '@pierre/vscode-icons/svgs/bootstrap-duo.svg';
-import bootstrapIcon from '@pierre/vscode-icons/svgs/bootstrap.svg';
-import bracesIcon from '@pierre/vscode-icons/svgs/braces.svg';
-import browserslistDuoIcon from '@pierre/vscode-icons/svgs/browserslist-duo.svg';
-import bunDuoIcon from '@pierre/vscode-icons/svgs/bun-duo.svg';
-import bunIcon from '@pierre/vscode-icons/svgs/bun.svg';
-import claudeIcon from '@pierre/vscode-icons/svgs/claude.svg';
-import codeBlockDuoIcon from '@pierre/vscode-icons/svgs/code-block-duo.svg';
-import codeIcon from '@pierre/vscode-icons/svgs/code.svg';
-import cssClassicIcon from '@pierre/vscode-icons/svgs/css.svg';
-import dockerIcon from '@pierre/vscode-icons/svgs/docker.svg';
-import eslintIcon from '@pierre/vscode-icons/svgs/eslint.svg';
-import extensionIcon from '@pierre/vscode-icons/svgs/extension.svg';
-import fileDuoIcon from '@pierre/vscode-icons/svgs/file-duo.svg';
-import filePlusDuoIcon from '@pierre/vscode-icons/svgs/file-plus-duo.svg';
-import fileSymlinkDuoIcon from '@pierre/vscode-icons/svgs/file-symlink-duo.svg';
-import fileSymlinkIcon from '@pierre/vscode-icons/svgs/file-symlink.svg';
-import fileTableDuoIcon from '@pierre/vscode-icons/svgs/file-table-duo.svg';
-import fileTableIcon from '@pierre/vscode-icons/svgs/file-table.svg';
-import fileTextDuoIcon from '@pierre/vscode-icons/svgs/file-text-duo.svg';
-import fileTextIcon from '@pierre/vscode-icons/svgs/file-text.svg';
-import fileZipDuoIcon from '@pierre/vscode-icons/svgs/file-zip-duo.svg';
-import fileZipIcon from '@pierre/vscode-icons/svgs/file-zip.svg';
-import fileIcon from '@pierre/vscode-icons/svgs/file.svg';
-import folderDuoIcon from '@pierre/vscode-icons/svgs/folder-duo.svg';
-import folderOpenDuoIcon from '@pierre/vscode-icons/svgs/folder-open-duo.svg';
-import folderOpenIcon from '@pierre/vscode-icons/svgs/folder-open.svg';
-import folderPlusDuoIcon from '@pierre/vscode-icons/svgs/folder-plus-duo.svg';
-import folderZipDuoIcon from '@pierre/vscode-icons/svgs/folder-zip-duo.svg';
-import folderZipIcon from '@pierre/vscode-icons/svgs/folder-zip.svg';
-import folderIcon from '@pierre/vscode-icons/svgs/folder.svg';
-import foldersIcon from '@pierre/vscode-icons/svgs/folders.svg';
-import fontIcon from '@pierre/vscode-icons/svgs/font.svg';
-import gearIcon from '@pierre/vscode-icons/svgs/gear.svg';
-import gitIcon from '@pierre/vscode-icons/svgs/git.svg';
-import graphqlIcon from '@pierre/vscode-icons/svgs/graphql.svg';
-import htmlClassicIcon from '@pierre/vscode-icons/svgs/html.svg';
-import layersIcon from '@pierre/vscode-icons/svgs/IconLayers3Middle.svg';
-import imageDuoIcon from '@pierre/vscode-icons/svgs/image-duo.svg';
-import imageIcon from '@pierre/vscode-icons/svgs/image.svg';
-import javascriptClassicIcon from '@pierre/vscode-icons/svgs/javascript.svg';
-import langCIcon from '@pierre/vscode-icons/svgs/lang-c.svg';
-import langCssDuoIcon from '@pierre/vscode-icons/svgs/lang-css-duo.svg';
-import langCssIcon from '@pierre/vscode-icons/svgs/lang-css.svg';
-import langGoIcon from '@pierre/vscode-icons/svgs/lang-go.svg';
-import langHtmlDuoIcon from '@pierre/vscode-icons/svgs/lang-html-duo.svg';
-import langHtmlIcon from '@pierre/vscode-icons/svgs/lang-html.svg';
-import langHtml5DuoIcon from '@pierre/vscode-icons/svgs/lang-html5-duo.svg';
-import langHtml5Icon from '@pierre/vscode-icons/svgs/lang-html5.svg';
-import langJavascriptDuoIcon from '@pierre/vscode-icons/svgs/lang-javascript-duo.svg';
-import langJavascriptIcon from '@pierre/vscode-icons/svgs/lang-javascript.svg';
-import langMarkdownIcon from '@pierre/vscode-icons/svgs/lang-markdown.svg';
-import langPythonIcon from '@pierre/vscode-icons/svgs/lang-python.svg';
-import langRubyIcon from '@pierre/vscode-icons/svgs/lang-ruby.svg';
-import langRustIcon from '@pierre/vscode-icons/svgs/lang-rust.svg';
-import langSwiftIcon from '@pierre/vscode-icons/svgs/lang-swift.svg';
-import langTypescriptDuoIcon from '@pierre/vscode-icons/svgs/lang-typescript-duo.svg';
-import langTypescriptIcon from '@pierre/vscode-icons/svgs/lang-typescript.svg';
-import markdownClassicIcon from '@pierre/vscode-icons/svgs/markdown.svg';
-import mcpIcon from '@pierre/vscode-icons/svgs/mcp.svg';
-import nextjsIcon from '@pierre/vscode-icons/svgs/nextjs.svg';
-import npmDuoIcon from '@pierre/vscode-icons/svgs/npm-duo.svg';
-import npmIcon from '@pierre/vscode-icons/svgs/npm.svg';
-import oxcFillIcon from '@pierre/vscode-icons/svgs/oxc-fill.svg';
-import oxcIcon from '@pierre/vscode-icons/svgs/oxc.svg';
-import postcssIcon from '@pierre/vscode-icons/svgs/postcss.svg';
-import prettierIcon from '@pierre/vscode-icons/svgs/prettier.svg';
-import reactIcon from '@pierre/vscode-icons/svgs/react.svg';
-import rssIcon from '@pierre/vscode-icons/svgs/rss.svg';
-import sassIcon from '@pierre/vscode-icons/svgs/sass.svg';
-import serverDuoIcon from '@pierre/vscode-icons/svgs/server-duo.svg';
-import serverIcon from '@pierre/vscode-icons/svgs/server.svg';
-import stylelintIcon from '@pierre/vscode-icons/svgs/stylelint.svg';
-import svelteIcon from '@pierre/vscode-icons/svgs/svelte.svg';
-import svgDuoIcon from '@pierre/vscode-icons/svgs/svg-2.svg';
-import svgIcon from '@pierre/vscode-icons/svgs/svg.svg';
-import svgoIcon from '@pierre/vscode-icons/svgs/svgo.svg';
-import tailwindIcon from '@pierre/vscode-icons/svgs/tailwind.svg';
-import terraformIcon from '@pierre/vscode-icons/svgs/terraform.svg';
-import typescriptClassicIcon from '@pierre/vscode-icons/svgs/typescript.svg';
-import viteIcon from '@pierre/vscode-icons/svgs/vite.svg';
-import vscodeIcon from '@pierre/vscode-icons/svgs/vscode.svg';
-import vueIcon from '@pierre/vscode-icons/svgs/vue.svg';
-import wasmDuoIcon from '@pierre/vscode-icons/svgs/wasm-duo.svg';
-import wasmIcon from '@pierre/vscode-icons/svgs/wasm.svg';
-import webpackIcon from '@pierre/vscode-icons/svgs/webpack.svg';
-import ymlIcon from '@pierre/vscode-icons/svgs/yml.svg';
-import zigIcon from '@pierre/vscode-icons/svgs/zig.svg';
+import bashIcon from '@pierre/vscode-icons-legacy/svgs/bash.svg';
+import bootstrapIcon from '@pierre/vscode-icons-legacy/svgs/bootstrap.svg';
+import bunIcon from '@pierre/vscode-icons-legacy/svgs/bun.svg';
+import codeBlockDuoIcon from '@pierre/vscode-icons-legacy/svgs/code-block-duo.svg';
+import codeIcon from '@pierre/vscode-icons-legacy/svgs/code.svg';
+import cssClassicIcon from '@pierre/vscode-icons-legacy/svgs/css.svg';
+import extensionIcon from '@pierre/vscode-icons-legacy/svgs/extension.svg';
+import filePlusDuoIcon from '@pierre/vscode-icons-legacy/svgs/file-plus-duo.svg';
+import fileSymlinkIcon from '@pierre/vscode-icons-legacy/svgs/file-symlink.svg';
+import fileTableIcon from '@pierre/vscode-icons-legacy/svgs/file-table.svg';
+import fileTextIcon from '@pierre/vscode-icons-legacy/svgs/file-text.svg';
+import fileZipIcon from '@pierre/vscode-icons-legacy/svgs/file-zip.svg';
+import fileIcon from '@pierre/vscode-icons-legacy/svgs/file.svg';
+import folderOpenIcon from '@pierre/vscode-icons-legacy/svgs/folder-open.svg';
+import folderPlusDuoIcon from '@pierre/vscode-icons-legacy/svgs/folder-plus-duo.svg';
+import folderZipDuoIcon from '@pierre/vscode-icons-legacy/svgs/folder-zip-duo.svg';
+import folderZipIcon from '@pierre/vscode-icons-legacy/svgs/folder-zip.svg';
+import folderIcon from '@pierre/vscode-icons-legacy/svgs/folder.svg';
+import foldersIcon from '@pierre/vscode-icons-legacy/svgs/folders.svg';
+import gearIcon from '@pierre/vscode-icons-legacy/svgs/gear.svg';
+import htmlClassicIcon from '@pierre/vscode-icons-legacy/svgs/html.svg';
+import layersIcon from '@pierre/vscode-icons-legacy/svgs/IconLayers3Middle.svg';
+import imageIcon from '@pierre/vscode-icons-legacy/svgs/image.svg';
+import javascriptClassicIcon from '@pierre/vscode-icons-legacy/svgs/javascript.svg';
+import langCssIcon from '@pierre/vscode-icons-legacy/svgs/lang-css.svg';
+import langHtmlIcon from '@pierre/vscode-icons-legacy/svgs/lang-html.svg';
+import langHtml5DuoIcon from '@pierre/vscode-icons-legacy/svgs/lang-html5-duo.svg';
+import langHtml5Icon from '@pierre/vscode-icons-legacy/svgs/lang-html5.svg';
+import langJavascriptIcon from '@pierre/vscode-icons-legacy/svgs/lang-javascript.svg';
+import langTypescriptIcon from '@pierre/vscode-icons-legacy/svgs/lang-typescript.svg';
+import markdownClassicIcon from '@pierre/vscode-icons-legacy/svgs/markdown.svg';
+import mcpIcon from '@pierre/vscode-icons-legacy/svgs/mcp.svg';
+import npmDuoIcon from '@pierre/vscode-icons-legacy/svgs/npm-duo.svg';
+import oxcFillIcon from '@pierre/vscode-icons-legacy/svgs/oxc-fill.svg';
+import rssIcon from '@pierre/vscode-icons-legacy/svgs/rss.svg';
+import serverIcon from '@pierre/vscode-icons-legacy/svgs/server.svg';
+import svgIcon from '@pierre/vscode-icons-legacy/svgs/svg.svg';
+import typescriptClassicIcon from '@pierre/vscode-icons-legacy/svgs/typescript.svg';
+import wasmIcon from '@pierre/vscode-icons-legacy/svgs/wasm.svg';
+import agentsIcon from '@pierre/vscode-icons/icons/agents.svg';
+import astroIcon from '@pierre/vscode-icons/icons/astro.svg';
+import babelIcon from '@pierre/vscode-icons/icons/babel.svg';
+import bashDuoIcon from '@pierre/vscode-icons/icons/bash-duo.svg';
+import biomeIcon from '@pierre/vscode-icons/icons/biome.svg';
+import bootstrapDuoIcon from '@pierre/vscode-icons/icons/bootstrap-duo.svg';
+import bracesIcon from '@pierre/vscode-icons/icons/braces.svg';
+import browserslistDuoIcon from '@pierre/vscode-icons/icons/browserslist-duo.svg';
+import bunDuoIcon from '@pierre/vscode-icons/icons/bun-duo.svg';
+import claudeIcon from '@pierre/vscode-icons/icons/claude.svg';
+import dockerIcon from '@pierre/vscode-icons/icons/docker.svg';
+import drizzleIcon from '@pierre/vscode-icons/icons/drizzle.svg';
+import eslintIcon from '@pierre/vscode-icons/icons/eslint.svg';
+import fileDuoIcon from '@pierre/vscode-icons/icons/file-duo.svg';
+import fileSymlinkDuoIcon from '@pierre/vscode-icons/icons/file-symlink-duo.svg';
+import fileTableDuoIcon from '@pierre/vscode-icons/icons/file-table-duo.svg';
+import fileTextDuoIcon from '@pierre/vscode-icons/icons/file-text-duo.svg';
+import fileZipDuoIcon from '@pierre/vscode-icons/icons/file-zip-duo.svg';
+import folderDuoIcon from '@pierre/vscode-icons/icons/folder-duo.svg';
+import folderOpenDuoIcon from '@pierre/vscode-icons/icons/folder-open-duo.svg';
+import fontIcon from '@pierre/vscode-icons/icons/font.svg';
+import gitIcon from '@pierre/vscode-icons/icons/git.svg';
+import graphqlIcon from '@pierre/vscode-icons/icons/graphql.svg';
+import imageDuoIcon from '@pierre/vscode-icons/icons/image-duo.svg';
+import langCIcon from '@pierre/vscode-icons/icons/lang-c.svg';
+import langCssDuoIcon from '@pierre/vscode-icons/icons/lang-css-duo.svg';
+import langGoIcon from '@pierre/vscode-icons/icons/lang-go.svg';
+import langHtmlDuoIcon from '@pierre/vscode-icons/icons/lang-html-duo.svg';
+import langJavascriptDuoIcon from '@pierre/vscode-icons/icons/lang-javascript-duo.svg';
+import langMarkdownIcon from '@pierre/vscode-icons/icons/lang-markdown.svg';
+import langPythonIcon from '@pierre/vscode-icons/icons/lang-python.svg';
+import langRubyIcon from '@pierre/vscode-icons/icons/lang-ruby.svg';
+import langRustIcon from '@pierre/vscode-icons/icons/lang-rust.svg';
+import langSwiftIcon from '@pierre/vscode-icons/icons/lang-swift.svg';
+import langTypescriptDuoIcon from '@pierre/vscode-icons/icons/lang-typescript-duo.svg';
+import miseIcon from '@pierre/vscode-icons/icons/mise.svg';
+import nextjsIcon from '@pierre/vscode-icons/icons/nextjs.svg';
+import npmIcon from '@pierre/vscode-icons/icons/npm.svg';
+import nuxtIcon from '@pierre/vscode-icons/icons/nuxt.svg';
+import oxcIcon from '@pierre/vscode-icons/icons/oxc.svg';
+import postcssIcon from '@pierre/vscode-icons/icons/postcss.svg';
+import prettierIcon from '@pierre/vscode-icons/icons/prettier.svg';
+import prismaIcon from '@pierre/vscode-icons/icons/prisma.svg';
+import reactIcon from '@pierre/vscode-icons/icons/react.svg';
+import sassIcon from '@pierre/vscode-icons/icons/sass.svg';
+import serverDuoIcon from '@pierre/vscode-icons/icons/server-duo.svg';
+import stylelintIcon from '@pierre/vscode-icons/icons/stylelint.svg';
+import svelteIcon from '@pierre/vscode-icons/icons/svelte.svg';
+import svgDuoIcon from '@pierre/vscode-icons/icons/svg-2.svg';
+import svgoIcon from '@pierre/vscode-icons/icons/svgo.svg';
+import tailwindIcon from '@pierre/vscode-icons/icons/tailwind.svg';
+import terraformIcon from '@pierre/vscode-icons/icons/terraform.svg';
+import vercelIcon from '@pierre/vscode-icons/icons/vercel.svg';
+import viteIcon from '@pierre/vscode-icons/icons/vite.svg';
+import vscodeIcon from '@pierre/vscode-icons/icons/vscode.svg';
+import vueIcon from '@pierre/vscode-icons/icons/vue.svg';
+import wasmDuoIcon from '@pierre/vscode-icons/icons/wasm-duo.svg';
+import webpackIcon from '@pierre/vscode-icons/icons/webpack.svg';
+import ymlIcon from '@pierre/vscode-icons/icons/yml.svg';
+import zigIcon from '@pierre/vscode-icons/icons/zig.svg';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
@@ -160,6 +166,7 @@ const icons = [
   },
   { source: ymlIcon, label: 'YAML', color: '#d52c36' },
   { source: zigIcon, label: 'Zig', color: '#d47628' },
+  { source: agentsIcon, label: 'Agents', color: '#84848a' },
   { source: astroIcon, label: 'Astro', color: '#a631be' },
   { source: bootstrapIcon, label: 'Bootstrap', color: '#693acf' },
   {
@@ -167,7 +174,9 @@ const icons = [
     label: 'Bootstrap Duo',
     color: '#693acf',
   },
+  { source: miseIcon, label: 'Mise', color: '#a631be' },
   { source: nextjsIcon, label: 'Next.js', color: '#6c6c71' },
+  { source: prismaIcon, label: 'Prisma', color: '#1ca1c7' },
   { source: reactIcon, label: 'React', color: '#1ca1c7' },
   { source: sassIcon, label: 'Sass', color: '#d32a61' },
   { source: svelteIcon, label: 'Svelte', color: '#d52c36' },
@@ -184,12 +193,14 @@ const icons = [
   { source: bunDuoIcon, label: 'Bun Duo', color: '#956b4f' },
   { source: claudeIcon, label: 'Claude', color: '#d47628' },
   { source: dockerIcon, label: 'Docker', color: '#1a85d4' },
+  { source: drizzleIcon, label: 'Drizzle', color: '#199f43' },
   { source: eslintIcon, label: 'ESLint', color: '#693acf' },
   { source: gitIcon, label: 'Git', color: '#d5512f' },
   { source: graphqlIcon, label: 'GraphQL', color: '#d32a61' },
   { source: mcpIcon, label: 'MCP', color: '#a631be' },
   { source: npmIcon, label: 'npm', color: '#d52c36' },
   { source: npmDuoIcon, label: 'npm Duo', color: '#d52c36' },
+  { source: nuxtIcon, label: 'Nuxt', color: '#199f43' },
   { source: oxcIcon, label: 'Oxc', color: '#1ca1c7' },
   { source: oxcFillIcon, label: 'Oxc Filled', color: '#1ca1c7' },
   { source: postcssIcon, label: 'PostCSS', color: '#d52c36' },
@@ -197,6 +208,7 @@ const icons = [
   { source: stylelintIcon, label: 'Stylelint', color: '#1ca1c7' },
   { source: svgoIcon, label: 'SVGO', color: '#199f43' },
   { source: terraformIcon, label: 'Terraform', color: '#693acf' },
+  { source: vercelIcon, label: 'Vercel', color: 'currentColor' },
   { source: viteIcon, label: 'Vite', color: '#a631be' },
   { source: vscodeIcon, label: 'VS Code', color: '#1a85d4' },
   { source: wasmIcon, label: 'WebAssembly', color: '#693acf' },

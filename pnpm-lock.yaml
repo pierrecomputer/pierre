@@ -18,6 +18,9 @@ catalogs:
     '@pierre/vscode-icons':
       specifier: 0.0.13
       version: 0.0.13
+    '@pierre/vscode-icons-legacy':
+      specifier: npm:@pierre/vscode-icons@0.0.9
+      version: 0.0.9
     '@playwright/test':
       specifier: 1.51.1
       version: 1.51.1
@@ -482,6 +485,9 @@ importers:
       '@pierre/vscode-icons':
         specifier: 'catalog:'
         version: 0.0.13
+      '@pierre/vscode-icons-legacy':
+        specifier: 'catalog:'
+        version: '@pierre/vscode-icons@0.0.9'
       '@pierre/words':
         specifier: workspace:*
         version: link:../../packages/words
@@ -862,6 +868,9 @@ importers:
       '@pierre/vscode-icons':
         specifier: 'catalog:'
         version: 0.0.13
+      '@pierre/vscode-icons-legacy':
+        specifier: 'catalog:'
+        version: '@pierre/vscode-icons@0.0.9'
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.51.1
@@ -2076,6 +2085,10 @@ packages:
 
   '@pierre/vscode-icons@0.0.13':
     resolution: {integrity: sha512-tsbA64hfk8qNxmwxPHcnuX1Bskl9HF0QS5fbDtumSx3JXGlFcqDta+AKTS0E3Khr7MO9fGV36tujJZOgZHoICg==}
+    engines: {vscode: ^1.90.0}
+
+  '@pierre/vscode-icons@0.0.9':
+    resolution: {integrity: sha512-nhKu2wr9wBhnzIJBqj8rZGJfh23fkLT9ehTK7TrY4ywqqWIzc23V2y+mkHmXP1sGA6hHjTcLLDQt1jXaEM+iWA==}
     engines: {vscode: ^1.90.0}
 
   '@playwright/test@1.51.1':
@@ -7894,6 +7907,8 @@ snapshots:
       react: 19.2.7
 
   '@pierre/vscode-icons@0.0.13': {}
+
+  '@pierre/vscode-icons@0.0.9': {}
 
   '@playwright/test@1.51.1':
     dependencies:
