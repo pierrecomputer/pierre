@@ -11,11 +11,11 @@ import {
   IconColorLight,
   IconFileCode,
 } from '@pierre/icons';
-import goIcon from '@pierre/vscode-icons/svgs/lang-go.svg';
-import htmlIcon from '@pierre/vscode-icons/svgs/lang-html-duo.svg';
-import javascriptIcon from '@pierre/vscode-icons/svgs/lang-javascript-duo.svg';
-import pythonIcon from '@pierre/vscode-icons/svgs/lang-python.svg';
-import typescriptIcon from '@pierre/vscode-icons/svgs/lang-typescript-duo.svg';
+import goIcon from '@pierre/vscode-icons/icons/lang-go.svg';
+import htmlIcon from '@pierre/vscode-icons/icons/lang-html-duo.svg';
+import javascriptIcon from '@pierre/vscode-icons/icons/lang-javascript-duo.svg';
+import pythonIcon from '@pierre/vscode-icons/icons/lang-python.svg';
+import typescriptIcon from '@pierre/vscode-icons/icons/lang-typescript-duo.svg';
 import { type CSSProperties, useEffect, useMemo, useState } from 'react';
 
 import styles from './HighlightsPlayground.module.css';

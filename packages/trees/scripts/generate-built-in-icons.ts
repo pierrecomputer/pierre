@@ -9,7 +9,7 @@
  * brands and tooling on top.
  */
 
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -19,8 +19,7 @@ import { fileURLToPath } from 'node:url';
 
 const pkgJsonUrl = import.meta.resolve('@pierre/vscode-icons/package.json');
 const pkgDir = dirname(fileURLToPath(pkgJsonUrl));
-const svgsDir = join(pkgDir, 'svgs');
-const themesDir = join(pkgDir, 'scripts', 'themes');
+const svgsDir = join(pkgDir, 'icons');
 
 // ---------------------------------------------------------------------------
 // Token definitions — maps our internal token name to the vscode-icons theme
@@ -35,11 +34,17 @@ interface TokenDef {
 
 const TOKEN_DEFS: Record<string, TokenDef> = {
   // -- standard tier: languages, common file types -------------------------
+  'javascript-test': { icon: 'lang-javascript-test-duo', tier: 'standard' },
+  'typescript-test': { icon: 'lang-typescript-test-duo', tier: 'standard' },
+  csharp: { icon: 'lang-csharp', tier: 'standard' },
+  objc: { icon: 'lang-objc', tier: 'standard' },
+  elixir: { icon: 'lang-elixir', tier: 'standard' },
+  kotlin: { icon: 'lang-kotlin', tier: 'standard' },
   database: { icon: 'server-duo', tier: 'standard' },
   default: { icon: 'file-duo', tier: 'standard' },
   bash: { icon: 'bash-duo', tier: 'standard' },
   c: { icon: 'lang-c', tier: 'standard' },
-  cpp: { icon: 'lang-c', tier: 'standard' },
+  cpp: { icon: 'lang-cpp', tier: 'standard' },
   css: { icon: 'lang-css-duo', tier: 'standard' },
   font: { icon: 'font', tier: 'standard' },
   git: { icon: 'git', tier: 'standard' },
@@ -57,24 +62,36 @@ const TOKEN_DEFS: Record<string, TokenDef> = {
   table: { icon: 'file-table-duo', tier: 'standard' },
   text: { icon: 'file-text-duo', tier: 'standard' },
   typescript: { icon: 'lang-typescript-duo', tier: 'standard' },
-  zip: { icon: 'folder-zip-duo', tier: 'standard' },
+  zip: { icon: 'file-zip-duo', tier: 'standard' },
 
   // -- complete tier: frameworks, brands, tooling -------------------------
+  folder: { icon: 'folder-duo', tier: 'complete' },
+  'folder-open': { icon: 'folder-open-duo', tier: 'complete' },
+  'file-symlink': { icon: 'file-symlink-duo', tier: 'complete' },
+  'prisma-legacy': { icon: 'prisma-legacy', tier: 'complete' },
+  pnpm: { icon: 'pnpm', tier: 'complete' },
+  vitest: { icon: 'vitest', tier: 'complete' },
+  rolldown: { icon: 'rolldown', tier: 'complete' },
+  agents: { icon: 'agents', tier: 'complete' },
   astro: { icon: 'astro', tier: 'complete' },
   babel: { icon: 'babel', tier: 'complete' },
   biome: { icon: 'biome', tier: 'complete' },
   bootstrap: { icon: 'bootstrap-duo', tier: 'complete' },
   browserslist: { icon: 'browserslist-duo', tier: 'complete' },
-  bun: { icon: 'bun', tier: 'complete' },
+  bun: { icon: 'bun-duo', tier: 'complete' },
   claude: { icon: 'claude', tier: 'complete' },
   docker: { icon: 'docker', tier: 'complete' },
+  drizzle: { icon: 'drizzle', tier: 'complete' },
   eslint: { icon: 'eslint', tier: 'complete' },
   graphql: { icon: 'graphql', tier: 'complete' },
+  mise: { icon: 'mise', tier: 'complete' },
   nextjs: { icon: 'nextjs', tier: 'complete' },
-  npm: { icon: 'npm-duo', tier: 'complete' },
+  npm: { icon: 'npm', tier: 'complete' },
+  nuxt: { icon: 'nuxt', tier: 'complete' },
   oxc: { icon: 'oxc', tier: 'complete' },
   postcss: { icon: 'postcss', tier: 'complete' },
   prettier: { icon: 'prettier', tier: 'complete' },
+  prisma: { icon: 'prisma', tier: 'complete' },
   react: { icon: 'react', tier: 'complete' },
   sass: { icon: 'sass', tier: 'complete' },
   stylelint: { icon: 'stylelint', tier: 'complete' },
@@ -83,6 +100,7 @@ const TOKEN_DEFS: Record<string, TokenDef> = {
   svgo: { icon: 'svgo', tier: 'complete' },
   tailwind: { icon: 'tailwind', tier: 'complete' },
   terraform: { icon: 'terraform', tier: 'complete' },
+  vercel: { icon: 'vercel', tier: 'complete' },
   vite: { icon: 'vite', tier: 'complete' },
   vscode: { icon: 'vscode', tier: 'complete' },
   vue: { icon: 'vue', tier: 'complete' },
@@ -99,15 +117,6 @@ const ICON_TO_TOKEN: Record<string, string> = {};
 for (const [token, def] of Object.entries(TOKEN_DEFS)) {
   ICON_TO_TOKEN[def.icon] = token;
 }
-// Theme uses file-zip-duo for extensions, but we render with folder-zip-duo
-ICON_TO_TOKEN['file-zip-duo'] = 'zip';
-// Theme uses bun-duo for filenames, but we render with the plain bun icon
-ICON_TO_TOKEN['bun-duo'] = 'bun';
-// lang-c is shared between the c and cpp tokens; keep c as the primary so
-// that theme data entries for this icon (plain .c, .h files) resolve to c.
-// C++ extensions are assigned to cpp via MANUAL_EXTENSION_TOKENS below.
-ICON_TO_TOKEN['lang-c'] = 'c';
-
 // Manual additions not covered by the theme data
 const MANUAL_EXTENSION_TOKENS: Record<string, string> = {
   cc: 'cpp',
@@ -120,7 +129,6 @@ const MANUAL_EXTENSION_TOKENS: Record<string, string> = {
   log: 'text',
   mcp: 'mcp',
   'mdx.tsx': 'markdown',
-  mm: 'cpp',
   txt: 'text',
 };
 
@@ -134,10 +142,12 @@ const MANUAL_FILENAME_TOKENS: Record<string, string> = {
 
 function readSvg(filename: string): string {
   const path = join(svgsDir, filename);
-  if (!existsSync(path)) {
-    throw new Error(`SVG not found: ${path}`);
+  // MCP is a Trees-specific association outside the published theme.
+  if (filename === 'mcp.svg') {
+    return readFileSync(new URL('./mcp.svg', import.meta.url), 'utf8');
   }
-  return readFileSync(path, 'utf8');
+  // Restore inherited color for the monochrome sprite.
+  return readFileSync(path, 'utf8').replaceAll('#adadb1', 'currentColor');
 }
 
 function extractSvgInner(svg: string): string {
@@ -180,9 +190,23 @@ interface ThemeEntry {
   opacity?: number;
 }
 
-async function loadThemeTier(filename: string): Promise<ThemeEntry[]> {
-  const mod = await import(join(themesDir, filename));
-  return mod.default as ThemeEntry[];
+function loadThemeTier(tier: string): ThemeEntry[] {
+  const theme: {
+    fileExtensions: Record<string, string>;
+    fileNames?: Record<string, string>;
+  } = JSON.parse(
+    readFileSync(join(svgsDir, 'theme-' + tier + '.json'), 'utf8')
+  );
+  return [
+    ...Object.entries(theme.fileExtensions).map(([ext, name]) => ({
+      name,
+      fileExtensions: [ext.toLowerCase()],
+    })),
+    ...Object.entries(theme.fileNames ?? {}).map(([file, name]) => ({
+      name,
+      fileNames: [file],
+    })),
+  ];
 }
 
 /**
@@ -191,14 +215,14 @@ async function loadThemeTier(filename: string): Promise<ThemeEntry[]> {
  * token changes between the standard and complete tiers (e.g. tsx → typescript
  * at standard, tsx → react at complete).
  */
-async function buildTokenMaps(): Promise<{
+function buildTokenMaps(): {
   extensionTokens: Record<string, string>;
   fileNameTokens: Record<string, string>;
   completeExtOverrides: Record<string, string>;
-}> {
-  const minimal = await loadThemeTier('minimal.mjs');
-  const standards = await loadThemeTier('default.mjs');
-  const complete = await loadThemeTier('complete.mjs');
+} {
+  const minimal = loadThemeTier('minimal');
+  const standards = loadThemeTier('default');
+  const complete = loadThemeTier('complete');
 
   const extensionTokens: Record<string, string> = {};
   const fileNameTokens: Record<string, string> = {};
@@ -288,9 +312,9 @@ function formatRecord(entries: Record<string, string>, indent: string): string {
   return sorted.map(([k, v]) => `${indent}'${k}': '${v}',`).join('\n');
 }
 
-async function generate(): Promise<string> {
+function generate(): string {
   const { extensionTokens, fileNameTokens, completeExtOverrides } =
-    await buildTokenMaps();
+    buildTokenMaps();
   const { standardSymbols, completeOnlySymbols, declarations } =
     generateSymbolConstants();
 
@@ -450,6 +474,6 @@ const outputPath = join(
   'builtInIcons.ts'
 );
 
-const content = await generate();
+const content = generate();
 writeFileSync(outputPath, content);
 console.log(`Wrote ${outputPath}`);

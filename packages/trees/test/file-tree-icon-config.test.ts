@@ -400,3 +400,38 @@ describe('file-tree icon config', () => {
     }
   });
 });
+
+test('complete file rows reference the published language and tool symbols', async () => {
+  const expected = {
+    'AGENTS.md': 'agents',
+    'drizzle.config.ts': 'drizzle',
+    'sample.ex': 'elixir',
+    'sample.kt': 'kotlin',
+    'mise.toml': 'mise',
+    'nuxt.config.ts': 'nuxt',
+    'pnpm-lock.yaml': 'pnpm',
+    'schema.prisma': 'prisma',
+    'rolldown.config.ts': 'rolldown',
+    'vercel.json': 'vercel',
+    'vitest.config.ts': 'vitest',
+  };
+  const { preloadFileTree } = await import('../src/render/FileTree');
+  const paths = Object.keys(expected);
+  const { shadowHtml } = preloadFileTree({
+    icons: 'complete',
+    paths,
+    initialVisibleRowCount: paths.length,
+  });
+  const fragment = JSDOM.fragment(shadowHtml);
+  for (const [path, token] of Object.entries(expected)) {
+    const id = 'file-tree-builtin-' + token;
+    expect(
+      fragment
+        .querySelector('[data-item-path="' + path + '"] use')
+        ?.getAttribute('href')
+    ).toBe('#' + id);
+    expect(
+      fragment.querySelector('symbol#' + id)?.childElementCount
+    ).toBeGreaterThan(0);
+  }
+});
