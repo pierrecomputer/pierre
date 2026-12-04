@@ -65,6 +65,34 @@ function getVisiblePaths(
 }
 
 describe('file-tree search', () => {
+  test('reset refreshes matches and restores the new expansion on close', async () => {
+    const FileTreeController = await loadFileTreeController();
+    const { prepareFileTreeInput } = await import('../src/index');
+    const tree = new FileTreeController({
+      paths: ['docs/b.md'],
+      fileTreeSearchMode: 'hide-non-matches',
+      initialExpansion: 'closed',
+    });
+    tree.setSearch('md');
+    tree.resetPaths(['docs/a.md', 'docs/b.md', 'src/app.ts']);
+    expect(getVisiblePaths(tree)).toEqual(['docs/', 'docs/a.md', 'docs/b.md']);
+    expect(tree.getFocusedPath()).toBe('docs/b.md');
+
+    tree.resetPaths({
+      preparedInput: prepareFileTreeInput(['next/c.md', 'src/app.ts']),
+      initialExpandedPaths: ['src/'],
+    });
+    expect(getVisiblePaths(tree)).toEqual(['next/', 'next/c.md']);
+    expect(tree.getFocusedPath()).toBe('next/c.md');
+    tree.closeSearch();
+    expect(getVisiblePaths(tree)).toEqual(['next/', 'src/', 'src/app.ts']);
+
+    tree.setSearch('md');
+    tree.resetPaths(['src/app.ts']);
+    expect(tree.getSearchMatchingPaths()).toEqual([]);
+    tree.destroy();
+  });
+
   test('expand-matches preserves existing expansion and keeps non-matches visible', async () => {
     const FileTreeController = await loadFileTreeController();
 

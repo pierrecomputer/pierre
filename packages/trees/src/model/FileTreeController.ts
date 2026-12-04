@@ -1323,9 +1323,14 @@ export class FileTreeController
       this.#renamingValue = '';
       this.#removeRenamingPathIfCanceled = false;
     }
+    // Closing an active search should restore the new store's expansion.
+    if (this.#searchValue != null) {
+      this.#searchPreviousExpandedPaths = this.#getExpandedDirectoryPaths();
+    }
     this.#rebuildVisibleProjection(
-      previousFocusedPath,
-      previousFocusedPath != null ||
+      this.#refreshSearchAfterMutation(previousFocusedPath),
+      this.#searchValue != null ||
+        previousFocusedPath != null ||
         nextSelectedPaths.length > 0 ||
         this.#selectionAnchorPath != null
     );
@@ -1852,6 +1857,19 @@ export class FileTreeController
     }
   }
 
+  // Recompute matches after the paths change, keeping focus on a surviving
+  // match or a row that search has made visible.
+  #refreshSearchAfterMutation(fallback: string | null): string | null {
+    if (this.#searchValue == null) return fallback;
+    if (this.#searchValue === '') return this.#focusedPath;
+    const bestMatch = this.#refreshActiveSearchState();
+    const visibleMatches =
+      this.#searchVisiblePathSet ?? this.#searchMatchPathSet;
+    return this.#focusedPath != null && visibleMatches.has(this.#focusedPath)
+      ? this.#focusedPath
+      : bestMatch;
+  }
+
   #refreshActiveSearchState(): string | null {
     if (this.#searchValue == null || this.#searchValue.length === 0) {
       this.#searchMatchPathSet.clear();
@@ -2194,22 +2212,8 @@ export class FileTreeController
       const focusPathCandidate = isPathMutationEvent(event)
         ? this.#applyMutationState(event)
         : this.#focusedPath;
-      // Keep the current focus if it is still a visible search row after the
-      // mutation. If it is not, use the refreshed best match. This keeps the
-      // focus on a row the user revealed and prevents an unwanted focus move.
-      let searchFocusCandidate: string | null;
-      if (this.#searchValue != null && this.#searchValue.length > 0) {
-        const refreshedSearchFocusCandidate = this.#refreshActiveSearchState();
-        searchFocusCandidate =
-          this.#focusedPath != null &&
-          this.#searchVisiblePathSet?.has(this.#focusedPath) === true
-            ? this.#focusedPath
-            : refreshedSearchFocusCandidate;
-      } else if (this.#searchValue === '') {
-        searchFocusCandidate = this.#focusedPath;
-      } else {
-        searchFocusCandidate = focusPathCandidate;
-      }
+      const searchFocusCandidate =
+        this.#refreshSearchAfterMutation(focusPathCandidate);
       const shouldBuildFullProjection =
         this.#searchValue != null ||
         (event.operation !== 'expand' && event.operation !== 'collapse');
