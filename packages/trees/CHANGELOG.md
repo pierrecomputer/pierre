@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.1
+
+- Speed up `FileTree.add()` and `FileTree.batch()` when adding many paths to the
+  same directory in sorted order. With the default sort, `FileTree.batch()` also
+  handles out-of-order additions more efficiently.
+  [#1357](https://github.com/pierrecomputer/pierre/pull/1357)
+
 ## 1.1.0
 
 - Use the browser's native ellipsis for file and folder names. It follows the
