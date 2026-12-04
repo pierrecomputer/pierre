@@ -244,7 +244,6 @@ export class FileTreeController
   #itemHandles = new Map<string, FileTreeItemHandle>();
   #knownDirectoryPaths: readonly string[] | null = null;
   #knownDirectoryPathsLowerCase: readonly string[] | null = null;
-  #knownPaths: readonly string[] | null = null;
   #listedPaths: readonly string[] | null = null;
   #listedPathsLowerCase: readonly string[] | null = null;
   #onRename: ((event: FileTreeRenameEvent) => void) | undefined;
@@ -1323,9 +1322,14 @@ export class FileTreeController
       this.#renamingValue = '';
       this.#removeRenamingPathIfCanceled = false;
     }
+    // Closing an active search should restore the new store's expansion.
+    if (this.#searchValue != null) {
+      this.#searchPreviousExpandedPaths = this.#getExpandedDirectoryPaths();
+    }
     this.#rebuildVisibleProjection(
-      previousFocusedPath,
-      previousFocusedPath != null ||
+      this.#refreshSearchAfterMutation(previousFocusedPath),
+      this.#searchValue != null ||
+        previousFocusedPath != null ||
         nextSelectedPaths.length > 0 ||
         this.#selectionAnchorPath != null
     );
@@ -1628,23 +1632,6 @@ export class FileTreeController
     return this.#listedPaths;
   }
 
-  #getAllKnownPaths(): readonly string[] {
-    if (this.#knownPaths != null) {
-      return this.#knownPaths;
-    }
-
-    const knownPaths = new Set<string>();
-    for (const path of this.#getListedPaths()) {
-      knownPaths.add(path);
-      for (const ancestorPath of getAncestorDirectoryPaths(path)) {
-        knownPaths.add(ancestorPath);
-      }
-    }
-
-    this.#knownPaths = [...knownPaths].sort();
-    return this.#knownPaths;
-  }
-
   // Cache lowercased path keys once so incremental search does not re-normalize
   // every file and directory path on each keystroke.
   #getListedPathsLowerCase(): readonly string[] {
@@ -1658,14 +1645,27 @@ export class FileTreeController
     return this.#listedPathsLowerCase;
   }
 
+  // Collect only directory prefixes, including explicit trailing-slash paths.
+  // Once a prefix is known, its ancestors have already been collected too.
   #getAllKnownDirectoryPaths(): readonly string[] {
     if (this.#knownDirectoryPaths != null) {
       return this.#knownDirectoryPaths;
     }
 
-    this.#knownDirectoryPaths = this.#getAllKnownPaths().filter((path) =>
-      path.endsWith('/')
-    );
+    const directories = new Set<string>();
+    for (const path of this.#getListedPaths()) {
+      let end = path.length;
+      while (end > 0) {
+        const slash = path.lastIndexOf('/', end - 1);
+        if (slash < 0) break;
+        const directory = path.slice(0, slash + 1);
+        if (directories.has(directory)) break;
+        directories.add(directory);
+        end = slash;
+      }
+    }
+
+    this.#knownDirectoryPaths = [...directories].sort();
     return this.#knownDirectoryPaths;
   }
 
@@ -1683,7 +1683,6 @@ export class FileTreeController
   #invalidateKnownPathCaches(): void {
     this.#knownDirectoryPaths = null;
     this.#knownDirectoryPathsLowerCase = null;
-    this.#knownPaths = null;
     this.#listedPaths = null;
     this.#listedPathsLowerCase = null;
   }
@@ -1850,6 +1849,19 @@ export class FileTreeController
       this.#onSearchChange?.(this.#searchValue);
       this.#emit();
     }
+  }
+
+  // Recompute matches after the paths change, keeping focus on a surviving
+  // match or a row that search has made visible.
+  #refreshSearchAfterMutation(fallback: string | null): string | null {
+    if (this.#searchValue == null) return fallback;
+    if (this.#searchValue === '') return this.#focusedPath;
+    const bestMatch = this.#refreshActiveSearchState();
+    const visibleMatches =
+      this.#searchVisiblePathSet ?? this.#searchMatchPathSet;
+    return this.#focusedPath != null && visibleMatches.has(this.#focusedPath)
+      ? this.#focusedPath
+      : bestMatch;
   }
 
   #refreshActiveSearchState(): string | null {
@@ -2194,22 +2206,8 @@ export class FileTreeController
       const focusPathCandidate = isPathMutationEvent(event)
         ? this.#applyMutationState(event)
         : this.#focusedPath;
-      // Keep the current focus if it is still a visible search row after the
-      // mutation. If it is not, use the refreshed best match. This keeps the
-      // focus on a row the user revealed and prevents an unwanted focus move.
-      let searchFocusCandidate: string | null;
-      if (this.#searchValue != null && this.#searchValue.length > 0) {
-        const refreshedSearchFocusCandidate = this.#refreshActiveSearchState();
-        searchFocusCandidate =
-          this.#focusedPath != null &&
-          this.#searchVisiblePathSet?.has(this.#focusedPath) === true
-            ? this.#focusedPath
-            : refreshedSearchFocusCandidate;
-      } else if (this.#searchValue === '') {
-        searchFocusCandidate = this.#focusedPath;
-      } else {
-        searchFocusCandidate = focusPathCandidate;
-      }
+      const searchFocusCandidate =
+        this.#refreshSearchAfterMutation(focusPathCandidate);
       const shouldBuildFullProjection =
         this.#searchValue != null ||
         (event.operation !== 'expand' && event.operation !== 'collapse');
