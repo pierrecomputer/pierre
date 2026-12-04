@@ -34,7 +34,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-The built-in file artwork and scripts/mcp.svg come from
+The built-in file artwork comes from
 [Pierre VS Code Icons](https://github.com/pierrecomputer/vscode-icons).
 
 MIT License
