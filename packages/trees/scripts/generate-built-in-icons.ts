@@ -19,8 +19,11 @@ import { fileURLToPath } from 'node:url';
 
 const pkgJsonUrl = import.meta.resolve('@pierre/vscode-icons/package.json');
 const pkgDir = dirname(fileURLToPath(pkgJsonUrl));
-const svgsDir = join(pkgDir, 'svgs');
-const themesDir = join(pkgDir, 'scripts', 'themes');
+const svgsDir = join(pkgDir, 'icons');
+// The published themes omit some standalone artwork used by Trees.
+const legacyDir = dirname(
+  fileURLToPath(import.meta.resolve('@pierre/vscode-icons-legacy/package.json'))
+);
 
 // ---------------------------------------------------------------------------
 // Token definitions — maps our internal token name to the vscode-icons theme
@@ -60,6 +63,7 @@ const TOKEN_DEFS: Record<string, TokenDef> = {
   zip: { icon: 'folder-zip-duo', tier: 'standard' },
 
   // -- complete tier: frameworks, brands, tooling -------------------------
+  agents: { icon: 'agents', tier: 'complete' },
   astro: { icon: 'astro', tier: 'complete' },
   babel: { icon: 'babel', tier: 'complete' },
   biome: { icon: 'biome', tier: 'complete' },
@@ -68,13 +72,17 @@ const TOKEN_DEFS: Record<string, TokenDef> = {
   bun: { icon: 'bun', tier: 'complete' },
   claude: { icon: 'claude', tier: 'complete' },
   docker: { icon: 'docker', tier: 'complete' },
+  drizzle: { icon: 'drizzle', tier: 'complete' },
   eslint: { icon: 'eslint', tier: 'complete' },
   graphql: { icon: 'graphql', tier: 'complete' },
+  mise: { icon: 'mise', tier: 'complete' },
   nextjs: { icon: 'nextjs', tier: 'complete' },
   npm: { icon: 'npm-duo', tier: 'complete' },
+  nuxt: { icon: 'nuxt', tier: 'complete' },
   oxc: { icon: 'oxc', tier: 'complete' },
   postcss: { icon: 'postcss', tier: 'complete' },
   prettier: { icon: 'prettier', tier: 'complete' },
+  prisma: { icon: 'prisma', tier: 'complete' },
   react: { icon: 'react', tier: 'complete' },
   sass: { icon: 'sass', tier: 'complete' },
   stylelint: { icon: 'stylelint', tier: 'complete' },
@@ -83,6 +91,7 @@ const TOKEN_DEFS: Record<string, TokenDef> = {
   svgo: { icon: 'svgo', tier: 'complete' },
   tailwind: { icon: 'tailwind', tier: 'complete' },
   terraform: { icon: 'terraform', tier: 'complete' },
+  vercel: { icon: 'vercel', tier: 'complete' },
   vite: { icon: 'vite', tier: 'complete' },
   vscode: { icon: 'vscode', tier: 'complete' },
   vue: { icon: 'vue', tier: 'complete' },
@@ -134,10 +143,10 @@ const MANUAL_FILENAME_TOKENS: Record<string, string> = {
 
 function readSvg(filename: string): string {
   const path = join(svgsDir, filename);
-  if (!existsSync(path)) {
-    throw new Error(`SVG not found: ${path}`);
-  }
-  return readFileSync(path, 'utf8');
+  if (!existsSync(path))
+    return readFileSync(join(legacyDir, 'svgs', filename), 'utf8');
+  // Restore inherited color for the monochrome sprite.
+  return readFileSync(path, 'utf8').replaceAll('#adadb1', 'currentColor');
 }
 
 function extractSvgInner(svg: string): string {
@@ -180,9 +189,23 @@ interface ThemeEntry {
   opacity?: number;
 }
 
-async function loadThemeTier(filename: string): Promise<ThemeEntry[]> {
-  const mod = await import(join(themesDir, filename));
-  return mod.default as ThemeEntry[];
+function loadThemeTier(tier: string): ThemeEntry[] {
+  const theme: {
+    fileExtensions: Record<string, string>;
+    fileNames?: Record<string, string>;
+  } = JSON.parse(
+    readFileSync(join(svgsDir, 'theme-' + tier + '.json'), 'utf8')
+  );
+  return [
+    ...Object.entries(theme.fileExtensions).map(([ext, name]) => ({
+      name,
+      fileExtensions: [ext],
+    })),
+    ...Object.entries(theme.fileNames ?? {}).map(([file, name]) => ({
+      name,
+      fileNames: [file],
+    })),
+  ];
 }
 
 /**
@@ -196,9 +219,9 @@ async function buildTokenMaps(): Promise<{
   fileNameTokens: Record<string, string>;
   completeExtOverrides: Record<string, string>;
 }> {
-  const minimal = await loadThemeTier('minimal.mjs');
-  const standards = await loadThemeTier('default.mjs');
-  const complete = await loadThemeTier('complete.mjs');
+  const minimal = loadThemeTier('minimal');
+  const standards = loadThemeTier('default');
+  const complete = loadThemeTier('complete');
 
   const extensionTokens: Record<string, string> = {};
   const fileNameTokens: Record<string, string> = {};

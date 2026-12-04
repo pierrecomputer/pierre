@@ -61,6 +61,7 @@
   "devDependencies": {
     "@pierre/tree-test-data": "workspace:*",
     "@pierre/vscode-icons": "catalog:",
+    "@pierre/vscode-icons-legacy": "catalog:",
     "@playwright/test": "catalog:",
     "@radix-ui/react-dropdown-menu": "catalog:",
     "@tsdown/css": "catalog:",

@@ -16,7 +16,10 @@ catalogs:
       specifier: 2.0.0-beta.5
       version: 2.0.0-beta.5
     '@pierre/vscode-icons':
-      specifier: 0.0.9
+      specifier: 0.0.13
+      version: 0.0.13
+    '@pierre/vscode-icons-legacy':
+      specifier: npm:@pierre/vscode-icons@0.0.9
       version: 0.0.9
     '@playwright/test':
       specifier: 1.51.1
@@ -277,7 +280,7 @@ importers:
     dependencies:
       '@pierre/vscode-icons':
         specifier: 'catalog:'
-        version: 0.0.9
+        version: 0.0.13
     devDependencies:
       '@moonrepo/cli':
         specifier: 'catalog:'
@@ -481,7 +484,10 @@ importers:
         version: link:../../packages/trees
       '@pierre/vscode-icons':
         specifier: 'catalog:'
-        version: 0.0.9
+        version: 0.0.13
+      '@pierre/vscode-icons-legacy':
+        specifier: 'catalog:'
+        version: '@pierre/vscode-icons@0.0.9'
       '@pierre/words':
         specifier: workspace:*
         version: link:../../packages/words
@@ -861,7 +867,10 @@ importers:
         version: link:../tree-test-data
       '@pierre/vscode-icons':
         specifier: 'catalog:'
-        version: 0.0.9
+        version: 0.0.13
+      '@pierre/vscode-icons-legacy':
+        specifier: 'catalog:'
+        version: '@pierre/vscode-icons@0.0.9'
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.51.1
@@ -2073,6 +2082,10 @@ packages:
     resolution: {integrity: sha512-kumG9opG2HLKUbz7awoWTo2yP54OprvrRLsMJ1BuhdHYtmpnurTEL2wS6MkQYZIuuA+5Iaz3d+ataTdR3Rvs+A==}
     peerDependencies:
       react: 19.2.7
+
+  '@pierre/vscode-icons@0.0.13':
+    resolution: {integrity: sha512-tsbA64hfk8qNxmwxPHcnuX1Bskl9HF0QS5fbDtumSx3JXGlFcqDta+AKTS0E3Khr7MO9fGV36tujJZOgZHoICg==}
+    engines: {vscode: ^1.90.0}
 
   '@pierre/vscode-icons@0.0.9':
     resolution: {integrity: sha512-nhKu2wr9wBhnzIJBqj8rZGJfh23fkLT9ehTK7TrY4ywqqWIzc23V2y+mkHmXP1sGA6hHjTcLLDQt1jXaEM+iWA==}
@@ -7892,6 +7905,8 @@ snapshots:
   '@pierre/icons@2.0.0-beta.5(react@19.2.7)':
     dependencies:
       react: 19.2.7
+
+  '@pierre/vscode-icons@0.0.13': {}
 
   '@pierre/vscode-icons@0.0.9': {}
 
