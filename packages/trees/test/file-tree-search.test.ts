@@ -93,6 +93,43 @@ describe('file-tree search', () => {
     tree.destroy();
   });
 
+  test('reset during an empty search keeps explicit and shared parent directories', async () => {
+    const FileTreeController = await loadFileTreeController();
+    const tree = new FileTreeController({
+      paths: ['README.md'],
+      initialExpansion: 'closed',
+      flattenEmptyDirectories: false,
+    });
+    tree.openSearch();
+    tree.resetPaths(
+      [
+        '/src/pkg/a.ts',
+        '/src/pkg/b.ts',
+        '/src/empty/',
+        '/src/other/test.ts',
+        'README.md',
+      ],
+      { initialExpandedPaths: ['/src/pkg/'] }
+    );
+    tree.setSearch('/');
+    const directories = tree
+      .getSearchMatchingPaths()
+      .filter((path) => path.endsWith('/'));
+    expect(directories).toEqual([
+      '/src/empty/',
+      '/',
+      '/src/',
+      '/src/other/',
+      '/src/pkg/',
+    ]);
+
+    tree.closeSearch();
+    const visible = getVisiblePaths(tree);
+    expect(visible).toContain('/src/pkg/b.ts');
+    expect(visible).not.toContain('/src/other/test.ts');
+    tree.destroy();
+  });
+
   test('expand-matches preserves existing expansion and keeps non-matches visible', async () => {
     const FileTreeController = await loadFileTreeController();
 

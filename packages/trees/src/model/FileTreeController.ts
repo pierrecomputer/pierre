@@ -244,7 +244,6 @@ export class FileTreeController
   #itemHandles = new Map<string, FileTreeItemHandle>();
   #knownDirectoryPaths: readonly string[] | null = null;
   #knownDirectoryPathsLowerCase: readonly string[] | null = null;
-  #knownPaths: readonly string[] | null = null;
   #listedPaths: readonly string[] | null = null;
   #listedPathsLowerCase: readonly string[] | null = null;
   #onRename: ((event: FileTreeRenameEvent) => void) | undefined;
@@ -1633,23 +1632,6 @@ export class FileTreeController
     return this.#listedPaths;
   }
 
-  #getAllKnownPaths(): readonly string[] {
-    if (this.#knownPaths != null) {
-      return this.#knownPaths;
-    }
-
-    const knownPaths = new Set<string>();
-    for (const path of this.#getListedPaths()) {
-      knownPaths.add(path);
-      for (const ancestorPath of getAncestorDirectoryPaths(path)) {
-        knownPaths.add(ancestorPath);
-      }
-    }
-
-    this.#knownPaths = [...knownPaths].sort();
-    return this.#knownPaths;
-  }
-
   // Cache lowercased path keys once so incremental search does not re-normalize
   // every file and directory path on each keystroke.
   #getListedPathsLowerCase(): readonly string[] {
@@ -1663,14 +1645,27 @@ export class FileTreeController
     return this.#listedPathsLowerCase;
   }
 
+  // Collect only directory prefixes, including explicit trailing-slash paths.
+  // Once a prefix is known, its ancestors have already been collected too.
   #getAllKnownDirectoryPaths(): readonly string[] {
     if (this.#knownDirectoryPaths != null) {
       return this.#knownDirectoryPaths;
     }
 
-    this.#knownDirectoryPaths = this.#getAllKnownPaths().filter((path) =>
-      path.endsWith('/')
-    );
+    const directories = new Set<string>();
+    for (const path of this.#getListedPaths()) {
+      let end = path.length;
+      while (end > 0) {
+        const slash = path.lastIndexOf('/', end - 1);
+        if (slash < 0) break;
+        const directory = path.slice(0, slash + 1);
+        if (directories.has(directory)) break;
+        directories.add(directory);
+        end = slash;
+      }
+    }
+
+    this.#knownDirectoryPaths = [...directories].sort();
     return this.#knownDirectoryPaths;
   }
 
@@ -1688,7 +1683,6 @@ export class FileTreeController
   #invalidateKnownPathCaches(): void {
     this.#knownDirectoryPaths = null;
     this.#knownDirectoryPathsLowerCase = null;
-    this.#knownPaths = null;
     this.#listedPaths = null;
     this.#listedPathsLowerCase = null;
   }
