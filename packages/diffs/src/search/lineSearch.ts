@@ -89,7 +89,7 @@ function isWordSeparatorCharCode(charCode: number): boolean {
     return true;
   }
   const ch = String.fromCharCode(charCode);
-  return WORD_SEPARATORS.includes(ch);
+  return WORD_SEPARATORS.includes(ch) || (charCode > 127 && /\s/.test(ch));
 }
 
 // Checks adjacent characters, treating either edge of the line as a separator.

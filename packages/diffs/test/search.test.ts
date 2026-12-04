@@ -137,6 +137,26 @@ describe('searchDocument', () => {
     ]);
   });
 
+  test.each([' ', '\u00a0', '\u2003'])(
+    'recognizes %j as a whole-word boundary in editor and CodeView search',
+    (space) => {
+      const contents = `a${space}foo${space}b food afoo`;
+      const params = searchParams({ text: 'foo', wholeWord: true });
+      const document = new TextDocument('inmemory://whitespace', contents);
+      const scan = new CodeViewSearchScan(
+        params,
+        1,
+        () => ({ itemId: 'a', type: 'file', contents }),
+        100
+      );
+      scan.advance();
+      expect(document.search(params)).toEqual([[2, 5]]);
+      expect(scan.getMatches()).toMatchObject([
+        { startCharacter: 2, endCharacter: 5 },
+      ]);
+    }
+  );
+
   test('returns no results for invalid regex input', () => {
     const document = createSearchDocument('foo');
 
