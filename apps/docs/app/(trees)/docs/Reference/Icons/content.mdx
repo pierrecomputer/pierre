@@ -17,6 +17,20 @@ Object configuration:
 - use `FileTreeIconConfig` when a string set is not enough
 - combine a base set with color toggles, slot remaps, or file-specific remaps
 
+#### Excluding file artwork from the bundle
+
+The runtime `set` option chooses which icons to render. To omit the standard and
+complete artwork and lookup tables from your JavaScript bundle, enable the
+`pierre-trees-minimal` package resolution condition. For example, pass
+`conditions: ['pierre-trees-minimal']` to esbuild or Bun.build. In Vite, append
+the condition to `resolve.conditions`, preserving the default conditions.
+
+The condition applies to all Trees entry points. Every built-in set falls back
+to minimal. Custom sprites, remaps, and tree controls still work. Apply the same
+condition to server and client builds, including
+`node --conditions=pierre-trees-minimal` if Node resolves the package at
+runtime. Without the condition the complete set remains the default.
+
 #### Configuration shape
 
 Base set and color mode:
