@@ -16,6 +16,38 @@ import {
 } from './helpers/storeHarness';
 
 describe('path-store ingest and basics', () => {
+  test('both prepared formats cross a plain-object boundary without symbol keys', () => {
+    const paths = ['a/file.ts', 'b.txt'];
+    for (const input of [
+      PathStore.prepareInput(paths),
+      PathStore.preparePresortedInput(paths),
+    ]) {
+      expect(Object.getOwnPropertySymbols(input)).toEqual([]);
+      const preparedInput = JSON.parse(JSON.stringify(input));
+      expect(new PathStore({ preparedInput }).list()).toEqual(paths);
+    }
+  });
+
+  test('copies cannot bypass prepared input validation', () => {
+    const input = PathStore.prepareInput(['file']);
+    const invalid = {
+      ...input,
+      pathStorePreparedInputKind: 'prepared',
+      preparedPaths: [null],
+    };
+    expect(() => new PathStore({ preparedInput: invalid })).toThrow(
+      'preparedInput must come from'
+    );
+    const invalidPresorted = {
+      ...PathStore.preparePresortedInput(['file']),
+      pathStorePreparedInputKind: 'presorted',
+      presortedPaths: [null],
+    };
+    expect(() => new PathStore({ preparedInput: invalidPresorted })).toThrow(
+      'preparedInput must come from'
+    );
+  });
+
   test('sorts directories before files and uses natural segment order', () => {
     expect(
       PathStore.preparePaths([
