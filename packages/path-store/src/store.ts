@@ -12,6 +12,7 @@ import {
   addPath,
   collectAncestorIds,
   findNodeId,
+  flushChildOrder,
   getDirectoryIndex,
   listPaths,
   materializeNodePath,
@@ -20,6 +21,7 @@ import {
   removePath,
   requireNode,
 } from './canonical';
+import type { PendingChildOrder } from './canonical';
 import {
   PATH_STORE_CHILD_INDEX_CHUNK_THRESHOLD_EXTERNAL,
   rebuildVisibleChildChunks,
@@ -155,7 +157,7 @@ function initializeOpenVisibleCounts(state: PathStoreState): void {
     currentIndex.totalChildVisibleSubtreeCount = totalChildVisibleSubtreeCount;
     // Avoid the rebuildVisibleChildChunks function call for directories that
     // don't need chunk sums. The threshold matches the internal constant;
-    // createPresortedDirectoryChildIndex initializes childVisibleChunkSums
+    // createLazyDirectoryChildIndex initializes childVisibleChunkSums
     // to null already, so directories below the threshold need no write.
     if (childCount >= PATH_STORE_CHILD_INDEX_CHUNK_THRESHOLD_EXTERNAL) {
       rebuildVisibleChildChunks(nodes, currentIndex);
@@ -436,6 +438,10 @@ export class PathStore {
   }
 
   public add(path: string): void {
+    this.addAndRecord(path);
+  }
+
+  private addAndRecord(path: string, pending?: PendingChildOrder): void {
     withBenchmarkPhase(this.#state.instrumentation, 'store.add', () => {
       const previousVisibleCount = getVisibleCount(this.#state);
       recordEvent(
@@ -443,7 +449,7 @@ export class PathStore {
         finalizeEvent(
           this.#state,
           previousVisibleCount,
-          addPath(this.#state, path)
+          addPath(this.#state, path, pending)
         )
       );
     });
@@ -489,10 +495,10 @@ export class PathStore {
         return;
       }
 
-      for (const operation of operations) {
+      forEachMutation(this.#state, operations, (operation, pending) => {
         switch (operation.type) {
           case 'add':
-            this.add(operation.path);
+            this.addAndRecord(operation.path, pending);
             break;
           case 'remove':
             this.remove(operation.path, { recursive: operation.recursive });
@@ -503,7 +509,7 @@ export class PathStore {
             });
             break;
         }
-      }
+      });
     });
   }
 
@@ -732,7 +738,7 @@ export class PathStore {
         const childEvents: import('./public-types').PathStoreSemanticEvent[] =
           [];
 
-        for (const operation of patch.operations) {
+        forEachMutation(this.#state, patch.operations, (operation, pending) => {
           assertOperationTargetsDirectory(directoryPath, operation);
           const operationVisibleCount = getVisibleCount(this.#state);
 
@@ -742,7 +748,7 @@ export class PathStore {
                 finalizeEvent(
                   this.#state,
                   operationVisibleCount,
-                  addPath(this.#state, operation.path)
+                  addPath(this.#state, operation.path, pending)
                 )
               );
               break;
@@ -772,7 +778,7 @@ export class PathStore {
               break;
             }
           }
-        }
+        });
 
         const projectionChanged =
           childEvents.some((event) => event.projectionChanged) ||
@@ -1214,6 +1220,34 @@ export class PathStore {
       sort: this.#state.snapshot.options.sort,
     });
     validationStore.batch(patch.operations);
+  }
+}
+
+// Adds look up children by name and need sibling order only for single-child
+// flattening. Wide directories can defer ordering across a run of adds while
+// keeping IDs, counts, and events in input order. Callback batches and custom
+// comparators can read the store mid-mutation, so keep those updates eager.
+function forEachMutation(
+  state: PathStoreState,
+  operations: readonly PathStoreOperation[],
+  apply: (operation: PathStoreOperation, pending?: PendingChildOrder) => void
+): void {
+  const pending: PendingChildOrder | undefined =
+    state.snapshot.options.sort === 'default' && operations.length > 1
+      ? new Map()
+      : undefined;
+  try {
+    for (const operation of operations) {
+      if (operation.type !== 'add' && pending != null && pending.size > 0) {
+        flushChildOrder(state, pending);
+      }
+      apply(operation, pending);
+    }
+  } finally {
+    // Failed batches keep earlier mutations, even though they emit no event.
+    if (pending != null && pending.size > 0) {
+      flushChildOrder(state, pending);
+    }
   }
 }
 
