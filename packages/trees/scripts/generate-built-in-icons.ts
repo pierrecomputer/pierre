@@ -127,7 +127,6 @@ const MANUAL_EXTENSION_TOKENS: Record<string, string> = {
   hxx: 'cpp',
   inl: 'cpp',
   log: 'text',
-  mcp: 'mcp',
   'mdx.tsx': 'markdown',
   txt: 'text',
 };
@@ -142,10 +141,6 @@ const MANUAL_FILENAME_TOKENS: Record<string, string> = {
 
 function readSvg(filename: string): string {
   const path = join(svgsDir, filename);
-  // MCP is a Trees-specific association outside the published theme.
-  if (filename === 'mcp.svg') {
-    return readFileSync(new URL('./mcp.svg', import.meta.url), 'utf8');
-  }
   // Restore inherited color for the monochrome sprite.
   return readFileSync(path, 'utf8').replaceAll('#adadb1', 'currentColor');
 }

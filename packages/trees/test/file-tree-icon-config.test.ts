@@ -458,6 +458,7 @@ test('complete file rows reference the published language and tool symbols', asy
     'sample.ex': 'elixir',
     'sample.kt': 'kotlin',
     'mise.toml': 'mise',
+    'sample.mcp': 'mcp',
     'nuxt.config.ts': 'nuxt',
     'pnpm-lock.yaml': 'pnpm',
     'schema.prisma': 'prisma',
