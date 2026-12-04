@@ -202,8 +202,9 @@ function removeGitStatusPath({
   }
 
   statusByPath.delete(canonicalPath);
-  if (previousStatus === 'ignored' && canonicalPath.endsWith('/')) {
+  if (previousStatus === 'ignored') {
     ignoredDirectoryPaths.delete(canonicalPath);
+    return true;
   }
   decrementAncestorChangeCounts(
     changeCountByDirectoryPath,
@@ -235,7 +236,15 @@ function setGitStatusPath({
     return false;
   }
 
-  if (previousStatus == null) {
+  const wasChange = previousStatus != null && previousStatus !== 'ignored';
+  const isChange = status !== 'ignored';
+  if (wasChange && !isChange) {
+    decrementAncestorChangeCounts(
+      changeCountByDirectoryPath,
+      directoriesWithChanges,
+      canonicalPath
+    );
+  } else if (!wasChange && isChange) {
     incrementAncestorChangeCounts(
       changeCountByDirectoryPath,
       directoriesWithChanges,
