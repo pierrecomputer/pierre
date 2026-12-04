@@ -307,6 +307,8 @@ import { MINIMAL_SVG_SPRITE_SHEET } from './sprite';
 export type BuiltInFileIconToken =
 ${tokenType};
 
+export { getBuiltInFileIconName } from './sprite';
+
 ${declarations}
 const standardTierSymbols = [
 ${standardSymbols.map((v) => `  ${v},`).join('\n')}
@@ -369,8 +371,6 @@ export function getBuiltInSpriteSheet(
   const builtInSet = set === 'none' ? 'minimal' : set;
   return BUILT_IN_SVG_SPRITE_SHEETS[builtInSet];
 }
-
-export { getBuiltInFileIconName } from './sprite';
 
 export function isColoredBuiltInIconSet(
   set: FileTreeBuiltInIconSet | 'none',
