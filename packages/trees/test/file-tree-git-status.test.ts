@@ -692,6 +692,30 @@ describe('file-tree git status', () => {
     }
   });
 
+  test('collapsed ignored folders announce changed descendants separately', async () => {
+    const { preloadFileTree } = await import('../src/render/FileTree');
+    const payload = preloadFileTree({
+      flattenEmptyDirectories: true,
+      gitStatus: [
+        { path: 'src/gen/types/', status: 'ignored' },
+        { path: 'src/gen/types/b', status: 'modified' },
+        { path: 'dist/', status: 'ignored' },
+      ],
+      id: 'pst-git-status-mixed-aria-label',
+      initialExpansion: 'closed',
+      labels: {
+        gitStatusTitles: { ignored: 'Ignoré' },
+        containsGitStatusTitle: 'Contient des modifications',
+      },
+      paths: ['src/gen/types/a', 'src/gen/types/b', 'dist/c'],
+    });
+
+    expect(payload.shadowHtml).toContain(
+      'aria-label="src/gen/types, Ignoré, Contient des modifications"'
+    );
+    expect(payload.shadowHtml).toContain('aria-label="dist, Ignoré"');
+  });
+
   test('preloadFileTree renders git status into row accessible names', async () => {
     const { preloadFileTree } = await import('../src/render/FileTree');
     const payload = preloadFileTree({

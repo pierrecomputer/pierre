@@ -68,7 +68,9 @@ runtimes.
 Use `labels.searchAriaLabel` to name the built-in search input. It defaults to
 your custom `labels.searchPlaceholder` or “Search files”. Update translations
 with `setLabels()`. Tree item names include decoration titles (or fallback text)
-and localized Git status, including ignored items.
+and localized Git status, including ignored items. An ignored folder that
+contains a non-ignored change announces both `labels.gitStatusTitles.ignored`
+and `labels.containsGitStatusTitle`, even when collapsed or flattened.
 
 #### Name truncation
 

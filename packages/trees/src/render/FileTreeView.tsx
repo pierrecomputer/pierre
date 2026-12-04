@@ -167,12 +167,25 @@ function getRowDecorationAccessibleText(
 function getFileTreeRowAccessibleName(
   row: FileTreeVisibleRow,
   customDecoration: FileTreeRowDecoration | null,
-  gitTitle: string | undefined
+  gitStatus: GitStatus | null,
+  containsGitChange: boolean,
+  labels: FileTreeLabels
 ): string {
-  const name = getFileTreeRowAriaLabel(row);
+  let name = getFileTreeRowAriaLabel(row);
   const decoration = getRowDecorationAccessibleText(customDecoration);
-  const decoratedName = decoration == null ? name : `${name}, ${decoration}`;
-  return gitTitle ? `${decoratedName}, ${gitTitle}` : decoratedName;
+  if (decoration != null) name += `, ${decoration}`;
+
+  if (gitStatus != null) {
+    const title = labels.gitStatusTitles[gitStatus];
+    if (title !== '') name += `, ${title}`;
+  }
+
+  // An ignored folder has no status letter to take precedence over the dot.
+  if (containsGitChange && (gitStatus == null || gitStatus === 'ignored')) {
+    if (labels.containsGitStatusTitle !== '')
+      name += `, ${labels.containsGitStatusTitle}`;
+  }
+  return name;
 }
 
 type FileTreeViewLayoutState = {
@@ -1143,9 +1156,9 @@ function renderStyledRow(
     ariaLabel: getFileTreeRowAccessibleName(
       row,
       customDecoration,
-      effectiveGitStatus != null
-        ? labels.gitStatusTitles[effectiveGitStatus]
-        : gitDecoration?.title
+      effectiveGitStatus,
+      containsGitChange,
+      labels
     ),
     domId: row.isFocused
       ? getFileTreeFocusedRowDomId(instanceId, targetPath, isParked)
