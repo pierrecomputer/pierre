@@ -79,7 +79,7 @@ function compileSearchRegExp(
   caseSensitive: boolean
 ): RegExp {
   const body = isRegex ? source : escapeRegExp(source);
-  const flags = `g${caseSensitive ? '' : 'i'}${isRegex ? 'm' : ''}`;
+  const flags = `g${caseSensitive ? '' : 'i'}${isRegex ? 'mu' : ''}`;
   return new RegExp(body, flags);
 }
 
@@ -89,7 +89,7 @@ function isWordSeparatorCharCode(charCode: number): boolean {
     return true;
   }
   const ch = String.fromCharCode(charCode);
-  return WORD_SEPARATORS.includes(ch);
+  return WORD_SEPARATORS.includes(ch) || (charCode > 127 && /\s/.test(ch));
 }
 
 // Checks adjacent characters, treating either edge of the line as a separator.
