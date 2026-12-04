@@ -439,8 +439,10 @@ function getBuiltInGitStatusDecoration(
   return null;
 }
 
+// Walk canonical parents because flattening omits intermediate directories
+// from the visible row's ancestor list. Stop at the first cached parent.
 function getInheritedIgnoredGitStatus(
-  ancestorPaths: readonly string[],
+  path: string,
   ignoredDirectoryPaths: ReadonlySet<string> | undefined,
   ignoredInheritanceCache: Map<string, boolean>
 ): GitStatus | null {
@@ -449,8 +451,11 @@ function getInheritedIgnoredGitStatus(
   }
 
   const visitedAncestors: string[] = [];
-  for (let index = ancestorPaths.length - 1; index >= 0; index -= 1) {
-    const ancestorPath = ancestorPaths[index];
+  let end = path.endsWith('/') ? path.length - 1 : path.length;
+  while (end > 0) {
+    end = path.lastIndexOf('/', end - 1);
+    if (end < 0) break;
+    const ancestorPath = path.slice(0, end + 1);
     const cached = ignoredInheritanceCache.get(ancestorPath);
     if (cached != null) {
       for (const visitedAncestor of visitedAncestors) {
@@ -1053,7 +1058,7 @@ function renderStyledRow(
   const effectiveGitStatus =
     ownGitStatus ??
     getInheritedIgnoredGitStatus(
-      row.ancestorPaths,
+      targetPath,
       ignoredGitDirectories,
       ignoredInheritanceCache
     );
@@ -1311,7 +1316,10 @@ export function FileTreeView({
   const touchLongPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null
   );
-  const ignoredInheritanceCache = useMemo(() => new Map<string, boolean>(), []);
+  const ignoredInheritanceCache = useMemo(
+    () => new Map<string, boolean>(),
+    [ignoredGitDirectories]
+  );
   const [, setControllerRevision] = useState(0);
   // Persists across re-subscribes of the controller-subscription effect so the
   // genuine initial snapshot is suppressed only once per component instance.

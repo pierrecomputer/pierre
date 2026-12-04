@@ -97,6 +97,60 @@ describe('file-tree git status', () => {
     expect(emptyState).toBeNull();
   });
 
+  test('only non-ignored descendants count toward folder markers', () => {
+    let state = resolveFileTreeGitStatusState([
+      { path: 'src/a', status: 'ignored' },
+      { path: 'src/b', status: 'ignored' },
+    ]);
+    expect(state?.directoriesWithChanges.has('src/')).toBe(false);
+    state = applyFileTreeGitStatusPatch(state, {
+      set: [{ path: 'src/a', status: 'modified' }],
+    });
+    expect(state?.directoriesWithChanges.has('src/')).toBe(true);
+    state = applyFileTreeGitStatusPatch(state, { remove: ['src/b'] });
+    expect(state?.directoriesWithChanges.has('src/')).toBe(true);
+    state = applyFileTreeGitStatusPatch(state, {
+      set: [{ path: 'src/a', status: 'ignored' }],
+    });
+    expect(state?.directoriesWithChanges.has('src/')).toBe(false);
+  });
+
+  test('flattened rows inherit ignored intermediate folders and refresh on replacement', async () => {
+    const { cleanup, dom } = installDom();
+    try {
+      const { FileTree } = await import('../src/render/FileTree');
+      const mount = dom.window.document.createElement('div');
+      dom.window.document.body.appendChild(mount);
+      const tree = new FileTree({
+        paths: ['src/gen/types/a', 'src/gen/types/b'],
+        initialExpansion: 'open',
+        flattenEmptyDirectories: true,
+        gitStatus: [
+          { path: 'src/gen/', status: 'ignored' },
+          { path: 'src/gen/types/b', status: 'modified' },
+        ],
+      });
+      tree.render({ containerWrapper: mount });
+      await flushDom();
+      const status = (path: string) =>
+        getItemButton(
+          tree.getFileTreeContainer()?.shadowRoot,
+          dom,
+          path
+        ).getAttribute('data-item-git-status');
+      expect(status('src/gen/types/')).toBe('ignored');
+      expect(status('src/gen/types/a')).toBe('ignored');
+      expect(status('src/gen/types/b')).toBe('modified');
+      tree.setGitStatus([{ path: 'other/', status: 'ignored' }]);
+      await flushDom();
+      expect(status('src/gen/types/')).toBeNull();
+      expect(status('src/gen/types/a')).toBeNull();
+      tree.cleanUp();
+    } finally {
+      cleanup();
+    }
+  });
+
   test('incremental patches update ignored directory status inheritance', () => {
     const initialState = resolveFileTreeGitStatusState([
       { path: 'src/', status: 'ignored' },
