@@ -175,15 +175,9 @@ export type FileTreeSearchMode =
   | 'collapse-non-matches'
   | 'hide-non-matches';
 
-// Controls what happens to the search session when the search input loses
-// focus. `'close'` (the default, and the legacy behavior) clears the query and
-// closes the search session as soon as the input is blurred. `'retain'` keeps
-// the current query and leaves the session open, so the filter stays applied
-// until the caller explicitly closes it (via Escape, Enter, or a programmatic
-// `closeSearch()`). `'retain'` is useful for trees mounted with an
-// `initialSearchQuery` that should survive concurrent siblings stealing focus
-// during mount.
-export type FileTreeSearchBlurBehavior = 'close' | 'retain';
+// On blur, 'close' ends search, 'retain' protects the initial query until
+// interaction, and 'keep' leaves the filter active even after typing.
+export type FileTreeSearchBlurBehavior = 'close' | 'retain' | 'keep';
 
 export type FileTreeSearchChangeListener = (value: string | null) => void;
 

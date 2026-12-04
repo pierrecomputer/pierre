@@ -695,6 +695,47 @@ describe('file-tree search', () => {
     }
   });
 
+  test('keep preserves an edited search on blur and allows explicit dismissal', async () => {
+    const { cleanup, dom } = installDom();
+    try {
+      const FileTree = await loadFileTree();
+      const mount = dom.window.document.createElement('div');
+      const outside = dom.window.document.createElement('button');
+      dom.window.document.body.append(mount, outside);
+      const tree = new FileTree({
+        paths: FILES,
+        search: true,
+        searchBlurBehavior: 'keep',
+        fileTreeSearchMode: 'hide-non-matches',
+      });
+      tree.render({ containerWrapper: mount });
+      tree.openSearch();
+      await flushDom();
+      const input = tree
+        .getFileTreeContainer()
+        ?.shadowRoot?.querySelector<HTMLInputElement>(
+          '[data-file-tree-search-input]'
+        );
+      if (input == null) throw new Error('Missing search input');
+      input.focus();
+      setInputValue(input, dom, 'worker');
+      outside.focus();
+      await flushDom();
+      expect(dom.window.document.activeElement).toBe(outside);
+      expect(tree.isSearchOpen()).toBe(true);
+      expect(tree.getSearchValue()).toBe('worker');
+      input.focus();
+      pressKey(input, dom, 'Escape');
+      expect(tree.isSearchOpen()).toBe(false);
+      tree.setSearch('worker');
+      tree.closeSearch();
+      expect(tree.isSearchOpen()).toBe(false);
+      tree.cleanUp();
+    } finally {
+      cleanup();
+    }
+  });
+
   test('searchBlurBehavior retain keeps the initial query when the input blurs pre-interaction', async () => {
     const { cleanup, dom } = installDom();
     try {
