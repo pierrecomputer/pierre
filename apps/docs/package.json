@@ -14,7 +14,6 @@
     "@pierre/tree-test-data": "workspace:*",
     "@pierre/trees": "workspace:*",
     "@pierre/vscode-icons": "catalog:",
-    "@pierre/vscode-icons-legacy": "catalog:",
     "@pierre/words": "workspace:*",
     "@radix-ui/react-avatar": "catalog:",
     "@radix-ui/react-dialog": "catalog:",
