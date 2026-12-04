@@ -200,7 +200,7 @@ function loadThemeTier(tier: string): ThemeEntry[] {
   return [
     ...Object.entries(theme.fileExtensions).map(([ext, name]) => ({
       name,
-      fileExtensions: [ext],
+      fileExtensions: [ext.toLowerCase()],
     })),
     ...Object.entries(theme.fileNames ?? {}).map(([file, name]) => ({
       name,
