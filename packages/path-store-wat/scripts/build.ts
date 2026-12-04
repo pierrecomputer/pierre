@@ -40,7 +40,8 @@ export function transformWat(
   url: string | URL,
   content?: string
 ): TransformedWat {
-  if (!(url instanceof URL)) url = pathToFileURL(url);
+  // Node's URL and the global URL have different types under bun-types.
+  if (typeof url === 'string') url = new URL(pathToFileURL(url).href);
   content ??= readFileSync(url, 'utf-8');
   const enumMap: EnumMap = new Map();
   const flattened = flattenWat(url, content);
