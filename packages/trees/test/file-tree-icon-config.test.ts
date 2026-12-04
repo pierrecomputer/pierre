@@ -38,6 +38,56 @@ describe('file-tree icon config', () => {
     expect(payload.shadowHtml).toContain('data-file-tree-colored-icons="true"');
   });
 
+  test('folder icons use the last flattened name and follow expansion without rotation', async () => {
+    const { cleanup, dom } = installDom();
+    try {
+      const { FileTree, preloadFileTree } =
+        await import('../src/render/FileTree');
+      const options = {
+        paths: ['lib/Src/index.ts', 'docs/page.md'],
+        flattenEmptyDirectories: true,
+        initialExpansion: 'closed',
+        icons: {
+          folder: 'dir',
+          byFolderName: {
+            src: {
+              closed: 'src-closed',
+              open: { name: 'src-open', width: 18 },
+            },
+          },
+        },
+      } as const;
+      expect(preloadFileTree(options).shadowHtml).toContain(
+        'href="#src-closed"'
+      );
+      const mount = dom.window.document.createElement('div');
+      dom.window.document.body.appendChild(mount);
+      const tree = new FileTree(options);
+      tree.render({ containerWrapper: mount });
+      await flushDom();
+      const button = (path: string) =>
+        getItemButton(tree.getFileTreeContainer()?.shadowRoot, dom, path);
+      const src = button('lib/Src/');
+      expect(src.querySelector('use')?.getAttribute('href')).toBe(
+        '#src-closed'
+      );
+      expect(button('docs/').querySelector('use')?.getAttribute('href')).toBe(
+        '#dir'
+      );
+      src.click();
+      await flushDom();
+      expect(src.getAttribute('aria-expanded')).toBe('true');
+      expect(src.querySelector('use')?.getAttribute('href')).toBe('#src-open');
+      expect(src.querySelector('svg')?.getAttribute('width')).toBe('18');
+      expect(src.querySelector('svg')?.getAttribute('data-icon-name')).toBe(
+        'file-tree-icon-folder'
+      );
+      tree.cleanUp();
+    } finally {
+      cleanup();
+    }
+  });
+
   test('renders file icon remaps by file name', async () => {
     const { cleanup, dom } = installDom();
     try {

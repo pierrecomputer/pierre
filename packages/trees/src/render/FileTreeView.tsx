@@ -886,7 +886,13 @@ function renderFileTreeRowContent(
       ) : null}
       <div data-item-section="icon">
         {row.kind === 'directory' ? (
-          <Icon {...resolveIcon('file-tree-icon-chevron')} />
+          <Icon
+            {...resolveIcon(
+              'file-tree-icon-chevron',
+              targetPath,
+              row.isExpanded
+            )}
+          />
         ) : (
           <Icon {...resolveIcon('file-tree-icon-file', targetPath)} />
         )}

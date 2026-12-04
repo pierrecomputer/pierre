@@ -37,6 +37,21 @@ Built-in slot remapping:
 - `remap?: Record<string, RemappedIcon>`
 - common slots: chevron, generic file icon, modified-state dot, locked-path icon
 
+Folder icons replace the chevron without rotating. Set `folder` for all folders
+or `byFolderName` for specific names. Names match case-insensitively against the
+last folder of a flattened path. Unmatched folders use `folder` or the usual
+chevron. Both options accept a symbol ID, a sized icon, or an `{ open, closed }`
+pair. Supply the symbols in your sprite sheet.
+
+```ts
+const icons = {
+  set: 'complete' as const,
+  spriteSheet,
+  folder: { open: 'folder-open', closed: 'folder-closed' },
+  byFolderName: { src: 'source-folder' },
+};
+```
+
 File-specific remapping:
 
 - `byPath` for exact full tree paths such as `before/screenshot.png`
