@@ -28,6 +28,12 @@
       ]
     }
   },
+  "imports": {
+    "#trees-icons": {
+      "pierre-trees-minimal": "./dist/minimalIcons.js",
+      "default": "./dist/builtInIcons.js"
+    }
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
