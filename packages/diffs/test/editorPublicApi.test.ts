@@ -1504,6 +1504,50 @@ describe('Editor state round trip', () => {
 });
 
 describe('Editor.replaceSearchMatches', () => {
+  test.each([
+    ['.', 'X', 'XXX'],
+    ['(.)', '[$1]', '[a][😀][b]'],
+  ])(
+    'keeps the emoji intact when replacing %s with %s',
+    async (text, replaceText, expected) => {
+      const contents = 'a😀b';
+      const { editor, cleanup } = await createEditorFixture(contents);
+      try {
+        const end = { line: 0, character: contents.length };
+        editor.setSelections([{ start: end, end, direction: 'forward' }]);
+        const caret = () => editor.getViewState().selections?.[0].end.character;
+        const params: SearchParams = {
+          text,
+          replaceText,
+          regex: true,
+          caseSensitive: true,
+          wholeWord: false,
+        };
+        const matches = editor.getEditState()!.document.search(params);
+        expect(matches).toEqual([
+          [0, 1],
+          [1, 3],
+          [3, 4],
+        ]);
+        expect(editor.replaceSearchMatches(matches, params)).toEqual([
+          expected.length,
+          expected.length,
+        ]);
+        expect(editor.getText()).toBe(expected);
+        expect(caret()).toBe(expected.length);
+        editor.undo();
+        expect(editor.getText()).toBe(contents);
+        expect(caret()).toBe(contents.length);
+        expect(editor.canUndo).toBe(false);
+        editor.redo();
+        expect(editor.getText()).toBe(expected);
+        expect(caret()).toBe(expected.length);
+      } finally {
+        cleanup();
+      }
+    }
+  );
+
   test('remaps existing selections through replacements and restores them on undo', async () => {
     const fixture = await createEditorFixture('foo keep foo');
     try {

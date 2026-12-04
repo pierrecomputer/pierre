@@ -79,7 +79,7 @@ function compileSearchRegExp(
   caseSensitive: boolean
 ): RegExp {
   const body = isRegex ? source : escapeRegExp(source);
-  const flags = `g${caseSensitive ? '' : 'i'}${isRegex ? 'm' : ''}`;
+  const flags = `g${caseSensitive ? '' : 'i'}${isRegex ? 'mu' : ''}`;
   return new RegExp(body, flags);
 }
 
