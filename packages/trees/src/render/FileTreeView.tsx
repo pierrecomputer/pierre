@@ -3799,8 +3799,9 @@ export function FileTreeView({
               // has focused or typed, the normal close-on-blur behavior
               // resumes.
               if (
-                searchBlurBehavior === 'retain' &&
-                !searchInputUserInteractedRef.current
+                searchBlurBehavior === 'keep' ||
+                (searchBlurBehavior === 'retain' &&
+                  !searchInputUserInteractedRef.current)
               ) {
                 return;
               }

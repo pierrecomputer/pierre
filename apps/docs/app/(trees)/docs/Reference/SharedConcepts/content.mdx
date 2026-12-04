@@ -36,32 +36,33 @@ tree-input object. Do not build the shape by hand.
 This table lists the shared meaning of the public options surface across
 runtimes.
 
-| Option                    | Meaning                                                              | Typical use                                                                  |
-| ------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `paths`                   | Raw canonical path list.                                             | Small demos, tests, very small static trees.                                 |
-| `preparedInput`           | Pre-shaped tree input created ahead of render.                       | Recommended input for larger trees.                                          |
-| `id`                      | Stable host identity for the tree.                                   | Coordinate server preload and client hydration, or set a predictable DOM id. |
-| `initialExpansion`        | Baseline expansion policy for the first render.                      | Start broadly open, broadly closed, or at a specific depth.                  |
-| `initialExpandedPaths`    | Specific paths that should begin expanded.                           | Keep key folders open on first render.                                       |
-| `initialSelectedPaths`    | Paths selected on first render.                                      | Seed selection for previews or restored state.                               |
-| `flattenEmptyDirectories` | Flattens chains of single-child directories into one visible row.    | Compact repo-style trees.                                                    |
-| `sort`                    | Client-side ordering for non-presorted input.                        | Secondary path when order must be chosen in the client.                      |
-| `search`                  | Enables the built-in search surface and model search methods.        | Searchable trees.                                                            |
-| `initialSearchQuery`      | Starting search value.                                               | Preloaded filtered views or restored search state.                           |
-| `fileTreeSearchMode`      | Controls how matches change the visible tree.                        | Choose between filtering, collapsing, or expanding around matches.           |
-| `onSearchChange`          | Callback for search-value changes.                                   | Sync surrounding controls or analytics.                                      |
-| `onSelectionChange`       | Callback for selection changes.                                      | Update sibling UI that tracks current selection.                             |
-| `dragAndDrop`             | Enables drag and drop plus its policy hooks.                         | Editable trees.                                                              |
-| `renaming`                | Enables inline rename plus policy hooks.                             | Rename-in-place workflows.                                                   |
-| `composition`             | Header and context-menu composition surface.                         | Add a header row or contextual commands.                                     |
-| `gitStatus`               | Built-in Git-style row signals.                                      | Added, modified, deleted, ignored, renamed, and untracked states.            |
-| `icons`                   | Built-in icon set or icon configuration object.                      | Set selection, color mode, remaps, or sprite-sheet extension.                |
-| `renderRowDecoration`     | Custom non-Git row signal renderer.                                  | Generated-file badges, remote markers, validation hints.                     |
-| `density`                 | Density preset or custom spacing factor.                             | Tune row height and spacing in one place.                                    |
-| `itemHeight`              | Explicit row-height override.                                        | Row height that doesn't match a `density` preset.                            |
-| `overscan`                | Extra rows rendered outside the visible window.                      | Smooth scrolling tradeoffs.                                                  |
-| `initialVisibleRowCount`  | Optional first-render row budget before the browser measures height. | Tune SSR and hydration work without pinning steady-state size.               |
-| `unsafeCSS`               | Advanced CSS injection into the tree shadow root.                    | Narrow escape hatch when supported styling surfaces are not enough.          |
+| Option                    | Meaning                                                                | Typical use                                                                  |
+| ------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `paths`                   | Raw canonical path list.                                               | Small demos, tests, very small static trees.                                 |
+| `preparedInput`           | Pre-shaped tree input created ahead of render.                         | Recommended input for larger trees.                                          |
+| `id`                      | Stable host identity for the tree.                                     | Coordinate server preload and client hydration, or set a predictable DOM id. |
+| `initialExpansion`        | Baseline expansion policy for the first render.                        | Start broadly open, broadly closed, or at a specific depth.                  |
+| `initialExpandedPaths`    | Specific paths that should begin expanded.                             | Keep key folders open on first render.                                       |
+| `initialSelectedPaths`    | Paths selected on first render.                                        | Seed selection for previews or restored state.                               |
+| `flattenEmptyDirectories` | Flattens chains of single-child directories into one visible row.      | Compact repo-style trees.                                                    |
+| `sort`                    | Client-side ordering for non-presorted input.                          | Secondary path when order must be chosen in the client.                      |
+| `search`                  | Enables the built-in search surface and model search methods.          | Searchable trees.                                                            |
+| `searchBlurBehavior`      | `close` (default), `retain` until interaction, or `keep` after typing. | With `keep`, dismiss search with Escape or `closeSearch()`.                  |
+| `initialSearchQuery`      | Starting search value.                                                 | Preloaded filtered views or restored search state.                           |
+| `fileTreeSearchMode`      | Controls how matches change the visible tree.                          | Choose between filtering, collapsing, or expanding around matches.           |
+| `onSearchChange`          | Callback for search-value changes.                                     | Sync surrounding controls or analytics.                                      |
+| `onSelectionChange`       | Callback for selection changes.                                        | Update sibling UI that tracks current selection.                             |
+| `dragAndDrop`             | Enables drag and drop plus its policy hooks.                           | Editable trees.                                                              |
+| `renaming`                | Enables inline rename plus policy hooks.                               | Rename-in-place workflows.                                                   |
+| `composition`             | Header and context-menu composition surface.                           | Add a header row or contextual commands.                                     |
+| `gitStatus`               | Built-in Git-style row signals.                                        | Added, modified, deleted, ignored, renamed, and untracked states.            |
+| `icons`                   | Built-in icon set or icon configuration object.                        | Set selection, color mode, remaps, or sprite-sheet extension.                |
+| `renderRowDecoration`     | Custom non-Git row signal renderer.                                    | Generated-file badges, remote markers, validation hints.                     |
+| `density`                 | Density preset or custom spacing factor.                               | Tune row height and spacing in one place.                                    |
+| `itemHeight`              | Explicit row-height override.                                          | Row height that doesn't match a `density` preset.                            |
+| `overscan`                | Extra rows rendered outside the visible window.                        | Smooth scrolling tradeoffs.                                                  |
+| `initialVisibleRowCount`  | Optional first-render row budget before the browser measures height.   | Tune SSR and hydration work without pinning steady-state size.               |
+| `unsafeCSS`               | Advanced CSS injection into the tree shadow root.                      | Narrow escape hatch when supported styling surfaces are not enough.          |
 
 #### Name truncation
 
