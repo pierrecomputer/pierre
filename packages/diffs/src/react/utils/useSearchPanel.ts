@@ -1,6 +1,12 @@
 'use client';
 
-import { type ReactNode, useCallback, useState } from 'react';
+import {
+  createElement,
+  type ReactNode,
+  useCallback,
+  useLayoutEffect,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 
 import type { EditorOptions } from '../../edit';
@@ -44,5 +50,23 @@ export function renderSearchPanelPortal(
   render: SearchPanelRenderer | undefined
 ): ReactNode {
   if (slot == null || render == null) return null;
-  return createPortal(render(slot.search, slot.inputRef), slot.element);
+  const controls = render(slot.search, slot.inputRef);
+  return createPortal(
+    process.env.NODE_ENV === 'development'
+      ? createElement(CheckedSearchPanel, { slot }, controls)
+      : controls,
+    slot.element
+  );
+}
+
+interface CheckedSearchPanelProps {
+  slot: SearchPanelSlot;
+  children?: ReactNode;
+}
+
+// In development, check that a panel rendered in a portal attaches
+// ref={search.panelRef} to the element around its Find and Replace controls.
+function CheckedSearchPanel({ slot, children }: CheckedSearchPanelProps) {
+  useLayoutEffect(() => slot.validateMount(), [slot]);
+  return children;
 }

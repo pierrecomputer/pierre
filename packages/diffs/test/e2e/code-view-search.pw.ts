@@ -800,10 +800,9 @@ for (const width of [1200, 360]) {
     await expect(actions.nth(1)).toBeVisible();
     await expect(toggle).toBeVisible();
     await replacement.fill('retained');
-    await root.focus();
+    await root.getByText('target readonly', { exact: true }).click();
     await expect(replacement).toBeHidden();
     await expect(toggle).toBeHidden();
-    await expect(root).toBeFocused();
     await content.focus();
     await expect(replacement).toBeVisible();
     await expect(replacement).toHaveValue('retained');
@@ -919,7 +918,7 @@ for (const diffStyle of ['split', 'unified'] as const) {
   });
 }
 
-test('search scope follows focus across editors, the panel, and outside CodeView', async ({
+test('search scope changes when the user enters another item in CodeView', async ({
   page,
 }) => {
   await page.goto('/test/e2e/fixtures/code-view-search.html?scope');
@@ -959,9 +958,12 @@ test('search scope follows focus across editors, the panel, and outside CodeView
   await expect(input).toHaveValue('target');
 
   await page.locator('[data-outside]').click();
-  await expect(count).toContainText('/5');
-  await expectSearchHighlights(root.locator('[data-deletions]'), 1);
   await expect(page.locator('[data-outside]')).toBeFocused();
+  await expect(count).toContainText('/2');
+  await expect(replacement).toBeVisible();
+  await root.getByText('target readonly', { exact: true }).click();
+  await expect(count).toContainText('5');
+  await expectSearchHighlights(root.locator('[data-deletions]'), 1);
   await expect(replacement).toBeHidden();
   await expect(matchCase).toHaveAttribute('aria-pressed', 'true');
   await first.click();
@@ -973,13 +975,40 @@ test('search scope follows focus across editors, the panel, and outside CodeView
 
   await root.focus();
   await page.keyboard.press('ControlOrMeta+f');
-  await expect(count).toHaveText('5 results');
-  await expect(replacement).toBeHidden();
+  await expect(count).toHaveText('1 result');
+  await expect(replacement).toBeVisible();
   await expect(input).toHaveValue('target');
   await expect(root.getByRole('textbox', { name: 'Search' })).toHaveCount(1);
   await input.press('Escape');
   await first.click();
   await expect(root.locator('[data-search-panel]')).toHaveCount(0);
+});
+
+test('tabbing between item hosts switches scope without entering an editor', async ({
+  page,
+}) => {
+  await page.goto('/test/e2e/fixtures/code-view-search.html?scope');
+  const outside = page.locator('[data-outside]');
+  await page.locator('[contenteditable=true]').first().click();
+  await page.keyboard.press('ControlOrMeta+f');
+  const panel = page.locator('[data-search-panel-overlay]');
+  const count = panel.locator('[data-matches]');
+  await panel.getByRole('textbox', { name: 'Search' }).fill('target');
+  // Give the item hosts a tab order starting at the outside button.
+  await outside.evaluate((button) => {
+    button.tabIndex = 1;
+    const items = window.__codeView!.getRenderedItems();
+    items.find((item) => item.id === 'readonly')!.element.tabIndex = 2;
+    items.find((item) => item.id === 'second')!.element.tabIndex = 3;
+  });
+  await outside.focus();
+  await expect(count).toHaveText('1/1');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('[tabindex="2"]')).toBeFocused();
+  await expect(count).toContainText('5');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('[tabindex="3"]')).toBeFocused();
+  await expect(count).toContainText('2');
 });
 
 for (const change of [
@@ -1046,7 +1075,7 @@ for (const change of [
     const outside = page.locator('[data-outside]');
     await outside.click();
     await expect(outside).toBeFocused();
-    await expect(count).toHaveText('3');
+    await expect(count).toHaveText('0');
   });
 }
 
@@ -1208,6 +1237,86 @@ test('refreshes search after typing and undo without a host update', async ({
   await page.keyboard.press('ControlOrMeta+z');
   await expect(panel.locator('[data-matches]')).toContainText('4');
   await expectSearchHighlights(line, 1);
+});
+
+const portalFixture = '/test/e2e/fixtures/code-view-search-portal.html';
+
+test('window-level React Find preserves editor scope, shortcuts, and focus', async ({
+  page,
+}) => {
+  await page.goto(portalFixture);
+  const editor = page.locator('[contenteditable=true]').first();
+  await editor.click({ position: { x: 50, y: 40 } });
+  await page.keyboard.press('ControlOrMeta+f');
+  const panel = page.locator('body > [role=search]');
+  const find = panel.getByLabel('Find');
+  const replace = panel.getByLabel('Replace');
+  await expect(find).toBeFocused();
+  await expect(replace).toHaveCount(0);
+  await page.keyboard.type('target');
+  await expect(find).toHaveValue('target');
+  await expect(panel.locator('output')).toHaveText('2');
+  await page.keyboard.press('ControlOrMeta+g');
+  await expect.poll(() => getCurrentMatchLine(page)).toBe(40);
+  await page.keyboard.press('ControlOrMeta+Shift+g');
+  await expect.poll(() => getCurrentMatchLine(page)).toBe(20);
+  await page.keyboard.press('ControlOrMeta+Alt+f');
+  await panel.locator('output').click();
+  await expect(panel).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+g');
+  await expect.poll(() => getCurrentMatchLine(page)).toBe(40);
+  await expect(replace).toBeVisible();
+  await expect(panel.locator('output')).toHaveText('2');
+  await replace.fill('updated');
+  await panel.getByRole('button', { name: 'Replace all' }).click();
+  await expect(find).toBeFocused();
+  await expect(panel.locator('output')).toHaveText('0');
+  await page.evaluate(() => window.__codeView!.getEditor('a')!.undo());
+  await expect(panel.locator('output')).toHaveText('2');
+  await panel.locator('output').click();
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(editor).toBeFocused();
+});
+
+test('opening a React portal with a query reveals the first match below the bar', async ({
+  page,
+}) => {
+  await page.goto(portalFixture);
+  await page.locator('[contenteditable=true]').first().waitFor();
+  await page.evaluate(() =>
+    window.__codeView!.scrollTo({
+      type: 'line',
+      id: 'a',
+      lineNumber: 20,
+      align: 'start',
+      behavior: 'instant',
+    })
+  );
+  await expect(page.locator('[data-line="20"]')).toBeInViewport();
+  await page.evaluate(() =>
+    window.__codeView!.openSearch({ query: 'target', scope: { itemId: 'a' } })
+  );
+  await expect.poll(() => getCurrentMatchLine(page)).toBe(20);
+  const find = page.getByLabel('Find');
+  await expect(find).toBeFocused();
+  await expect
+    .poll(() =>
+      page
+        .locator('[data-line="20"]')
+        .evaluate((e) => e.getBoundingClientRect().top)
+    )
+    .toBeGreaterThanOrEqual(100);
+});
+
+test('development reports a missing controls ref when a portal mounts', async ({
+  page,
+}) => {
+  await page.goto(portalFixture + '?missing');
+  await page.locator('[contenteditable=true]').first().waitFor();
+  const error = page.waitForEvent('pageerror');
+  await page.evaluate(() => window.__codeView!.openSearch());
+  expect((await error).message).toContain('ref={search.panelRef}');
 });
 
 test('Find can expand to Replace before the sole editor has focus', async ({

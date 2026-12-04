@@ -1,8 +1,16 @@
 import type { SearchPanelState } from './index';
 import type { SearchPanelContext } from './SearchPanelWidget';
 
+interface SearchSessionActions extends SearchPanelContext {
+  /**
+   * Attach to the element wrapping all Find and Replace controls inside a portal.
+   * This allows CodeView to properly manage focus changes.
+   */
+  panelRef(element: HTMLElement | null): void;
+}
+
 /** Actions and observable state for one opening of Find. */
-export interface SearchSession extends SearchPanelContext {
+export interface SearchSession extends SearchSessionActions {
   getSnapshot(): Readonly<SearchPanelState>;
   /** Listen for every new snapshot. Read getSnapshot() for the initial state. */
   subscribe(listener: (state: Readonly<SearchPanelState>) => void): () => void;
@@ -22,12 +30,13 @@ interface CreateSearchSessionReturn {
 
 export function createSearchSession(
   initial: SearchPanelState,
-  actions: SearchPanelContext
+  actions: SearchSessionActions
 ): CreateSearchSessionReturn {
   let snapshot = Object.freeze(initial);
-  let active: SearchPanelContext | undefined = actions;
+  let active: SearchSessionActions | undefined = actions;
   const listeners = new Set<() => void>();
   const session: SearchSession = {
+    panelRef: (element) => active?.panelRef(element),
     setState: (patch) => active?.setState(patch),
     navigate: (direction) => active?.navigate(direction),
     replace: () => active?.replace(),

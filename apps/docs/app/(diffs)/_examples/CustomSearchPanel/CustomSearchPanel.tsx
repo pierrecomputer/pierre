@@ -71,7 +71,10 @@ export function CustomSearchPanel({ prerenderedFile }: CustomSearchPanelProps) {
             renderSearchPanel={(search, inputRef) =>
               panelHost != null &&
               createPortal(
-                <div className="@container pointer-events-auto mx-auto w-[min(30rem,100%_-_2rem)]">
+                <div
+                  ref={search.panelRef}
+                  className="@container pointer-events-auto mx-auto w-[min(30rem,100%_-_2rem)]"
+                >
                   <SearchPopup search={search} inputRef={inputRef} />
                 </div>,
                 panelHost

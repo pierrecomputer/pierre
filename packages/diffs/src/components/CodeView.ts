@@ -91,8 +91,8 @@ export type CodeViewCreateEditorOptions<
 >;
 
 /**
- * When opening search, `'focused'` keeps the scope if the panel has focus or
- * uses the focused editor. If neither has focus and the view's only item
+ * When opening search, `'focused'` keeps an open panel's scope or uses the
+ * focused editor for a new panel. If no editor has focus and the view's only item
  * is a file, it uses that file's id. An item id scopes to an expanded edit-mode
  * item. In all other cases, including `'all'`, search covers every item.
  */
@@ -939,8 +939,7 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     | ((result: ScrollRequestResult) => void)
     | undefined;
   private pendingLayoutAnchor: ScrollAnchor | undefined;
-  /** @internal Public for CodeViewSearchManager, to skip focus it parked. */
-  public shouldFixContainerFocus = false;
+  private shouldFixContainerFocus = false;
   private focusedItemId: string | undefined;
 
   // Active smooth-scroll animation state. Only populated while a scrollTo
@@ -1358,7 +1357,8 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     this.root.addEventListener('keydown', this.clearPendingScroll, {
       passive: true,
     });
-    this.root.addEventListener('focusin', this.handleFocusIn);
+    this.root.addEventListener('focusin', this.handleItemInteraction, true);
+    this.root.addEventListener('click', this.handleItemInteraction, true);
     this.root.addEventListener('focusout', this.handleFocusOut);
     this.resizeObserver.observe(this.root, { box: 'border-box' });
     this.render(true);
@@ -1487,7 +1487,8 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     this.root?.removeEventListener('pointerdown', this.clearPendingScroll);
     this.root?.removeEventListener('keydown', this.search.handleKeyDown, true);
     this.root?.removeEventListener('keydown', this.clearPendingScroll);
-    this.root?.removeEventListener('focusin', this.handleFocusIn);
+    this.root?.removeEventListener('focusin', this.handleItemInteraction, true);
+    this.root?.removeEventListener('click', this.handleItemInteraction, true);
     this.root?.removeEventListener('focusout', this.handleFocusOut);
     this.focusedItemId = undefined;
     this.root?.style.removeProperty('overflow-anchor');
@@ -1571,7 +1572,6 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     const { element } = item;
     if (element != null && this.renderedItemOwnsFocus(element)) {
       this.shouldFixContainerFocus = true;
-      dequeueRender(this.search.syncFocus);
     }
 
     if (this.focusedEditor?.id === item.item.id) {
@@ -1607,14 +1607,23 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     }
   }
 
-  // Keeps focusedItemId current: focus inside a rendered item names that
-  // item, focus on the root (parked there while the item is away) changes
-  // nothing, focus anywhere else clears it.
-  private handleFocusIn = (event: FocusEvent): void => {
+  // An open search follows the item the user enters, including clicks on
+  // read-only code that cannot receive keyboard focus.
+  private handleItemInteraction = (event: FocusEvent | MouseEvent): void => {
     if (event.target === this.root) {
       return;
     }
-    this.focusedItemId = this.renderedItemInPath(event.composedPath())?.item.id;
+    const focused = event.type === 'focusin';
+    if (!focused && !this.search.isOpen()) {
+      return;
+    }
+    const itemId = this.renderedItemInPath(event.composedPath())?.item.id;
+    if (focused) {
+      this.focusedItemId = itemId;
+    }
+    if (itemId != null && !this.search.ownsEvent(event)) {
+      this.search.followItem(itemId);
+    }
   };
 
   // Focus leaving the CodeView for nothing (a click on the page) or for an
@@ -2643,12 +2652,11 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
         };
         const onFocus = () => {
           this.focusedEditor = state;
-          this.search.syncFocus();
+          this.search.followItem(state.id);
         };
         const onBlur = () => {
           if (this.focusedEditor === state) {
             this.focusedEditor = undefined;
-            queueRender(this.search.syncFocus);
           }
         };
         const onRender = () => {

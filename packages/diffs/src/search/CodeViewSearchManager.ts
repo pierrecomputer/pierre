@@ -136,6 +136,7 @@ export class CodeViewSearchManager<LAnnotation, Caret> {
     this.highlighter ??= SearchHighlighter.create(container.ownerDocument);
     let panelSlot: SearchPanelSlot | undefined;
     panel = new SearchPanelWidget<CodeViewSearchMatch>({
+      onPanelElementChange: this.handlePanelElementChange,
       // Ahead of a CodeView header, so the panel stays pinned to the top of the
       // scroll view instead of starting below the header.
       containerElement: view.getHeaderElement() ?? container,
@@ -197,7 +198,6 @@ export class CodeViewSearchManager<LAnnotation, Caret> {
       return;
     }
     root.addEventListener('click', this.handleMatchClick);
-    root.ownerDocument.addEventListener('focusin', this.handleFocusIn);
     panel.getHostElement().addEventListener('focusout', this.handlePanelBlur);
     // The panel overlays the code without blocking clicks on it.
     panel.getHostElement().dataset.searchPanelOverlay = '';
@@ -213,7 +213,7 @@ export class CodeViewSearchManager<LAnnotation, Caret> {
   // Closes find at the current scroll position.
   public closeInPlace(): void {
     const { panel } = this;
-    const panelHadFocus = this.isPanelFocused();
+    const panelHadFocus = panel?.hasFocus() === true;
     const { scope } = this.state;
     this.removeListeners();
     this.panel = undefined;
@@ -278,19 +278,33 @@ export class CodeViewSearchManager<LAnnotation, Caret> {
       this.view.options.searchOptions?.disableShortcuts !== true
     ) {
       // Prevent browser find and open CodeView's panel with the focused scope.
-      // Both find shortcuts open the same panel: the replace row follows the
-      // scope rather than the key.
       event.preventDefault();
       event.stopPropagation();
-      this.open();
+      const custom =
+        this.view.hasSearchPanelRenderer ||
+        this.view.options.searchOptions?.renderSearchPanel != null;
+      this.open({ mode: custom ? shortcut : 'replace' });
     }
   };
 
   // Whether an event came from inside the find panel.
   public ownsEvent(event: Event): boolean {
-    const host = this.panel?.getHostElement();
-    return host != null && event.composedPath().includes(host);
+    return this.panel?.ownsEvent(event) === true;
   }
+
+  // Portaled controls can live outside the root that captures search keys.
+  private handlePanelElementChange = (
+    element: HTMLElement | null,
+    previous: HTMLElement | null
+  ): void => {
+    previous?.removeEventListener('keydown', this.handleKeyDown, true);
+    previous?.removeEventListener('focusout', this.handlePanelBlur);
+    if (element != null && !element.hasAttribute('tabindex')) {
+      element.tabIndex = -1;
+    }
+    element?.addEventListener('keydown', this.handleKeyDown, true);
+    element?.addEventListener('focusout', this.handlePanelBlur);
+  };
 
   // The user scrolled the view by hand, so find stops moving it.
   public userScrolled(): void {
@@ -391,10 +405,6 @@ export class CodeViewSearchManager<LAnnotation, Caret> {
     }
   }
 
-  private isPanelFocused(): boolean {
-    return this.panel?.hasFocus() === true;
-  }
-
   private setScope(scope: CodeViewSearchState['scope']): void {
     if (this.state.scope?.itemId === scope?.itemId) {
       return;
@@ -406,59 +416,40 @@ export class CodeViewSearchManager<LAnnotation, Caret> {
     this.markMatchesDirty();
   }
 
-  // Editor callbacks identify the focused editor. Document focus also
-  // catches moves between the panel and controls outside the editor.
-  private handleFocusIn = (event: FocusEvent): void => {
-    this.blurredPanelControl = undefined;
-    if (
-      this.view.shouldFixContainerFocus &&
-      event.composedPath()[0] === this.view.getContainerElement()
-    ) {
+  public followItem(itemId: string): void {
+    if (this.panel != null) {
+      this.setScope(this.resolveScope({ itemId }));
+    }
+  }
+
+  // A renderer can disable or remove the focused control after Replace All.
+  // Check where focus settled once the renderer has finished updating.
+  private handlePanelBlur = (event: FocusEvent): void => {
+    const element = event.composedPath()[0];
+    if (event.relatedTarget != null || !(element instanceof Element)) {
       return;
     }
-    this.syncFocus();
+    this.blurredPanelControl = {
+      element,
+      wasDisabled: element.matches(':disabled'),
+    };
+    queueRender(this.restorePanelFocus);
   };
 
-  // Native blur can finish before the next target receives focus. Resolve it
-  // on the next frame so moving into the panel does not briefly widen search.
-  private handlePanelBlur = (event: FocusEvent): void => {
-    // A fast scan can re-enable the control before syncFocus runs.
-    const element = event.composedPath()[0];
-    this.blurredPanelControl =
-      event.relatedTarget == null && element instanceof Element
-        ? { element, wasDisabled: element.matches(':disabled') }
-        : undefined;
-    queueRender(this.syncFocus);
-  };
-
-  public syncFocus = (): void => {
+  private restorePanelFocus = (): void => {
     const { panel, blurredPanelControl } = this;
     this.blurredPanelControl = undefined;
-    if (panel == null) {
+    if (blurredPanelControl == null) {
       return;
     }
-
-    // Restore panel focus if disabling or removing its control dropped it
-    // onto the body. A focus destination chosen by the renderer takes priority.
-    if (blurredPanelControl != null) {
-      const { element, wasDisabled } = blurredPanelControl;
-      const { ownerDocument } = element;
-      if (
-        (wasDisabled || !element.isConnected) &&
-        ownerDocument.activeElement === ownerDocument.body
-      ) {
-        panel.focus();
-      }
+    const { element, wasDisabled } = blurredPanelControl;
+    const { ownerDocument } = element;
+    if (
+      (wasDisabled || !element.isConnected) &&
+      ownerDocument.activeElement === ownerDocument.body
+    ) {
+      panel?.focus();
     }
-    if (this.panel !== panel) {
-      return;
-    }
-    // An open global search (including an explicit 'all') only narrows
-    // when an editor takes focus.
-    if (this.state.scope == null && this.view.focusedEditor == null) {
-      return;
-    }
-    this.setScope(this.resolveScope('focused'));
   };
 
   // A click on highlighted text picks the match without scrolling to it.
@@ -514,9 +505,8 @@ export class CodeViewSearchManager<LAnnotation, Caret> {
     this.blurredPanelControl = undefined;
     const { view, panel } = this;
     const root = view.getContainerElement();
-    dequeueRender(this.syncFocus);
+    dequeueRender(this.restorePanelFocus);
     root?.removeEventListener('click', this.handleMatchClick);
-    root?.ownerDocument.removeEventListener('focusin', this.handleFocusIn);
     panel
       ?.getHostElement()
       .removeEventListener('focusout', this.handlePanelBlur);
@@ -529,7 +519,7 @@ export class CodeViewSearchManager<LAnnotation, Caret> {
       return undefined;
     }
     if (scope === 'focused') {
-      if (this.isPanelFocused()) {
+      if (this.panel != null) {
         return this.state.scope;
       }
       const { focusedEditor, items } = this.view;

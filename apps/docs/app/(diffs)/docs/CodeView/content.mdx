@@ -192,6 +192,31 @@ To render your own controls, pass `renderSearchPanel` directly to `<CodeView>`
 in React or set `searchOptions.renderSearchPanel` in vanilla JS. See the
 [custom search panel example](#edit-mode-extend-the-editing-ui-search-panel).
 
+To put a window-level Find bar in a React portal, attach `search.panelRef` to
+the element wrapping **all** its controls inside the portal. CodeView keeps
+search scoped to the editor as focus moves between the inputs and buttons, and
+uses the bar's bounds when scrolling to a match. Pass `inputRef` through to the
+Find input as in the shared example.
+
+```tsx
+import { createPortal } from 'react-dom';
+
+<CodeView
+  items={items}
+  renderSearchPanel={(search, inputRef) =>
+    createPortal(
+      <div
+        ref={search.panelRef}
+        style={{ position: 'fixed', top: 16, right: 16 }}
+      >
+        <SearchPopup search={search} inputRef={inputRef} />
+      </div>,
+      document.body
+    )
+  }
+/>;
+```
+
 `onSearchStateChange` reports the current search state after each change and
 `undefined` when the panel closes. While `searching` is true, `matchCount` can
 grow and users can navigate the matches found so far. Keep replacement disabled

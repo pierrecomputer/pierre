@@ -92,9 +92,7 @@ describe('CodeView search', () => {
       expect(search).toHaveBeenCalled();
       fillSearch(root, '');
       render.mockClear();
-      const outside = document.createElement('button');
-      document.body.append(outside);
-      outside.focus();
+      viewer.openSearch({ scope: 'all' });
       expect(getSearchState(viewer).scope).toBeUndefined();
       expect(
         getSearchPanelRoot(root).querySelector<HTMLElement>(
@@ -200,9 +198,7 @@ describe('CodeView search', () => {
       expect(changes).toEqual(['b']);
       expect(panel.activeElement).toBe(replacement);
 
-      const outside = document.createElement('button');
-      document.body.append(outside);
-      outside.focus();
+      viewer.openSearch({ scope: 'all' });
       viewer.render(true);
       await wait(0);
       expect(grid.dataset.mode).toBe('find');
@@ -401,7 +397,7 @@ describe('CodeView search', () => {
       expect(editor.getViewState().selections).toEqual(originalSelection);
       expect(getSearchState(viewer).current?.lineNumber).toBe(1);
 
-      root.focus();
+      viewer.openSearch({ scope: 'all' });
       await wait(0);
       viewer.render(true);
       const selection = editor.getViewState().selections;
@@ -485,7 +481,7 @@ describe('CodeView search', () => {
     }
   );
 
-  test('follows editor focus, preserves panel scope, and clears scope outside CodeView', async () => {
+  test('search scope follows focus into items and persists between them', async () => {
     const dom = installDom();
     const viewer = new CodeView({
       useTokenTransformer: true,
@@ -545,8 +541,8 @@ describe('CodeView search', () => {
       outside.focus();
       await wait(0);
       viewer.render(true);
-      expect(getSearchState(viewer).scope).toBeUndefined();
-      expect(getSearchState(viewer).matches).toHaveLength(4);
+      expect(getSearchState(viewer).scope).toEqual({ itemId: 'b' });
+      expect(getSearchState(viewer).matches).toHaveLength(2);
       expect(document.activeElement).toBe(outside);
       a.focus();
       await wait(0);
@@ -559,18 +555,18 @@ describe('CodeView search', () => {
       await wait(0);
       a.blur();
       await wait(0);
-      expect(getSearchState(viewer).scope).toBeUndefined();
+      expect(getSearchState(viewer).scope).toEqual({ itemId: 'a' });
       a.focus();
       input.focus();
       input.blur();
       await wait(0);
-      expect(getSearchState(viewer).scope).toBeUndefined();
-      a.focus();
+      expect(getSearchState(viewer).scope).toEqual({ itemId: 'a' });
+      b.focus();
       const itemHost = viewer.getRenderedItems()[0].element;
       itemHost.tabIndex = 0;
       itemHost.focus();
       await wait(0);
-      expect(getSearchState(viewer).scope).toBeUndefined();
+      expect(getSearchState(viewer).scope).toEqual({ itemId: 'a' });
       dispatchEscape(root);
       b.focus();
       expect(root.querySelector('[data-search-panel]')).toBeNull();
@@ -627,13 +623,11 @@ describe('CodeView search', () => {
         }
         viewer.render(true);
         await wait(0);
-        const expectedScope = focus === 'outside' ? undefined : { itemId: 'a' };
-        const expectedCount = focus === 'outside' ? 6 : 1;
         viewer.updateItem({ ...viewer.getItem('b')!, edit: true, version: 2 });
         viewer.render(true);
         await wait(0);
-        expect(getSearchState(viewer).scope).toEqual(expectedScope);
-        expect(getSearchState(viewer).matches).toHaveLength(expectedCount);
+        expect(getSearchState(viewer).scope).toEqual({ itemId: 'a' });
+        expect(getSearchState(viewer).matches).toHaveLength(1);
         viewer.setItems([
           viewer.getItem('a')!,
           { ...viewer.getItem('b')!, edit: false, version: 3 },
@@ -646,8 +640,8 @@ describe('CodeView search', () => {
         ]);
         viewer.render(true);
         await wait(0);
-        expect(getSearchState(viewer).scope).toEqual(expectedScope);
-        expect(getSearchState(viewer).matches).toHaveLength(expectedCount);
+        expect(getSearchState(viewer).scope).toEqual({ itemId: 'a' });
+        expect(getSearchState(viewer).matches).toHaveLength(1);
         expect(getSearchInput(root).value).toBe('target');
         getEditorContent(viewer, 'b').focus();
         viewer.render(true);
@@ -889,8 +883,7 @@ describe('CodeView search', () => {
               ) === null
           )
         ).toBe(true);
-        root.tabIndex = 0;
-        root.focus();
+        viewer.openSearch({ scope: 'all' });
         await wait(0);
         viewer.render(true);
         expect(getSearchState(viewer).scope).toBeUndefined();
@@ -1171,7 +1164,7 @@ describe('CodeView search', () => {
       await wait(0);
       viewer.render(true);
       expect(sides()).toEqual([{ side: 'additions', lineNumber: 61 }]);
-      root.focus();
+      viewer.openSearch({ scope: 'all' });
       await wait(0);
       viewer.render(true);
       expect(sides()).toEqual([

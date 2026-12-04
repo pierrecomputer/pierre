@@ -20,6 +20,7 @@ import { wrapUnsafeCSS } from '../utils/cssWrappers';
 import {
   type MatchRange,
   type SearchOptionDefaults,
+  type SearchPanelInputs,
   type SearchPanelMode,
   type SearchPanelState,
   type SearchParams,
@@ -47,7 +48,7 @@ export interface SearchPanelContext {
    * Updates the query, search options, replace text, or mode. Changing the
    * query or a search option re-runs the search.
    */
-  setState(patch: Partial<SearchParams & { mode: SearchPanelMode }>): void;
+  setState(patch: Partial<SearchPanelInputs>): void;
   /** Selects the next or previous match, wrapping around the document. */
   navigate(direction: 'next' | 'previous'): void;
   /** Replaces the current match (or the next one) and moves past it. */
@@ -73,7 +74,15 @@ export interface SearchPanelView {
   cleanup?(): void;
 }
 
+export interface MountedSearchPanelView extends SearchPanelView {
+  onPanelElementChange?(element: HTMLElement | null): void;
+}
+
 export interface SearchPanelOptions<TMatch = MatchRange> {
+  onPanelElementChange?: (
+    element: HTMLElement | null,
+    previous: HTMLElement | null
+  ) => void;
   containerElement: HTMLElement;
   renderSearchPanel?: (search: SearchSession) => SearchPanelView;
   /** Forward the panel slot through the editor's enclosing shadow root. */
@@ -114,7 +123,8 @@ export interface SearchPanelOptions<TMatch = MatchRange> {
 
 export class SearchPanelWidget<TMatch = MatchRange> {
   #host: HTMLDivElement;
-  #view?: SearchPanelView;
+  #view?: MountedSearchPanelView;
+  #controls: HTMLElement | null = null;
   #restoreFocus?: () => void;
   #params: SearchParams;
   #themeStyle: HTMLStyleElement;
@@ -380,6 +390,15 @@ export class SearchPanelWidget<TMatch = MatchRange> {
     };
 
     const store = createSearchSession(readState(), {
+      panelRef: (element) => {
+        const previous = this.#controls;
+        if (previous === element) {
+          return;
+        }
+        this.#controls = element;
+        options.onPanelElementChange?.(element, previous);
+        this.#view?.onPanelElementChange?.(element);
+      },
       setState,
       navigate: (direction) => this.navigate(direction === 'previous'),
       replace: replaceCurrentMatch,
@@ -387,7 +406,10 @@ export class SearchPanelWidget<TMatch = MatchRange> {
       close,
     });
     const { session } = store;
-    this.#disposeSession = store.dispose;
+    this.#disposeSession = () => {
+      session.panelRef(null);
+      store.dispose();
+    };
 
     this.#mount = () => {
       if (this.#closed) return;
@@ -401,6 +423,9 @@ export class SearchPanelWidget<TMatch = MatchRange> {
           return;
         }
         this.#view = view;
+        if (this.#controls != null) {
+          this.#view.onPanelElementChange?.(this.#controls);
+        }
         panel.append(h('slot', { name: 'search-panel' }));
         if (slotHost != null) {
           this.#host.append(
@@ -446,7 +471,19 @@ export class SearchPanelWidget<TMatch = MatchRange> {
   }
 
   getBounds(): DOMRect {
-    return (this.#view?.element ?? this.#host).getBoundingClientRect();
+    return (
+      this.#controls ??
+      this.#view?.element ??
+      this.#host
+    ).getBoundingClientRect();
+  }
+
+  ownsEvent(event: Event): boolean {
+    const path = event.composedPath();
+    return (
+      path.includes(this.#host) ||
+      (this.#controls != null && path.includes(this.#controls))
+    );
   }
 
   setThemeCSS(themeCSS: string | undefined): void {
@@ -486,7 +523,7 @@ export class SearchPanelWidget<TMatch = MatchRange> {
   }
 
   hasFocus(): boolean {
-    const element = this.#view?.element;
+    const element = this.#controls ?? this.#view?.element;
     if (element == null) return false;
     const root = element.getRootNode() as Document | ShadowRoot;
     return element.contains(root.activeElement);
@@ -543,12 +580,16 @@ export class SearchPanelWidget<TMatch = MatchRange> {
   }
 }
 
+interface DefaultSearchPanelView extends SearchPanelView {
+  restoreFocus(): void;
+}
+
 // The built-in controls render the same state and invoke the same actions as
 // a custom view. Mouse navigation can also return focus to the host.
 function createDefaultSearchPanel(
   search: SearchPanelContext,
   findNextMatch: (previous?: boolean, retainFocus?: boolean) => void
-): SearchPanelView & { restoreFocus(): void } {
+): DefaultSearchPanelView {
   const {
     close,
     replace: replaceCurrentMatch,
@@ -829,7 +870,7 @@ function createDefaultSearchPanel(
     inputElement.select();
   };
   // Move focus within the panel before hiding or disabling the control that
-  // owns it. Otherwise the browser can drop focus and end a file-scoped search.
+  // owns it so the user can keep typing in the panel.
   const updateControls = (state: SearchPanelState) => {
     const { mode, canReplace, searching } = state;
     const showReplaceRow = mode === 'replace';

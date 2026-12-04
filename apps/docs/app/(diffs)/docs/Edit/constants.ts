@@ -567,6 +567,11 @@ export const EDIT_SEARCH_PANEL_TYPES: PreloadFileOptions<undefined, undefined> =
 }
 
 export interface SearchSession {
+  /**
+   * You must attach to the element wrapping all Find and Replace controls
+   * inside a portal. This allows CodeView to properly manage focus changes.
+   */
+  panelRef(element: HTMLElement | null): void;
   getSnapshot(): Readonly<SearchPanelState>;
   subscribe(listener: (state: Readonly<SearchPanelState>) => void): () => void;
   subscribe<T>(
@@ -575,7 +580,7 @@ export interface SearchSession {
     isEqual?: (previous: T, next: T) => boolean
   ): () => void;
   /** Query and option changes re-run the search; replaceText and mode don't. */
-  setState(patch: Partial<SearchParams & { mode: SearchPanelMode }>): void;
+  setState(patch: Partial<SearchPanelInputs>): void;
   /** Moves to the next or previous match, wrapping around. */
   navigate(direction: 'next' | 'previous'): void;
   /** Replaces the current (or next) match, then moves past it. */
@@ -586,8 +591,11 @@ export interface SearchSession {
   close(): void;
 }
 
-export interface SearchPanelState extends SearchParams {
+export interface SearchPanelInputs extends SearchParams {
   mode: 'find' | 'replace';
+}
+
+export interface SearchPanelState extends SearchPanelInputs {
   canReplace: boolean;
   searching: boolean;
   matchCount: number;
