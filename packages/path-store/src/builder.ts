@@ -1,7 +1,7 @@
 import {
   appendChildReference,
   createDirectoryChildIndex,
-  createPresortedDirectoryChildIndex,
+  createLazyDirectoryChildIndex,
 } from './child-index';
 import { rebuildDirectoryChildAggregates } from './child-index';
 import {
@@ -1033,7 +1033,7 @@ export class PathStoreBuilder {
     // Replace the root's directory index with a presorted-lightweight version
     // so it also skips child-position-map population like all other directories
     // created in this pass.
-    directories.set(0, createPresortedDirectoryChildIndex());
+    directories.set(0, createLazyDirectoryChildIndex());
 
     // Forward pass: create directory indexes and register children.  Node IDs
     // are assigned sequentially during presorted construction, so iterating in
@@ -1053,7 +1053,7 @@ export class PathStoreBuilder {
       }
 
       if (isDirectoryNode(node)) {
-        const dirIndex = createPresortedDirectoryChildIndex();
+        const dirIndex = createLazyDirectoryChildIndex();
         directories.set(nodeId, dirIndex);
 
         // If the next node shares this directory as its parent, the cache
