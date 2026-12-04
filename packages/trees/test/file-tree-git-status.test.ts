@@ -41,6 +41,12 @@ function getDecorationLabel(button: HTMLButtonElement): string | null {
   );
 }
 
+function getGitDot(button: HTMLButtonElement): Element | null {
+  return button.querySelector(
+    '[data-item-section="git"] [data-icon-name="file-tree-icon-dot"]'
+  );
+}
+
 function getGitLabel(button: HTMLButtonElement): string | null {
   return (
     button
@@ -132,15 +138,30 @@ describe('file-tree git status', () => {
       });
       tree.render({ containerWrapper: mount });
       await flushDom();
+      const item = (path: string) =>
+        getItemButton(tree.getFileTreeContainer()?.shadowRoot, dom, path);
       const status = (path: string) =>
-        getItemButton(
-          tree.getFileTreeContainer()?.shadowRoot,
-          dom,
-          path
-        ).getAttribute('data-item-git-status');
+        item(path).getAttribute('data-item-git-status');
+      const folder = () => item('src/gen/types/');
       expect(status('src/gen/types/')).toBe('ignored');
       expect(status('src/gen/types/a')).toBe('ignored');
       expect(status('src/gen/types/b')).toBe('modified');
+
+      folder().click();
+      await flushDom();
+      expect(folder().getAttribute('aria-expanded')).toBe('false');
+      expect(status('src/gen/types/')).toBe('ignored');
+      expect(getGitDot(folder())).not.toBeNull();
+
+      tree.setGitStatus([
+        { path: 'src/gen/', status: 'ignored' },
+        { path: 'src/gen/types/b', status: 'ignored' },
+      ]);
+      await flushDom();
+      expect(status('src/gen/types/')).toBe('ignored');
+      expect(getGitDot(folder())).toBeNull();
+
+      folder().click();
       tree.setGitStatus([{ path: 'other/', status: 'ignored' }]);
       await flushDom();
       expect(status('src/gen/types/')).toBeNull();
@@ -331,7 +352,7 @@ describe('file-tree git status', () => {
       const indexButton = getItemButton(shadowRoot, dom, 'src/index.ts');
 
       expect(srcFolder.getAttribute('data-item-git-status')).toBe('ignored');
-      expect(getGitLabel(srcFolder)).toBeNull();
+      expect(getGitDot(srcFolder)).not.toBeNull();
       expect(cardButton.getAttribute('data-item-git-status')).toBe('ignored');
       expect(getGitLabel(cardButton)).toBeNull();
       expect(workerButton.getAttribute('data-item-git-status')).toBe('ignored');

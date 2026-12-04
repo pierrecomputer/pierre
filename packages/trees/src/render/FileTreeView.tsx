@@ -419,14 +419,12 @@ function getBuiltInGitStatusDecoration(
 ): FileTreeRowDecoration | null {
   if (gitStatus != null) {
     const label = GIT_STATUS_LABEL[gitStatus];
-    if (label == null) {
-      return null;
+    if (label != null) {
+      return {
+        text: label,
+        title: labels.gitStatusTitles[gitStatus],
+      };
     }
-
-    return {
-      text: label,
-      title: labels.gitStatusTitles[gitStatus],
-    };
   }
 
   if (containsGitChange) {
