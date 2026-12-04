@@ -137,6 +137,57 @@ function getFileTreeRowAriaLabel(row: FileTreeVisibleRow): string {
   return flattenedSegments.map((segment) => segment.name).join('/');
 }
 
+// Text a screen reader should hear for a row decoration. A row's `aria-label`
+// replaces its contents as the accessible name, so decorations are otherwise
+// never announced. Prefers the decoration's `title` (the tooltip sighted users
+// see) and falls back to its visible `text`. Icon-only decorations without a
+// title have nothing meaningful to announce.
+function getRowDecorationAccessibleText(
+  decoration: FileTreeRowDecoration | null
+): string | null {
+  if (decoration == null) {
+    return null;
+  }
+
+  const title = decoration.title?.trim() ?? '';
+  if (title !== '') {
+    return title;
+  }
+
+  if ('text' in decoration) {
+    const text = decoration.text.trim();
+    return text === '' ? null : text;
+  }
+
+  return null;
+}
+
+// Accessible name for a tree row: the row's name followed by its custom
+// decoration and built-in git status, e.g. "index.ts, Git status: modified".
+function getFileTreeRowAccessibleName(
+  row: FileTreeVisibleRow,
+  customDecoration: FileTreeRowDecoration | null,
+  gitStatus: GitStatus | null,
+  containsGitChange: boolean,
+  labels: FileTreeLabels
+): string {
+  let name = getFileTreeRowAriaLabel(row);
+  const decoration = getRowDecorationAccessibleText(customDecoration);
+  if (decoration != null) name += `, ${decoration}`;
+
+  if (gitStatus != null) {
+    const title = labels.gitStatusTitles[gitStatus];
+    if (title !== '') name += `, ${title}`;
+  }
+
+  // An ignored folder has no status letter to take precedence over the dot.
+  if (containsGitChange && (gitStatus == null || gitStatus === 'ignored')) {
+    if (labels.containsGitStatusTitle !== '')
+      name += `, ${labels.containsGitStatusTitle}`;
+  }
+  return name;
+}
+
 type FileTreeViewLayoutState = {
   snapshot: FileTreeLayoutSnapshot<FileTreeVisibleRow>;
   // Rows rendered inside the sticky overlay. Usually equal to
@@ -1105,7 +1156,13 @@ function renderStyledRow(
     showDecorativeActionAffordance,
   });
   const attributeProps = computeFileTreeRowElementAttributes({
-    ariaLabel: getFileTreeRowAriaLabel(row),
+    ariaLabel: getFileTreeRowAccessibleName(
+      row,
+      customDecoration,
+      effectiveGitStatus,
+      containsGitChange,
+      labels
+    ),
     domId: row.isFocused
       ? getFileTreeFocusedRowDomId(instanceId, targetPath, isParked)
       : undefined,
@@ -3792,6 +3849,7 @@ export function FileTreeView({
             ref={searchInputRef}
             aria-activedescendant={activeDescendantId}
             aria-controls={treeDomId}
+            aria-label={labels.searchAriaLabel}
             placeholder={labels.searchPlaceholder}
             data-file-tree-search-input
             data-file-tree-search-input-fake-focus={
