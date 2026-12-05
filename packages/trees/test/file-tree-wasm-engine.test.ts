@@ -2,9 +2,15 @@ import { getVirtualizationWorkload } from '@pierre/tree-test-data';
 import { describe, expect, test } from 'bun:test';
 
 import { preparePresortedFileTreeInput } from '../src/index';
+import { serializeFileTreeSsrPayload } from '../src/ssr';
 import { wasmEngine } from '../src/wasm';
 import { flushDom, installDom } from './helpers/dom';
-import { loadFileTree, loadFileTreeController } from './helpers/loadFileTree';
+import {
+  loadFileTree,
+  loadFileTreeController,
+  loadPreloadFileTree,
+} from './helpers/loadFileTree';
+import { getSelectedItemPaths } from './helpers/renderHarness';
 
 const workload = getVirtualizationWorkload('demo-small');
 
@@ -15,6 +21,35 @@ function rowSummary(
 }
 
 describe('file-tree wasm engine', () => {
+  test('hydrates JS server rows with serialized input and a client engine', async () => {
+    const { cleanup, dom } = installDom();
+    try {
+      const preload = await loadPreloadFileTree();
+      const FileTree = await loadFileTree();
+      const options = {
+        initialExpansion: 'open' as const,
+        initialSelectedPaths: ['src/nested/a.ts'],
+        preparedInput: preparePresortedFileTreeInput(['src/nested/a.ts']),
+      };
+      const mount = dom.window.document.createElement('div');
+      mount.innerHTML = serializeFileTreeSsrPayload(preload(options), 'dom');
+      dom.window.document.body.appendChild(mount);
+      const host = mount.querySelector<HTMLElement>('file-tree-container')!;
+      const tree = new FileTree({
+        ...structuredClone(options),
+        engine: wasmEngine,
+      });
+      tree.hydrate({ fileTreeContainer: host });
+      await flushDom();
+      expect(getSelectedItemPaths(host.shadowRoot, dom)).toEqual(
+        options.initialSelectedPaths
+      );
+      tree.cleanUp();
+    } finally {
+      cleanup();
+    }
+  });
+
   test('failed resets keep the active store and do not retry comparator errors', async () => {
     const Controller = await loadFileTreeController();
     const tree = new Controller({

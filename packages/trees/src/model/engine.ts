@@ -1,47 +1,34 @@
-import { PathStore } from '@pierre/path-store';
-import type {
-  PathStoreConstructorOptions,
-  PathStoreEventForType,
-  PathStoreEventType,
-  PathStoreMoveOptions,
-  PathStoreOperation,
-  PathStorePathInfo,
-  PathStoreRemoveOptions,
-  PathStoreVisibleRow,
-  PathStoreVisibleRowContext,
-  PathStoreVisibleTreeProjectionData,
+import {
+  PathStore,
+  type PathStoreConstructorOptions,
+  type PathStoreOperation,
 } from '@pierre/path-store';
 
 import type { FileTreeEngine } from '../engine';
 
-/**
- * The store surface the controller drives. `@pierre/path-store`'s PathStore
- * and the wasm engine's PathStore both satisfy it structurally.
- */
-export interface FileTreeStore {
-  add(path: string): void;
+// Derive signatures from the JS store. An engine only needs to implement
+// the methods the controller actually calls.
+export type FileTreeStore = Pick<
+  PathStore,
+  | 'add'
+  | 'collapse'
+  | 'expand'
+  | 'getPathCount'
+  | 'getPathInfo'
+  | 'getVisibleCount'
+  | 'getVisibleIndex'
+  | 'getVisibleRowContext'
+  | 'getVisibleSlice'
+  | 'getVisibleTreeProjectionData'
+  | 'isExpanded'
+  | 'list'
+  | 'move'
+  | 'on'
+  | 'remove'
+> & {
+  // Trees passes operations, never a callback tied to a concrete store.
   batch(operations: readonly PathStoreOperation[]): void;
-  collapse(path: string): void;
-  expand(path: string): void;
-  getPathCount(): number;
-
-  getPathInfo(path: string): PathStorePathInfo | null;
-  getVisibleCount(): number;
-  getVisibleIndex(path: string): number | null;
-  getVisibleRowContext(index: number): PathStoreVisibleRowContext | null;
-  getVisibleSlice(start: number, end: number): readonly PathStoreVisibleRow[];
-  getVisibleTreeProjectionData(
-    maxRows?: number
-  ): PathStoreVisibleTreeProjectionData;
-  isExpanded(path: string): boolean;
-  list(path?: string): string[];
-  move(fromPath: string, toPath: string, options?: PathStoreMoveOptions): void;
-  on<TType extends PathStoreEventType | '*'>(
-    type: TType,
-    handler: (event: PathStoreEventForType<TType>) => void
-  ): () => void;
-  remove(path: string, options?: PathStoreRemoveOptions): void;
-}
+};
 
 /** What a `FileTreeEngine` really is behind its opaque public type. */
 export interface FileTreeEngineImpl {

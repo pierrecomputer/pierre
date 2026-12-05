@@ -39,7 +39,7 @@ describe('Wasm store selection', () => {
 
   test('falls back for link errors but propagates unexpected initialization failures', () => {
     const instance = WebAssembly.Instance;
-    const module = compileEngine();
+    const compiledModule = compileEngine();
     try {
       for (const error of [
         new WebAssembly.LinkError('blocked'),
@@ -51,7 +51,7 @@ describe('Wasm store selection', () => {
             throw error;
           },
         });
-        const create = createStoreFactory(() => module);
+        const create = createStoreFactory(() => compiledModule);
         if (error instanceof WebAssembly.LinkError) {
           expect(create({ preparedInput })).toBeNull();
         } else {

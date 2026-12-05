@@ -7,18 +7,12 @@ export { createVisibleTreeProjection } from './visible-tree-projection';
 export {
   getPreparedInputEntries,
   getPreparedInputPresortedPaths,
-  getPreparedInputPresortedPathsContainDirectories,
   prepareInput,
   preparePathEntries,
   preparePaths,
   preparePresortedInput,
 } from './builder';
-export type { PreparedPath } from './internal-types';
-export {
-  compareCompareEntries,
-  compareSegmentSortKeys,
-  createSegmentSortKey,
-} from './sort';
+export { compareSegmentSortKeys, createSegmentSortKey } from './sort';
 export type { SegmentSortKey } from './internal-types';
 export type {
   PathStoreAddEvent,

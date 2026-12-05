@@ -30,13 +30,13 @@ function canUseWasm(options: PathStoreConstructorOptions): boolean {
 export function createStoreFactory(
   loadModule: () => WebAssembly.Module | null
 ): StoreFactory {
-  let module: WebAssembly.Module | null | undefined;
+  let compiledModule: WebAssembly.Module | null | undefined;
   return (options) => {
-    if (module === null || !canUseWasm(options)) {
+    if (compiledModule === null || !canUseWasm(options)) {
       return null;
     }
     try {
-      if (module === undefined) {
+      if (compiledModule === undefined) {
         if (
           typeof WebAssembly === 'undefined' ||
           typeof WebAssembly.Module !== 'function' ||
@@ -45,17 +45,19 @@ export function createStoreFactory(
           typeof TextEncoder.prototype.encodeInto !== 'function' ||
           typeof TextDecoder === 'undefined'
         ) {
-          module = null;
+          compiledModule = null;
           return null;
         }
-        module = initializeWasm(loadModule);
+        compiledModule = initializeWasm(loadModule);
       }
-      return module === null ? null : new PathStore({ ...options, module });
+      return compiledModule === null
+        ? null
+        : new PathStore({ ...options, module: compiledModule });
     } catch (error) {
       if (!(error instanceof WasmUnavailableError)) {
         throw error;
       }
-      module = null;
+      compiledModule = null;
       return null;
     }
   };
