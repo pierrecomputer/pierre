@@ -172,7 +172,7 @@ describe('path-store async child loading', () => {
       store.applyChildPatch(attempt, {
         operations: [
           { path: 'src/valid.ts', type: 'add' },
-          { from: 'missing.ts', to: 'missing/invalid.ts', type: 'move' },
+          { from: 'src/missing.ts', to: 'src/invalid.ts', type: 'move' },
         ],
       })
     ).toThrow();
@@ -325,7 +325,7 @@ describe('path-store async child loading', () => {
     expect(store.getDirectoryLoadState('tmp/src/')).toBe('loaded');
   });
 
-  test('rejects child patches that target paths outside the loading directory subtree', () => {
+  test('rejects a late out-of-scope operation before applying any child edits', () => {
     const store = new PathStore({
       flattenEmptyDirectories: false,
       initialExpansion: 'open',
@@ -334,12 +334,22 @@ describe('path-store async child loading', () => {
 
     store.markDirectoryUnloaded('src/');
     const attempt = store.beginChildLoad('src/');
+    const events = collectWildcardEvents(store);
+    const validAdd = { path: 'src/valid.ts', type: 'add' } as const;
 
     expect(() =>
       store.applyChildPatch(attempt, {
-        operations: [{ path: 'tmp/outside.ts', type: 'add' }],
+        operations: [validAdd, { path: 'tmp/outside.ts', type: 'add' }],
       })
     ).toThrow('Child patch operation must stay within src/');
+
+    expect(store.list()).toEqual(['src/', 'tmp/']);
+    expect(store.getVisibleCount()).toBe(2);
+    expect(store.getDirectoryLoadState('src/')).toBe('loading');
+    expect(events).toEqual([]);
+    expect(store.applyChildPatch(attempt, { operations: [validAdd] })).toBe(
+      true
+    );
   });
 
   test('rejects child patches that target the loading directory itself', () => {
