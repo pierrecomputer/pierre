@@ -4,6 +4,6 @@ declare module '*.wasm' {
 }
 
 declare module '*.wasm.mjs' {
-  const wasmBytes: Uint8Array<ArrayBuffer>;
-  export default wasmBytes;
+  const base64: string;
+  export default base64;
 }

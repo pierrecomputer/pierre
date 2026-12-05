@@ -75,30 +75,28 @@ Use `prepareFileTreeInput(paths)` for raw input. Use
 
 ## WebAssembly engine
 
-Large path lists ingest faster through the WebAssembly store engine, which
-builds and mutates the whole tree inside wasm memory. It ships as a separate
-entry so the default bundle never carries the module:
+For large presorted lists, opt into a synchronous WebAssembly path store. The
+default entry point stays JavaScript-only.
 
 ```ts
 import { FileTree, preparePresortedFileTreeInput } from '@pierre/trees';
-import { preparePresortedFileTreeBytes, wasmEngine } from '@pierre/trees/wasm';
+import { wasmEngine } from '@pierre/trees/wasm';
 
-// Already-ordered path strings.
 const tree = new FileTree({
   engine: wasmEngine,
   preparedInput: preparePresortedFileTreeInput(paths),
 });
-
-// Or newline-delimited UTF-8 bytes in tree order (a trailing `/` marks an
-// explicit directory): no JSON parse and no per-path string copy.
-const treeFromBytes = new FileTree({
-  engine: wasmEngine,
-  preparedInput: preparePresortedFileTreeBytes(bytes),
-});
 ```
 
-Both engines expose the same tree API and produce the same rows, events, and
-mutation results; `engine` only changes where the paths live.
+The engine tries WebAssembly when building or resetting a tree from a presorted
+prepared input with the default sort. It uses JavaScript for other inputs and
+when the runtime or Content Security Policy blocks WebAssembly. Compilation is
+lazy and the compiled module is reused. Each tree owns its store, and its
+mutations stay on that store until the next reset.
+
+For React Server Components, pass the prepared data across the boundary and
+import `wasmEngine` where the tree is created. The engine handle contains a
+function and cannot be serialized.
 
 ## React usage
 

@@ -71,10 +71,7 @@ if (import.meta.main) {
   writeFileSync(new URL('../dist/path-store.wasm', moduleUrl), wasmBytes);
   writeFileSync(
     new URL('../dist/path-store.wasm.mjs', moduleUrl),
-    `const s = atob("${Buffer.from(wasmBytes).toString('base64')}");\n` +
-      `const b = new Uint8Array(s.length);\n` +
-      `for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);\n` +
-      `export default b;\n`,
+    `export default "${Buffer.from(wasmBytes).toString('base64')}";\n`,
     'utf-8'
   );
   console.log(

@@ -150,6 +150,7 @@ function splitLookupSegments(path: string): {
 
 export class PathStore {
   readonly #engine: Engine;
+  readonly #module: WebAssembly.Module;
   readonly #events: EventState;
   readonly #options: {
     flattenEmptyDirectories: boolean;
@@ -166,7 +167,8 @@ export class PathStore {
       flattenEmptyDirectories: options.flattenEmptyDirectories !== false,
       sort: options.sort ?? 'default',
     };
-    this.#engine = new Engine(requireModule(options.module), {
+    this.#module = requireModule(options.module);
+    this.#engine = new Engine(this.#module, {
       compareNodes: (a, b) => this.#compareNodes(a, b),
       compareSegmentBytes: (aPtr, aLen, bPtr, bLen) =>
         this.#compareSegmentBytes(aPtr, aLen, bPtr, bLen),
@@ -548,6 +550,24 @@ export class PathStore {
 
   public getNodeCount(): number {
     return this.#engine.exports.activeNodeCount();
+  }
+
+  /** list() includes every file but only explicit empty directories. */
+  public getPathCount(): number {
+    const dirs = this.#engine.i32(ArrayId.dNode);
+    const meta = this.#engine.i32(ArrayId.meta);
+    const children = this.#engine.i32(ArrayId.dChildCount);
+    let count = this.getNodeCount();
+    for (let i = 1; i < dirs.length; i++) {
+      const flags = meta[dirs[i]];
+      if (
+        (flags & FLAG_REMOVED) === 0 &&
+        (children[i] !== 0 || (flags & FLAG_EXPLICIT) === 0)
+      ) {
+        count--;
+      }
+    }
+    return count;
   }
 
   public getVisibleCount(): number {
@@ -1352,7 +1372,7 @@ export class PathStore {
     // Validate against a throwaway subtree store first so the live store
     // stays atomic when a later operation would fail.
     const validationStore = new PathStore({
-      module: requireModule(undefined),
+      module: this.#module,
       paths: this.list(directoryPath),
       presorted: true,
       sort: this.#options.sort,

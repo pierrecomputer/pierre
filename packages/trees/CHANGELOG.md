@@ -2,10 +2,10 @@
 
 ## Unreleased
 
-- Add `@pierre/trees/wasm`: `wasmEngine` builds and mutates the tree inside
-  WebAssembly memory for faster ingestion of large path lists, and
-  `preparePresortedFileTreeBytes` ingests newline-delimited UTF-8 paths without
-  a per-path string copy. Pass `engine: wasmEngine` to `FileTree`.
+- Add `wasmEngine` from `@pierre/trees/wasm` for large presorted inputs. Pass
+  `engine: wasmEngine` to prefer WebAssembly when available. The JavaScript
+  store remains the default and handles unsupported inputs and environments
+  automatically.
 
 ## 1.1.1
 

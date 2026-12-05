@@ -33,7 +33,6 @@ init(
 
 interface Workload {
   allExpandedPaths: readonly string[] | null;
-  bytes: Uint8Array;
   name: string;
   paths: readonly string[];
 }
@@ -43,7 +42,6 @@ function loadWorkloads(): Workload[] {
   const linux = getVirtualizationWorkload('linux-10x');
   workloads.push({
     allExpandedPaths: linux.expandedFolders,
-    bytes: new TextEncoder().encode(linux.presortedFiles.join('\n')),
     name: 'linux-10x',
     paths: linux.presortedFiles,
   });
@@ -60,7 +58,6 @@ function loadWorkloads(): Workload[] {
     };
     workloads.push({
       allExpandedPaths: parsed.allExpandedPaths,
-      bytes: new TextEncoder().encode(parsed.paths.join('\n')),
       name: 'aosp',
       paths: parsed.paths,
     });
@@ -110,9 +107,8 @@ console.log(`runtime: ${runtime}\n`);
 
 for (const workload of loadWorkloads()) {
   const presorted = JsPathStore.preparePresortedInput(workload.paths);
-  const presortedBytes = WasmPathStore.preparePresortedBytes(workload.bytes);
   console.log(
-    `== ${workload.name}: ${workload.paths.length.toLocaleString()} paths, ${(workload.bytes.length / 1e6).toFixed(1)} MB`
+    `== ${workload.name}: ${workload.paths.length.toLocaleString()} paths`
   );
 
   for (const engine of ['js', 'wasm'] as const) {
@@ -123,12 +119,6 @@ for (const workload of loadWorkloads()) {
         preparedInput: presorted,
       }).getNodeCount());
   }
-  bench(`${workload.name}/build/open/wasm-bytes`, () =>
-    new WasmPathStore({
-      flattenEmptyDirectories: true,
-      initialExpansion: 'open',
-      preparedInput: presortedBytes,
-    }).getNodeCount());
   for (const engine of ['js', 'wasm'] as const) {
     bench(`${workload.name}/build/closed/${engine}`, () =>
       createStore(engine, {
@@ -220,9 +210,8 @@ for (const sample of samples) {
 for (const [scenario, row] of byScenario) {
   const js = row.get('js');
   const wasm = row.get('wasm');
-  const bytes = row.get('wasm-bytes');
   const ratio = js != null && wasm != null ? `${(js / wasm).toFixed(2)}x` : '';
   console.log(
-    `${scenario.padEnd(60)} js ${js?.toFixed(1).padStart(8) ?? '       -'}  wasm ${wasm?.toFixed(1).padStart(8) ?? '       -'}${bytes != null ? `  wasm-bytes ${bytes.toFixed(1).padStart(8)}` : ''}  ${ratio}`
+    `${scenario.padEnd(60)} js ${js?.toFixed(1).padStart(8) ?? '       -'}  wasm ${wasm?.toFixed(1).padStart(8) ?? '       -'}  ${ratio}`
   );
 }

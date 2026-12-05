@@ -116,6 +116,26 @@ export interface EngineHost {
   compareSegments(a: number, b: number): number;
 }
 
+/** Only compilation and linking may signal an unavailable Wasm runtime. */
+export class WasmUnavailableError extends Error {}
+
+export function initializeWasm<T>(initialize: () => T): T {
+  try {
+    return initialize();
+  } catch (error) {
+    if (
+      error instanceof WebAssembly.CompileError ||
+      error instanceof WebAssembly.LinkError ||
+      (error instanceof Error && error.name === 'SecurityError')
+    ) {
+      throw new WasmUnavailableError('WebAssembly initialization blocked', {
+        cause: error,
+      });
+    }
+    throw error;
+  }
+}
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -131,13 +151,16 @@ export class Engine {
   #views: Int32Array[] = [];
 
   constructor(module: WebAssembly.Module, host: EngineHost) {
-    const instance = new WebAssembly.Instance(module, {
-      env: {
-        compareNodes: host.compareNodes,
-        compareSegmentBytes: host.compareSegmentBytes,
-        compareSegments: host.compareSegments,
-      },
-    });
+    const instance = initializeWasm(
+      () =>
+        new WebAssembly.Instance(module, {
+          env: {
+            compareNodes: host.compareNodes,
+            compareSegmentBytes: host.compareSegmentBytes,
+            compareSegments: host.compareSegments,
+          },
+        })
+    );
     // The export object is untyped; EngineExports documents the wasm ABI.
     this.exports = instance.exports as unknown as EngineExports;
     this.memory = this.exports.memory;

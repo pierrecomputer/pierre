@@ -12,18 +12,10 @@ string slice, a `Map` lookup, and an object allocation per path segment; the
 wasm engine scans the input bytes once, interns names in an open addressing
 hash, and appends to struct-of-arrays tables.
 
-Build time, p50, `initialExpansion: 'open'`, presorted input
-(`moonx path-store-wat:bench`):
-
-| dataset   | paths     | JS store (V8) | wasm from `string[]` | wasm from bytes |
-| --------- | --------- | ------------- | -------------------- | --------------- |
-| linux-10x | 929,140   | 243 ms        | 114 ms               | 52 ms           |
-| AOSP      | 1,592,568 | 728 ms        | 287 ms               | 177 ms          |
-
-From `string[]` the remaining cost is the copy of every path into wasm memory.
-`PathStore.preparePresortedBytes(bytes)` accepts newline-delimited UTF-8 paths
-already in store order and skips that copy, as well as the `JSON.parse` the
-caller would otherwise run.
+The Trees entry point compiles lazily and creates a separate instance per store.
+Only default-sort presorted prepared inputs are eligible. The JavaScript store
+handles other inputs and environments where compilation or linking is blocked.
+Use the benchmarks below to compare runtimes on your own hardware.
 
 ## Layout
 

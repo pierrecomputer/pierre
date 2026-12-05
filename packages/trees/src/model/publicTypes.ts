@@ -74,8 +74,8 @@ export interface FileTreeGitStatusPatch {
 // above the FileTree* type cluster.
 interface FileTreeStoreOptions {
   /**
-   * Store engine; defaults to the JavaScript path store. Pass `wasmEngine`
-   * from `@pierre/trees/wasm` to build large trees in WebAssembly.
+   * Pass `wasmEngine` from `@pierre/trees/wasm` to prefer WebAssembly
+   * for presorted prepared input. JavaScript is the default and fallback.
    */
   engine?: FileTreeEngine;
   flattenEmptyDirectories?: boolean;

@@ -2,7 +2,7 @@ import { getVirtualizationWorkload } from '@pierre/tree-test-data';
 import { describe, expect, test } from 'bun:test';
 
 import { preparePresortedFileTreeInput } from '../src/index';
-import { preparePresortedFileTreeBytes, wasmEngine } from '../src/wasm';
+import { wasmEngine } from '../src/wasm';
 import { flushDom, installDom } from './helpers/dom';
 import { loadFileTree, loadFileTreeController } from './helpers/loadFileTree';
 
@@ -15,6 +15,40 @@ function rowSummary(
 }
 
 describe('file-tree wasm engine', () => {
+  test('failed resets keep the active store and do not retry comparator errors', async () => {
+    const Controller = await loadFileTreeController();
+    const tree = new Controller({
+      engine: wasmEngine,
+      preparedInput: preparePresortedFileTreeInput(['old']),
+    });
+    expect(() =>
+      tree.resetPaths({
+        preparedInput: preparePresortedFileTreeInput(['dup', 'dup']),
+      })
+    ).toThrow('Duplicate path');
+    expect(() =>
+      tree.resetPaths(['other'], {
+        preparedInput: preparePresortedFileTreeInput(['old']),
+      })
+    ).toThrow('different path lists');
+    expect(tree.getItem('old')?.getPath()).toBe('old');
+    tree.destroy();
+
+    let calls = 0;
+    expect(
+      () =>
+        new Controller({
+          engine: wasmEngine,
+          paths: ['a', 'b'],
+          sort: () => {
+            calls++;
+            throw new Error('comparator failed');
+          },
+        })
+    ).toThrow('comparator failed');
+    expect(calls).toBe(1);
+  });
+
   test('matches the default engine for rows, mutations, and expansion', async () => {
     const FileTreeController = await loadFileTreeController();
     const preparedInput = preparePresortedFileTreeInput(
@@ -57,27 +91,6 @@ describe('file-tree wasm engine', () => {
     for (const controller of controllers) {
       controller.destroy();
     }
-  });
-
-  test('ingests newline-delimited bytes with the wasm engine', async () => {
-    const FileTreeController = await loadFileTreeController();
-    const bytes = new TextEncoder().encode(
-      `${workload.presortedFiles.join('\n')}\n`
-    );
-    const fromBytes = new FileTreeController({
-      engine: wasmEngine,
-      initialExpansion: 'open',
-      preparedInput: preparePresortedFileTreeBytes(bytes),
-    });
-    const fromStrings = new FileTreeController({
-      initialExpansion: 'open',
-      preparedInput: preparePresortedFileTreeInput(workload.presortedFiles),
-    });
-    expect(rowSummary(fromBytes.getVisibleRows(0, 50))).toEqual(
-      rowSummary(fromStrings.getVisibleRows(0, 50))
-    );
-    fromBytes.destroy();
-    fromStrings.destroy();
   });
 
   test('renders and resets a FileTree through the wasm engine', async () => {
