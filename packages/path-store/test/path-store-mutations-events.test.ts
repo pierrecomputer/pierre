@@ -9,6 +9,26 @@ import {
 } from './helpers/storeHarness';
 
 describe('path-store mutations and events', () => {
+  test('counts canonical paths as directories gain and lose children', () => {
+    const store = new PathStore({
+      preparedInput: PathStore.preparePresortedInput([
+        'a/',
+        'a/implicit/file',
+        'b/',
+      ]),
+    });
+    expect(store.getPathCount()).toBe(2);
+    store.add('b/file');
+    store.add('b/other');
+    expect(store.getPathCount()).toBe(3);
+    store.move('a/implicit/file', 'b/moved');
+    expect(store.getPathCount()).toBe(store.list().length);
+    store.remove('b/', { recursive: true });
+    expect(store.getPathCount()).toBe(1);
+    store.remove('a/', { recursive: true });
+    expect(store.getPathCount()).toBe(0);
+  });
+
   test('keeps closed-default semantics for directories added after all startup directories were expanded', () => {
     const preparedInput = PathStore.preparePresortedInput(['src/a.ts']);
     const store = new PathStore({
