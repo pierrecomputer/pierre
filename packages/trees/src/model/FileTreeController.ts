@@ -4,7 +4,6 @@ import type {
   PathStoreVisibleAncestorRow,
   PathStoreVisibleRowContext,
   PathStoreVisibleRow as PathStoreVisibleRowData,
-  PathStoreVisibleTreeProjectionData,
 } from '@pierre/path-store';
 
 import type { FileTreePreparedInput } from '../preparedInput';
@@ -72,14 +71,6 @@ import { normalizeSearchQuery } from './searchHelpers';
 
 type ProjectionIndexBuffer = Int32Array<ArrayBufferLike>;
 
-interface FileTreeVisibleProjection {
-  focusedIndex: number;
-  getParentIndex(index: number): number;
-  paths: readonly string[];
-  posInSetByIndex: ProjectionIndexBuffer;
-  setSizeByIndex: ProjectionIndexBuffer;
-}
-
 type MutationListener = (event: FileTreeMutationEvent) => void;
 type MutationListenerByType = Map<
   FileTreeMutationEventType | '*',
@@ -106,9 +97,8 @@ export const FILE_TREE_RENAME_VIEW: unique symbol = Symbol(
 export interface FileTreeController {
   [FILE_TREE_RENAME_VIEW](): FileTreeRenameViewState;
 }
-// Initial render only mounts a tiny viewport slice, so controller startup can
-// cap its first projection build and defer the full 494k-row metadata walk
-// until the user actually navigates outside that initial window.
+// Startup and resets only need a viewport's worth of row metadata. For focus
+// and scrolling beyond it, read the target row directly from the store.
 const INITIAL_PROJECTION_ROW_LIMIT = 512;
 const CONTEXT_VISIBLE_ROW_RANGE_LIMIT = 512;
 
@@ -116,86 +106,6 @@ function normalizeScrollOffset(
   offset: FileTreeScrollToPathOptions['offset']
 ): FileTreeScrollOffset {
   return offset === 'top' || offset === 'center' ? offset : 'nearest';
-}
-
-// Keeps focus resolution cheap after expand/collapse by asking for only the
-// candidate path and its ancestors instead of forcing a full visible-index map.
-function resolveFocusedIndexByLookup(
-  rowCount: number,
-  getVisibleIndex: (path: string) => number | null,
-  candidatePath: string | null
-): number {
-  if (rowCount === 0) {
-    return -1;
-  }
-
-  if (candidatePath != null) {
-    const directIndex = getVisibleIndex(candidatePath);
-    if (directIndex != null) {
-      return directIndex;
-    }
-
-    const ancestorPaths = getAncestorDirectoryPaths(candidatePath);
-    for (let index = ancestorPaths.length - 1; index >= 0; index -= 1) {
-      const ancestorPath = ancestorPaths[index];
-      if (ancestorPath == null) {
-        continue;
-      }
-
-      const ancestorIndex = getVisibleIndex(ancestorPath);
-      if (ancestorIndex != null) {
-        return ancestorIndex;
-      }
-    }
-  }
-
-  return 0;
-}
-
-// Rebuilds the visible-row projection once so focus/navigation can use
-// path-first metadata without recomputing sibling and parent info per render.
-// Derives the row metadata that the renderer needs for roving tabindex and
-// treeitem ARIA attrs without exposing PathStore's numeric row identities.
-function createVisibleProjection(
-  projection: PathStoreVisibleTreeProjectionData,
-  focusedPathCandidate: string | null,
-  resolveVisibleIndexByPath?: (path: string) => number | null
-): FileTreeVisibleProjection {
-  if (projection.paths.length === 0) {
-    return {
-      focusedIndex: -1,
-      getParentIndex: projection.getParentIndex,
-      paths: projection.paths,
-      posInSetByIndex: projection.posInSetByIndex,
-      setSizeByIndex: projection.setSizeByIndex,
-    };
-  }
-
-  if (focusedPathCandidate == null) {
-    return {
-      focusedIndex: 0,
-      getParentIndex: projection.getParentIndex,
-      paths: projection.paths,
-      posInSetByIndex: projection.posInSetByIndex,
-      setSizeByIndex: projection.setSizeByIndex,
-    };
-  }
-
-  const getVisibleIndex =
-    resolveVisibleIndexByPath ??
-    ((path: string): number | null =>
-      projection.visibleIndexByPath.get(path) ?? null);
-  return {
-    focusedIndex: resolveFocusedIndexByLookup(
-      projection.paths.length,
-      getVisibleIndex,
-      focusedPathCandidate
-    ),
-    getParentIndex: projection.getParentIndex,
-    paths: projection.paths,
-    posInSetByIndex: projection.posInSetByIndex,
-    setSizeByIndex: projection.setSizeByIndex,
-  };
 }
 
 /**
@@ -353,7 +263,6 @@ export class FileTreeController
       return;
     }
 
-    this.#ensureFullProjection();
     this.#setFocusedIndex(this.#visibleCount - 1);
   }
 
@@ -383,7 +292,6 @@ export class FileTreeController
       return;
     }
 
-    this.#ensureFullProjection();
     const nextFocusedIndex = this.#resolveFocusedIndex(resolvedPath);
     if (nextFocusedIndex >= 0) {
       this.#setFocusedIndex(nextFocusedIndex);
@@ -402,7 +310,6 @@ export class FileTreeController
       return;
     }
 
-    this.#ensureFullProjection();
     const targetIndex = this.#getExactCurrentVisibleIndexByPath(resolvedPath);
     if (targetIndex < 0) {
       return;
@@ -494,7 +401,7 @@ export class FileTreeController
     const resolvedPath = this.#store.getPathInfo(path)?.path ?? path;
     const directIndex = this.#resolveFocusedIndex(resolvedPath);
     if (directIndex >= 0) {
-      return currentVisiblePaths[directIndex] ?? resolvedPath;
+      return this.#resolveVisiblePathAtIndex(directIndex) ?? resolvedPath;
     }
 
     const siblingPath = this.#findNearestVisibleSiblingPath(resolvedPath);
@@ -856,14 +763,9 @@ export class FileTreeController
       return;
     }
 
-    if (!this.#hasFullProjection && nextIndex >= this.#projectionPaths.length) {
-      this.#ensureFullProjection();
-    }
-
-    const visiblePaths = this.#getCurrentVisiblePaths();
-    const currentPath = visiblePaths[focusedIndex] ?? null;
-    const nextPath = visiblePaths[nextIndex] ?? null;
-    if (currentPath == null || nextPath == null) {
+    const currentPath = this.#focusedPath;
+    const nextPath = this.#resolveVisiblePathAtIndex(nextIndex);
+    if (nextPath == null) {
       return;
     }
 
@@ -1282,7 +1184,7 @@ export class FileTreeController
     const options: FileTreeResetOptions = usingPreparedOnlyOverload
       ? (pathsOrOptions as FileTreeResetPreparedOptions)
       : maybeOptions;
-    const previousPathCount = this.#store.list().length;
+    const previousPathCount = this.#store.getPathCount();
     const previousVisibleCount = this.#visibleCount;
     const resolvedInput = resolveFileTreeInput(
       { paths, preparedInput: options.preparedInput },
@@ -1332,10 +1234,7 @@ export class FileTreeController
     }
     this.#rebuildVisibleProjection(
       this.#refreshSearchAfterMutation(previousFocusedPath),
-      this.#searchValue != null ||
-        previousFocusedPath != null ||
-        nextSelectedPaths.length > 0 ||
-        this.#selectionAnchorPath != null
+      this.#searchValue != null
     );
     this.#unsubscribe = this.#subscribe();
     this.#emit();
@@ -1999,13 +1898,6 @@ export class FileTreeController
       Math.max(0, currentIndex + offset)
     );
     if (nextIndex !== currentIndex || this.#focusedIndex === -1) {
-      if (
-        !this.#hasFullProjection &&
-        this.#searchVisibleIndices == null &&
-        nextIndex >= this.#projectionPaths.length
-      ) {
-        this.#ensureFullProjection();
-      }
       this.#setFocusedIndex(nextIndex);
     }
   }
@@ -2016,13 +1908,8 @@ export class FileTreeController
   ): void {
     const rawVisibleCount = this.#store.getVisibleCount();
     this.#storeVisibleCount = rawVisibleCount;
-    const projectionData = this.#store.getVisibleTreeProjectionData(
+    const projection = this.#store.getVisibleTreeProjectionData(
       full ? undefined : Math.min(rawVisibleCount, INITIAL_PROJECTION_ROW_LIMIT)
-    );
-    const projection = createVisibleProjection(
-      projectionData,
-      focusedPathCandidate,
-      full ? (path) => this.#store.getVisibleIndex(path) : undefined
     );
     this.#ancestorIndicesByIndex.clear();
     this.#ancestorPathsByIndex.clear();

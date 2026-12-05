@@ -2,7 +2,6 @@ import {
   preloadFileTree,
   serializeFileTreeSsrPayload,
 } from '@pierre/trees/ssr';
-import type { FileTreePathOptions } from '@trees/_lib/fileTreePathOptions';
 
 import { ExampleCard } from './_components/ExampleCard';
 import { readSettingsCookies } from './_components/readSettingsCookies';
@@ -47,7 +46,7 @@ export default async function TreesDevIndexPage({
     selectedWorkloadName,
     expansionMode
   );
-  const sharedOptions: Omit<FileTreePathOptions, 'id' | 'preparedInput'> = {
+  const payload = preloadFileTree({
     composition: {
       contextMenu: {
         enabled: true,
@@ -61,18 +60,14 @@ export default async function TreesDevIndexPage({
     flattenEmptyDirectories,
     fileTreeSearchMode: 'hide-non-matches',
     initialExpandedPaths: workloadData.initialExpandedPaths,
-    paths: workloadData.paths,
     search: true,
     stickyFolders: true,
     initialVisibleRowCount: FILE_TREE_PROOF_VIEWPORT_HEIGHT / 30,
-  };
-  const payload = preloadFileTree({
-    ...sharedOptions,
     icons: 'complete',
     id: `trees-dev-main-${selectedWorkloadName}`,
-    preparedInput: workloadData.pathsArePresorted
-      ? createPresortedPreparedInput(workloadData.paths)
-      : undefined,
+    ...(workloadData.pathsArePresorted
+      ? { preparedInput: createPresortedPreparedInput(workloadData.paths) }
+      : { paths: workloadData.paths }),
   });
   const treeMountId = `trees-dev-main-proof-${selectedWorkloadName}-${expansionMode}-${engineMode}`;
 

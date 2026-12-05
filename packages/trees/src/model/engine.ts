@@ -23,6 +23,8 @@ export interface FileTreeStore {
   batch(operations: readonly PathStoreOperation[]): void;
   collapse(path: string): void;
   expand(path: string): void;
+  getPathCount(): number;
+
   getPathInfo(path: string): PathStorePathInfo | null;
   getVisibleCount(): number;
   getVisibleIndex(path: string): number | null;
