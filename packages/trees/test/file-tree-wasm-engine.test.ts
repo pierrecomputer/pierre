@@ -1,0 +1,168 @@
+import { getVirtualizationWorkload } from '@pierre/tree-test-data';
+import { describe, expect, test } from 'bun:test';
+
+import { preparePresortedFileTreeInput } from '../src/index';
+import { serializeFileTreeSsrPayload } from '../src/ssr';
+import { wasmEngine } from '../src/wasm';
+import { flushDom, installDom } from './helpers/dom';
+import {
+  loadFileTree,
+  loadFileTreeController,
+  loadPreloadFileTree,
+} from './helpers/loadFileTree';
+import { getSelectedItemPaths } from './helpers/renderHarness';
+
+const workload = getVirtualizationWorkload('demo-small');
+
+function rowSummary(
+  rows: ReadonlyArray<{ depth: number; expanded?: boolean; path: string }>
+): string[] {
+  return rows.map((row) => `${row.depth}:${row.path}`);
+}
+
+describe('file-tree wasm engine', () => {
+  test('hydrates JS server rows with serialized input and a client engine', async () => {
+    const { cleanup, dom } = installDom();
+    try {
+      const preload = await loadPreloadFileTree();
+      const FileTree = await loadFileTree();
+      const options = {
+        initialExpansion: 'open' as const,
+        initialSelectedPaths: ['src/nested/a.ts'],
+        preparedInput: preparePresortedFileTreeInput(['src/nested/a.ts']),
+      };
+      const mount = dom.window.document.createElement('div');
+      mount.innerHTML = serializeFileTreeSsrPayload(preload(options), 'dom');
+      dom.window.document.body.appendChild(mount);
+      const host = mount.querySelector<HTMLElement>('file-tree-container')!;
+      const tree = new FileTree({
+        ...structuredClone(options),
+        engine: wasmEngine,
+      });
+      tree.hydrate({ fileTreeContainer: host });
+      await flushDom();
+      expect(getSelectedItemPaths(host.shadowRoot, dom)).toEqual(
+        options.initialSelectedPaths
+      );
+      tree.cleanUp();
+    } finally {
+      cleanup();
+    }
+  });
+
+  test('failed resets keep the active store and do not retry comparator errors', async () => {
+    const Controller = await loadFileTreeController();
+    const tree = new Controller({
+      engine: wasmEngine,
+      preparedInput: preparePresortedFileTreeInput(['old']),
+    });
+    expect(() =>
+      tree.resetPaths({
+        preparedInput: preparePresortedFileTreeInput(['dup', 'dup']),
+      })
+    ).toThrow('Duplicate path');
+    expect(() =>
+      tree.resetPaths(['other'], {
+        preparedInput: preparePresortedFileTreeInput(['old']),
+      })
+    ).toThrow('different path lists');
+    expect(tree.getItem('old')?.getPath()).toBe('old');
+    tree.destroy();
+
+    let calls = 0;
+    expect(
+      () =>
+        new Controller({
+          engine: wasmEngine,
+          paths: ['a', 'b'],
+          sort: () => {
+            calls++;
+            throw new Error('comparator failed');
+          },
+        })
+    ).toThrow('comparator failed');
+    expect(calls).toBe(1);
+  });
+
+  test('matches the default engine for rows, mutations, and expansion', async () => {
+    const FileTreeController = await loadFileTreeController();
+    const preparedInput = preparePresortedFileTreeInput(
+      workload.presortedFiles
+    );
+    const controllers = [
+      new FileTreeController({ initialExpansion: 'open', preparedInput }),
+      new FileTreeController({
+        engine: wasmEngine,
+        initialExpansion: 'open',
+        preparedInput,
+      }),
+    ];
+
+    const [js, wasm] = controllers;
+    expect(wasm.getVisibleCount()).toBe(js.getVisibleCount());
+    expect(rowSummary(wasm.getVisibleRows(0, 50))).toEqual(
+      rowSummary(js.getVisibleRows(0, 50))
+    );
+
+    for (const controller of controllers) {
+      controller.batch([
+        { path: 'alpha/src/new.ts', type: 'add' },
+        { from: 'alpha/todo.txt', to: 'beta/todo.txt', type: 'move' },
+        { path: 'gamma/', recursive: true, type: 'remove' },
+      ]);
+      const beta = controller.getItem('beta/');
+      if (beta == null || !('collapse' in beta)) {
+        throw new Error('beta/ should be a directory');
+      }
+      beta.collapse();
+    }
+    expect(wasm.getVisibleCount()).toBe(js.getVisibleCount());
+    expect(rowSummary(wasm.getVisibleRows(0, 50))).toEqual(
+      rowSummary(js.getVisibleRows(0, 50))
+    );
+    expect(wasm.getItem('beta/todo.txt')?.getPath()).toBe('beta/todo.txt');
+    expect(js.getItem('beta/todo.txt')?.getPath()).toBe('beta/todo.txt');
+
+    for (const controller of controllers) {
+      controller.destroy();
+    }
+  });
+
+  test('renders and resets a FileTree through the wasm engine', async () => {
+    const { cleanup, dom } = installDom();
+    try {
+      const FileTree = await loadFileTree();
+      const mount = dom.window.document.createElement('div');
+      dom.window.document.body.appendChild(mount);
+      const fileTree = new FileTree({
+        engine: wasmEngine,
+        initialExpansion: 'open',
+        initialVisibleRowCount: 300 / 30,
+        preparedInput: preparePresortedFileTreeInput(workload.presortedFiles),
+      });
+      fileTree.render({ containerWrapper: mount });
+      await flushDom();
+      const shadowRoot = fileTree.getFileTreeContainer()?.shadowRoot;
+      expect(
+        shadowRoot?.querySelector('[data-item-path="alpha/src/app.ts"]')
+      ).not.toBeNull();
+
+      fileTree.resetPaths(['docs/guide.md', 'src/index.ts'], {
+        preparedInput: preparePresortedFileTreeInput([
+          'docs/guide.md',
+          'src/index.ts',
+        ]),
+      });
+      await flushDom();
+      expect(
+        shadowRoot?.querySelector('[data-item-path="src/index.ts"]')
+      ).not.toBeNull();
+      expect(
+        shadowRoot?.querySelector('[data-item-path="alpha/src/app.ts"]')
+      ).toBeNull();
+      fileTree.cleanUp();
+    } finally {
+      cleanup();
+    }
+  });
+});
