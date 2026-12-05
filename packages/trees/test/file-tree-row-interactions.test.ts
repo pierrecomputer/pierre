@@ -1,4 +1,5 @@
-import { describe, expect, test } from 'bun:test';
+import { PathStore } from '@pierre/path-store';
+import { describe, expect, spyOn, test } from 'bun:test';
 
 import { FILE_TREE_DEFAULT_ITEM_HEIGHT } from '../src/model/virtualization';
 import { flushDom, installDom } from './helpers/dom';
@@ -17,6 +18,52 @@ import {
 } from './helpers/renderHarness';
 
 describe('file-tree row interactions', () => {
+  test('mutations and subsequent navigation keep projection bounded beyond the first window', async () => {
+    const { cleanup, dom } = installDom();
+    const project = spyOn(PathStore.prototype, 'getVisibleTreeProjectionData');
+    const list = spyOn(PathStore.prototype, 'list');
+    try {
+      const FileTree = await loadFileTree();
+      const containerWrapper = dom.window.document.createElement('div');
+      dom.window.document.body.appendChild(containerWrapper);
+      const tree = new FileTree({
+        paths: Array.from({ length: 700 }, (_, i) => `file${i}.ts`),
+        initialSelectedPaths: ['file640.ts'],
+        initialVisibleRowCount: 4,
+      });
+      tree.render({ containerWrapper });
+      const shadowRoot = tree.getFileTreeContainer()?.shadowRoot;
+      project.mockClear();
+      list.mockClear();
+
+      tree.add('a.ts');
+      tree.batch([
+        { type: 'move', from: 'file640.ts', to: 'file640b.ts' },
+        { type: 'remove', path: 'file699.ts' },
+      ]);
+      expect(tree.getFocusedPath()).toBe('file640b.ts');
+      expect(tree.getSelectedPaths()).toEqual(['file640b.ts']);
+      tree.scrollToPath('file640b.ts');
+      await flushDom(2);
+      const button = getItemButton(shadowRoot, dom, 'file640b.ts');
+      expect(button.getAttribute('aria-posinset')).toBe('642');
+      expect(button.getAttribute('aria-setsize')).toBe('700');
+      button.focus();
+      pressKey(button, dom, 'ArrowDown');
+      await flushDom(2);
+      expect(shadowRoot?.activeElement).toBe(
+        getItemButton(shadowRoot, dom, 'file641.ts')
+      );
+      expect(project.mock.calls).toEqual([[512], [512]]);
+      expect(list).not.toHaveBeenCalled();
+      tree.cleanUp();
+    } finally {
+      list.mockRestore();
+      project.mockRestore();
+      cleanup();
+    }
+  });
+
   test('scroll and keyboard focus work outside the initial window after reset', async () => {
     const { cleanup, dom } = installDom();
     try {
