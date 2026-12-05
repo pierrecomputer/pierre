@@ -57,7 +57,7 @@ immutability or deep equality checks, which can quickly become expensive.
   `pointerEventsOnScroll`, and `smoothScrollSettings` allow you to configure the
   scroll view. All other options are shared between all files and diffs.
 - `parseDiffOptions` accepts `ParseDiffOptions` for recomputing edited diffs,
-  including jsdiff settings and the `disableLineMatching` escape hatch (default:
+  including diff settings and the `disableLineMatching` escape hatch (default:
   `false`). It does not rewrite the `fileDiff` supplied on an item.
 - `loadDiffFiles` is one of those shared diff options. It is required whenever a
   partial diff item needs its full contents: editing, `expandUnchanged`,
@@ -165,6 +165,92 @@ again when that item re-enters the virtualized window. If several items start an
 autofocusing edit session together, the last callback to run owns focus. See
 [Control the editor](#edit-mode-control-the-editor) for explicit line targets,
 viewport fallback, offsets, and selection-state behavior.
+
+### Search
+
+Cmd/Ctrl+F opens Find in `CodeView`, Escape closes it, and Cmd/Ctrl+G and
+Shift+Cmd/Ctrl+G step through matches. Find can search the whole view, including
+collapsed items and collapsed diff context. Navigating to a hidden match expands
+it. Opening Find from an editor limits the search to that item and enables
+replacement.
+
+Find can start with the selected text or the word under the caret. Pass `query`
+to `openSearch` to set the initial text explicitly.
+
+Configure the panel through `searchOptions`:
+
+- `disableShortcuts` stops the viewer from binding the open shortcut, for apps
+  that bind it on `window` instead. Escape and find-again stay bound while a
+  panel is open.
+- `scrollBehavior` picks `'instant'` (the default), `'smooth'`, or
+  `'smooth-auto'` for the scroll that brings a match into view. A reduced-motion
+  preference always scrolls instantly.
+- `defaults` presets the case, whole-word, and regex toggles for a fresh panel.
+  An open panel keeps whatever the user toggled.
+
+To render your own controls, pass `renderSearchPanel` directly to `<CodeView>`
+in React or set `searchOptions.renderSearchPanel` in vanilla JS. See the
+[custom search panel example](#edit-mode-extend-the-editing-ui-search-panel).
+
+To put a window-level Find bar in a React portal, attach `search.panelRef` to
+the element wrapping **all** its controls inside the portal. CodeView keeps
+search scoped to the editor as focus moves between the inputs and buttons, and
+uses the bar's bounds when scrolling to a match. Pass `inputRef` through to the
+Find input as in the shared example.
+
+```tsx
+import { createPortal } from 'react-dom';
+
+<CodeView
+  items={items}
+  renderSearchPanel={(search, inputRef) =>
+    createPortal(
+      <div
+        ref={search.panelRef}
+        style={{ position: 'fixed', top: 16, right: 16 }}
+      >
+        <SearchPopup search={search} inputRef={inputRef} />
+      </div>,
+      document.body
+    )
+  }
+/>;
+```
+
+`onSearchStateChange` reports the current search state after each change and
+`undefined` when the panel closes. While `searching` is true, `matchCount` can
+grow and users can navigate the matches found so far. Keep replacement disabled
+until the search finishes.
+
+Clicking a highlighted match makes it the current match. Clearing the query or
+closing find undoes any automatic jumps since you last scrolled, chose a match,
+or made a replacement.
+
+If the hidden part of a long line contains matches, find counts them as one
+match and highlights the expand button. Expanding the line finds the rest.
+
+`onItemCollapsedChange(item, nextItem)` runs after `CodeView` changes an item's
+`collapsed` itself, which find does when it opens a collapsed item to show a
+match. `CodeView` has already applied `nextItem`, with the new `collapsed` and a
+bumped `version`. If you keep your own items, record the change there, or your
+next list collapses the item again. It does not run for changes you make
+yourself.
+
+Drive the panel with `openSearch`, `closeSearch`, `isSearchOpen`, and
+`navigateSearch`. In React they live on the ref. `openSearch` takes a requested
+`mode`, a `scope` of `'focused'` (the default), `'all'`, or `{ itemId }`, and a
+`query`. An item id scopes to that item while it is an expanded edit-mode item
+and otherwise searches every item. `resolveSearchShortcut` from
+`@pierre/diffs/edit` identifies the find, replace, and find-again shortcuts so a
+window-level binding handles platforms the same way the viewer does:
+
+<CodeViewExampleTabs
+  reactExample={codeViewSearchReactExample}
+  vanillaExample={codeViewSearchVanillaExample}
+/>
+
+Match colors and the panel's distance from the top and right edges are CSS
+variables; see [Styling](#styling).
 
 ### Padding &amp; Gap
 
@@ -275,7 +361,8 @@ remapping rules, stable metadata IDs, and annotation-content lifetime guidance.
 - In React, use `selectedLines` and `onSelectedLinesChange` when selection needs
   to live in component state.
 - In React, use the ref for `scrollTo`, `setSelectedLines`, `getSelectedLines`,
-  `clearSelectedLines`, `getItem`, `updateItem`, `addItems`, `removeItem`, and
+  `clearSelectedLines`, `getItem`, `updateItem`, `addItems`, `removeItem`,
+  `openSearch`, `closeSearch`, `isSearchOpen`, `navigateSearch`, and
   `getInstance`.
 - `renderCustomHeader`, `renderHeaderPrefix`, `renderHeaderFilenameSuffix`,
   `renderHeaderMetadata`, and `renderGutterUtility` receive the whole

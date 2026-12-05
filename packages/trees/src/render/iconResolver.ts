@@ -37,7 +37,7 @@ const getExtensionCandidates = (fileName: string): string[] => {
 
 function remapEntryToIcon(
   entry: RemappedIcon,
-  remappedFrom: SVGSpriteNames
+  remappedFrom: SVGSpriteNames | 'file-tree-icon-folder'
 ): FileTreeResolvedIcon {
   if (typeof entry === 'string') {
     return { name: entry, remappedFrom };
@@ -51,11 +51,20 @@ function remapEntryToIcon(
 export function createFileTreeIconResolver(icons?: FileTreeIcons): {
   resolveIcon: (
     name: SVGSpriteNames,
-    filePath?: string
+    filePath?: string,
+    isExpanded?: boolean
   ) => FileTreeResolvedIcon;
 } {
   const normalizedIcons = normalizeFileTreeIcons(icons);
   const iconRemap = normalizedIcons.remap;
+  const iconByFolderName = new Map(
+    Object.entries(normalizedIcons.byFolderName ?? {}).map(
+      ([name, icon]) => [name.toLowerCase(), icon] as const
+    )
+  );
+  const iconByPath = new Map<string, RemappedIcon>(
+    Object.entries(normalizedIcons.byPath ?? {})
+  );
   const iconByFileName = new Map<string, RemappedIcon>();
   for (const [fileName, icon] of Object.entries(
     normalizedIcons.byFileName ?? {}
@@ -79,9 +88,33 @@ export function createFileTreeIconResolver(icons?: FileTreeIcons): {
 
   const resolveIcon = (
     name: SVGSpriteNames,
-    filePath?: string
+    filePath?: string,
+    isExpanded?: boolean
   ): FileTreeResolvedIcon => {
+    if (name === 'file-tree-icon-chevron' && filePath != null) {
+      let folder = normalizedIcons.folder;
+      if (iconByFolderName.size > 0) {
+        const path = filePath.endsWith('/') ? filePath.slice(0, -1) : filePath;
+        folder =
+          iconByFolderName.get(getBaseFileName(path).toLowerCase()) ?? folder;
+      }
+      if (folder != null) {
+        const icon =
+          typeof folder === 'object' && 'open' in folder
+            ? isExpanded === true
+              ? folder.open
+              : folder.closed
+            : folder;
+        // A folder glyph should not inherit the chevron's rotation.
+        return remapEntryToIcon(icon, 'file-tree-icon-folder');
+      }
+    }
     if (name === 'file-tree-icon-file' && filePath != null) {
+      const pathEntry = iconByPath.get(filePath);
+      if (pathEntry != null) {
+        return remapEntryToIcon(pathEntry, name);
+      }
+
       const fileName = getBaseFileName(filePath);
       const lowerFileName = fileName.toLowerCase();
       const fileNameEntry = iconByFileName.get(lowerFileName);

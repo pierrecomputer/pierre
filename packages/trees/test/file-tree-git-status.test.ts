@@ -41,6 +41,12 @@ function getDecorationLabel(button: HTMLButtonElement): string | null {
   );
 }
 
+function getGitDot(button: HTMLButtonElement): Element | null {
+  return button.querySelector(
+    '[data-item-section="git"] [data-icon-name="file-tree-icon-dot"]'
+  );
+}
+
 function getGitLabel(button: HTMLButtonElement): string | null {
   return (
     button
@@ -95,6 +101,75 @@ describe('file-tree git status', () => {
       remove: ['src/components/Button.tsx'],
     });
     expect(emptyState).toBeNull();
+  });
+
+  test('only non-ignored descendants count toward folder markers', () => {
+    let state = resolveFileTreeGitStatusState([
+      { path: 'src/a', status: 'ignored' },
+      { path: 'src/b', status: 'ignored' },
+    ]);
+    expect(state?.directoriesWithChanges.has('src/')).toBe(false);
+    state = applyFileTreeGitStatusPatch(state, {
+      set: [{ path: 'src/a', status: 'modified' }],
+    });
+    expect(state?.directoriesWithChanges.has('src/')).toBe(true);
+    state = applyFileTreeGitStatusPatch(state, { remove: ['src/b'] });
+    expect(state?.directoriesWithChanges.has('src/')).toBe(true);
+    state = applyFileTreeGitStatusPatch(state, {
+      set: [{ path: 'src/a', status: 'ignored' }],
+    });
+    expect(state?.directoriesWithChanges.has('src/')).toBe(false);
+  });
+
+  test('flattened rows inherit ignored intermediate folders and refresh on replacement', async () => {
+    const { cleanup, dom } = installDom();
+    try {
+      const { FileTree } = await import('../src/render/FileTree');
+      const mount = dom.window.document.createElement('div');
+      dom.window.document.body.appendChild(mount);
+      const tree = new FileTree({
+        paths: ['src/gen/types/a', 'src/gen/types/b'],
+        initialExpansion: 'open',
+        flattenEmptyDirectories: true,
+        gitStatus: [
+          { path: 'src/gen/', status: 'ignored' },
+          { path: 'src/gen/types/b', status: 'modified' },
+        ],
+      });
+      tree.render({ containerWrapper: mount });
+      await flushDom();
+      const item = (path: string) =>
+        getItemButton(tree.getFileTreeContainer()?.shadowRoot, dom, path);
+      const status = (path: string) =>
+        item(path).getAttribute('data-item-git-status');
+      const folder = () => item('src/gen/types/');
+      expect(status('src/gen/types/')).toBe('ignored');
+      expect(status('src/gen/types/a')).toBe('ignored');
+      expect(status('src/gen/types/b')).toBe('modified');
+
+      folder().click();
+      await flushDom();
+      expect(folder().getAttribute('aria-expanded')).toBe('false');
+      expect(status('src/gen/types/')).toBe('ignored');
+      expect(getGitDot(folder())).not.toBeNull();
+
+      tree.setGitStatus([
+        { path: 'src/gen/', status: 'ignored' },
+        { path: 'src/gen/types/b', status: 'ignored' },
+      ]);
+      await flushDom();
+      expect(status('src/gen/types/')).toBe('ignored');
+      expect(getGitDot(folder())).toBeNull();
+
+      folder().click();
+      tree.setGitStatus([{ path: 'other/', status: 'ignored' }]);
+      await flushDom();
+      expect(status('src/gen/types/')).toBeNull();
+      expect(status('src/gen/types/a')).toBeNull();
+      tree.cleanUp();
+    } finally {
+      cleanup();
+    }
   });
 
   test('incremental patches update ignored directory status inheritance', () => {
@@ -277,9 +352,12 @@ describe('file-tree git status', () => {
       const indexButton = getItemButton(shadowRoot, dom, 'src/index.ts');
 
       expect(srcFolder.getAttribute('data-item-git-status')).toBe('ignored');
-      expect(getGitLabel(srcFolder)).toBeNull();
+      expect(getGitDot(srcFolder)).not.toBeNull();
       expect(cardButton.getAttribute('data-item-git-status')).toBe('ignored');
       expect(getGitLabel(cardButton)).toBeNull();
+      expect(workerButton.getAttribute('aria-label')).toBe(
+        'worker.ts, Git status: ignored'
+      );
       expect(workerButton.getAttribute('data-item-git-status')).toBe('ignored');
       expect(getGitLabel(workerButton)).toBeNull();
       expect(indexButton.getAttribute('data-item-git-status')).toBe('modified');
@@ -638,5 +716,94 @@ describe('file-tree git status', () => {
     } finally {
       cleanup();
     }
+  });
+  test('row accessible names include custom decorations and git status', async () => {
+    const { cleanup, dom } = installDom();
+    try {
+      const { FileTree } = await import('../src/render/FileTree');
+      const mount = dom.window.document.createElement('div');
+      dom.window.document.body.appendChild(mount);
+      const fileTree = new FileTree({
+        flattenEmptyDirectories: false,
+        gitStatus: [{ path: 'src/index.ts', status: 'modified' }],
+        initialExpansion: 'open',
+        paths: FILES,
+        renderRowDecoration: ({ item }) => {
+          if (item.path === 'README.md') {
+            return { text: '+12 -3', title: '12 added, 3 removed' };
+          }
+          if (item.path === 'package.json') {
+            // No title: the visible text is the only thing to announce.
+            return { text: '2' };
+          }
+          if (item.path === 'test/index.test.ts') {
+            // Icon without a title: nothing meaningful to announce.
+            return { icon: 'file-tree-icon-dot' };
+          }
+          return null;
+        },
+        initialVisibleRowCount: 360 / 30,
+      });
+
+      fileTree.render({ containerWrapper: mount });
+      await flushDom();
+
+      const shadowRoot = fileTree.getFileTreeContainer()?.shadowRoot;
+      const getAriaLabel = (path: string) =>
+        getItemButton(shadowRoot, dom, path).getAttribute('aria-label');
+
+      expect(getAriaLabel('README.md')).toBe('README.md, 12 added, 3 removed');
+      expect(getAriaLabel('package.json')).toBe('package.json, 2');
+      expect(getAriaLabel('src/index.ts')).toBe(
+        'index.ts, Git status: modified'
+      );
+      expect(getAriaLabel('src/')).toBe('src, Contains git status items');
+      expect(getAriaLabel('test/index.test.ts')).toBe('index.test.ts');
+      expect(getAriaLabel('src/utils/worker.ts')).toBe('worker.ts');
+
+      fileTree.cleanUp();
+    } finally {
+      cleanup();
+    }
+  });
+
+  test('collapsed ignored folders announce changed descendants separately', async () => {
+    const { preloadFileTree } = await import('../src/render/FileTree');
+    const payload = preloadFileTree({
+      flattenEmptyDirectories: true,
+      gitStatus: [
+        { path: 'src/gen/types/', status: 'ignored' },
+        { path: 'src/gen/types/b', status: 'modified' },
+        { path: 'dist/', status: 'ignored' },
+      ],
+      id: 'pst-git-status-mixed-aria-label',
+      initialExpansion: 'closed',
+      labels: {
+        gitStatusTitles: { ignored: 'Ignoré' },
+        containsGitStatusTitle: 'Contient des modifications',
+      },
+      paths: ['src/gen/types/a', 'src/gen/types/b', 'dist/c'],
+    });
+
+    expect(payload.shadowHtml).toContain(
+      'aria-label="src/gen/types, Ignoré, Contient des modifications"'
+    );
+    expect(payload.shadowHtml).toContain('aria-label="dist, Ignoré"');
+  });
+
+  test('preloadFileTree renders git status into row accessible names', async () => {
+    const { preloadFileTree } = await import('../src/render/FileTree');
+    const payload = preloadFileTree({
+      flattenEmptyDirectories: false,
+      gitStatus: [{ path: 'src/index.ts', status: 'added' }],
+      id: 'pst-git-status-ssr-aria-label',
+      initialExpansion: 'open',
+      paths: FILES,
+      initialVisibleRowCount: 180 / 30,
+    });
+
+    expect(payload.shadowHtml).toContain(
+      'aria-label="index.ts, Git status: added"'
+    );
   });
 });

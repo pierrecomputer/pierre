@@ -6,14 +6,19 @@ when the row needs product-specific metadata that is not Git state.
 #### Start with built-in `gitStatus`
 
 `gitStatus` is the default row-signal path. It attaches statuses to canonical
-paths. Folders can reflect changed descendants automatically.
+paths. Folders show a change marker when at least one descendant has a
+non-ignored status. An ignored folder keeps its ignored styling and shows the
+change dot if a descendant has an explicit non-ignored status. This also applies
+to collapsed and flattened folders. Ignored descendants alone do not trigger a
+dot.
 
 Trees supports these built-in statuses:
 
 - `added`
 - `modified`
 - `deleted`
-- `ignored`
+- `ignored` (inherited from folders, including flattened ones, unless a child
+  has its own status)
 - `renamed`
 - `untracked`
 

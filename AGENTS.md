@@ -40,6 +40,14 @@ themselves, unset the var: `CI= pnpm publish --dry-run`.
 - Preserve trailing newlines at the end of files.
 - Setup steps for a fresh clone live in `CONTRIBUTING.md`.
 
+## Fixing Bugs
+
+Compare the failing case with the closest working example first. Try the
+smallest change that brings the failing case into line with the established
+pattern. Before changing shared behavior, identify evidence that the bug exists
+with that pattern in place. Verify the reported outcome through the interaction
+that failed.
+
 ## Licensing
 
 Every package in this repo is licensed under Apache 2.0. When adding a new

@@ -65,6 +65,71 @@ function getVisiblePaths(
 }
 
 describe('file-tree search', () => {
+  test('reset refreshes matches and restores the new expansion on close', async () => {
+    const FileTreeController = await loadFileTreeController();
+    const { prepareFileTreeInput } = await import('../src/index');
+    const tree = new FileTreeController({
+      paths: ['docs/b.md'],
+      fileTreeSearchMode: 'hide-non-matches',
+      initialExpansion: 'closed',
+    });
+    tree.setSearch('md');
+    tree.resetPaths(['docs/a.md', 'docs/b.md', 'src/app.ts']);
+    expect(getVisiblePaths(tree)).toEqual(['docs/', 'docs/a.md', 'docs/b.md']);
+    expect(tree.getFocusedPath()).toBe('docs/b.md');
+
+    tree.resetPaths({
+      preparedInput: prepareFileTreeInput(['next/c.md', 'src/app.ts']),
+      initialExpandedPaths: ['src/'],
+    });
+    expect(getVisiblePaths(tree)).toEqual(['next/', 'next/c.md']);
+    expect(tree.getFocusedPath()).toBe('next/c.md');
+    tree.closeSearch();
+    expect(getVisiblePaths(tree)).toEqual(['next/', 'src/', 'src/app.ts']);
+
+    tree.setSearch('md');
+    tree.resetPaths(['src/app.ts']);
+    expect(tree.getSearchMatchingPaths()).toEqual([]);
+    tree.destroy();
+  });
+
+  test('reset during an empty search keeps explicit and shared parent directories', async () => {
+    const FileTreeController = await loadFileTreeController();
+    const tree = new FileTreeController({
+      paths: ['README.md'],
+      initialExpansion: 'closed',
+      flattenEmptyDirectories: false,
+    });
+    tree.openSearch();
+    tree.resetPaths(
+      [
+        '/src/pkg/a.ts',
+        '/src/pkg/b.ts',
+        '/src/empty/',
+        '/src/other/test.ts',
+        'README.md',
+      ],
+      { initialExpandedPaths: ['/src/pkg/'] }
+    );
+    tree.setSearch('/');
+    const directories = tree
+      .getSearchMatchingPaths()
+      .filter((path) => path.endsWith('/'));
+    expect(directories).toEqual([
+      '/src/empty/',
+      '/',
+      '/src/',
+      '/src/other/',
+      '/src/pkg/',
+    ]);
+
+    tree.closeSearch();
+    const visible = getVisiblePaths(tree);
+    expect(visible).toContain('/src/pkg/b.ts');
+    expect(visible).not.toContain('/src/other/test.ts');
+    tree.destroy();
+  });
+
   test('expand-matches preserves existing expansion and keeps non-matches visible', async () => {
     const FileTreeController = await loadFileTreeController();
 
@@ -625,6 +690,47 @@ describe('file-tree search', () => {
       expect(shadowRoot?.activeElement).toBe(searchInput);
 
       fileTree.cleanUp();
+    } finally {
+      cleanup();
+    }
+  });
+
+  test('keep preserves an edited search on blur and allows explicit dismissal', async () => {
+    const { cleanup, dom } = installDom();
+    try {
+      const FileTree = await loadFileTree();
+      const mount = dom.window.document.createElement('div');
+      const outside = dom.window.document.createElement('button');
+      dom.window.document.body.append(mount, outside);
+      const tree = new FileTree({
+        paths: FILES,
+        search: true,
+        searchBlurBehavior: 'keep',
+        fileTreeSearchMode: 'hide-non-matches',
+      });
+      tree.render({ containerWrapper: mount });
+      tree.openSearch();
+      await flushDom();
+      const input = tree
+        .getFileTreeContainer()
+        ?.shadowRoot?.querySelector<HTMLInputElement>(
+          '[data-file-tree-search-input]'
+        );
+      if (input == null) throw new Error('Missing search input');
+      input.focus();
+      setInputValue(input, dom, 'worker');
+      outside.focus();
+      await flushDom();
+      expect(dom.window.document.activeElement).toBe(outside);
+      expect(tree.isSearchOpen()).toBe(true);
+      expect(tree.getSearchValue()).toBe('worker');
+      input.focus();
+      pressKey(input, dom, 'Escape');
+      expect(tree.isSearchOpen()).toBe(false);
+      tree.setSearch('worker');
+      tree.closeSearch();
+      expect(tree.isSearchOpen()).toBe(false);
+      tree.cleanUp();
     } finally {
       cleanup();
     }

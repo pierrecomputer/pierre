@@ -6,6 +6,7 @@ export type {
 } from './publicTypes';
 export type {
   FileTreeBuiltInIconSet,
+  FileTreeFolderIcon,
   FileTreeIconConfig,
   FileTreeIcons,
   RemappedIcon,

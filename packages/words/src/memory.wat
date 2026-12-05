@@ -22,9 +22,14 @@
       [28:30)         byte length of the id prefix at $mem.idPrefix (u16 LE)
       [30]            document contains global definitions
       [31]            extension flags (u8): bit 0 = CJK-friendly emphasis,
-                      bit 1 = math
+                      bit 1 = math, bit 2 = raw HTML as escaped text
+                      (with option bit 1)
+      [32:34)         byte length of the inline island names below $mem.idPrefixEnd
+      [34]            output contains an inline island marker
       [36:40)         UTF-16 length of the input before the boundary (option bit 3)
       [40:44)         UTF-16 length of the output before the boundary (option bit 3)
+      [44:46)         offset of the allowed HTML list from $mem.idPrefix (u16 LE)
+      [46:48)         byte length of the allowed HTML list, 0 for none (u16 LE)
       [48:64)         decimal conversion scratch
       [64:80)         hex digits
       [80:65536)      static tables and work areas, in this order: CJK ranges,
@@ -34,7 +39,8 @@
                       counters, container stack (reused by render and
                       completion), table column widths, ansi line prefix and
                       pending marker, ansi list state, packed range tables,
-                      id prefix
+                      math infix memo, open allowed HTML elements, id prefix,
+                      allowed HTML list, inline island names
     [] pages 2 to 4: math glyph metrics, TeX commands, math work areas,
        pooled output string literals, and math box nodes
     [] pages 5..N (text buffer)
@@ -108,8 +114,20 @@
   ;; $unpackRanges expands these into $mem.punct, $mem.width, $mem.wide.
   (const $mem.packed $mem.itemIndent+256)
   (const $mem.packedEnd $mem.packed+2048)
-  ;; Already escaped; written by the host.
+  ;; 128 (start, split) pairs of math lists that `\over` splits, then a bit
+  ;; per byte of [$mem.mathCmds, $mem.mathSrcEnd) for the starts. See
+  ;; $m.parseList.
+  (const $mem.mathInfix $mem.packedEnd)
+  (const $mem.mathInfixEnd $mem.mathInfix+1024)
+  (const $mem.mathInfixBits $mem.mathInfixEnd)
+  (const $mem.mathInfixBitsEnd $mem.mathInfixBits+3072)
+  ;; 32 open elements of the allowed HTML list (see $allowTop)
+  (const $mem.allowStack $mem.mathInfixBitsEnd)
+  (const $mem.allowStackEnd $mem.allowStack+128)
+  ;; Already escaped; written by the host. The allowed HTML list follows the
+  ;; id prefix, and the inline island names end the area.
   (const $mem.idPrefix 61440)
+  (const $mem.idPrefixEnd 65536)
   ;; Math box nodes (pages 3-4) are 48 bytes each.
   (const $mem.mathGlyphs 65536)
   (const $mem.mathGlyphsEnd $mem.mathGlyphs+10240)
@@ -124,7 +142,7 @@
   ;; static strings and the environment names of math.wat
   (const $mem.mathStatic $mem.mathCellsEnd)
   ;; pooled output string literals
-  (const $mem.strings $mem.mathStatic+768)
+  (const $mem.strings $mem.mathStatic+1024)
   (const $mem.stringsEnd 131072)
   (const $mem.mathStaticEnd $mem.strings)
   (const $mem.mathNodes 131072)

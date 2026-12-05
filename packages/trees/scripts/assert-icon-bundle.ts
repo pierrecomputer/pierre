@@ -1,0 +1,27 @@
+// Bundle a consumer through the published entry point to catch accidental
+// imports of the full sprite when the minimal condition is enabled.
+for (const minimal of [false, true]) {
+  const result = await Bun.build({
+    entrypoints: ['icon-consumer.js'],
+    files: {
+      'icon-consumer.js': `
+        import { FileTree } from '@pierre/trees';
+        window.tree = new FileTree({ paths: [], icons: { set: 'none' } });
+      `,
+    },
+    target: 'browser',
+    conditions: minimal ? ['pierre-trees-minimal'] : [],
+    minify: true,
+  });
+  const code = await result.outputs[0].text();
+  if (
+    !code.includes('file-tree-icon-chevron') ||
+    /file-tree-builtin-[a-z]/.test(code) === minimal
+  ) {
+    throw new Error(
+      `Unexpected icons in ${minimal ? 'minimal' : 'default'} Trees bundle`
+    );
+  }
+}
+
+export {};

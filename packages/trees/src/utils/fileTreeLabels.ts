@@ -5,6 +5,7 @@ import type {
 
 export const DEFAULT_FILE_TREE_LABELS: FileTreeLabels = Object.freeze({
   searchPlaceholder: 'Search…',
+  searchAriaLabel: 'Search files',
   contextMenuTrigger: 'Options',
   renameItem: (itemName: string) => `Rename ${itemName}`,
   gitStatusTitles: Object.freeze({
@@ -32,6 +33,10 @@ export function resolveFileTreeLabels(
   const titles = labels.gitStatusTitles;
   return {
     searchPlaceholder: labels.searchPlaceholder ?? defaults.searchPlaceholder,
+    searchAriaLabel:
+      labels.searchAriaLabel ??
+      labels.searchPlaceholder ??
+      defaults.searchAriaLabel,
     contextMenuTrigger:
       labels.contextMenuTrigger ?? defaults.contextMenuTrigger,
     renameItem: labels.renameItem ?? defaults.renameItem,

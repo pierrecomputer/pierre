@@ -28,10 +28,9 @@ export function createDirectoryChildIndex(): DirectoryChildIndex {
   };
 }
 
-// Presorted bulk-ingest path skips position-map population because positions
-// are only needed for mutations and sibling lookups, never for the initial
-// visible-window projection.  The map is rebuilt lazily on first use.
-export function createPresortedDirectoryChildIndex(): DirectoryChildIndex {
+// Presorted ingestion and newly added directories can defer both lookup
+// maps until first use. Empty directories never need either map.
+export function createLazyDirectoryChildIndex(): DirectoryChildIndex {
   return {
     childIdByNameId: null,
     childIds: [],
@@ -93,6 +92,35 @@ export function appendChildReference(
     index.childPositionById.set(childId, index.childIds.length);
   }
   index.childIds.push(childId);
+}
+
+// Appends leave every existing chunk intact. Build once at the threshold,
+// then double capacity as needed so crossing a chunk boundary stays cheap.
+// Spare slots are zero and contribute no rows to visible-index lookups.
+export function appendVisibleChild(
+  nodes: readonly PathStoreNode[],
+  index: DirectoryChildIndex,
+  childId: NodeId,
+  visibleCount: number
+): void {
+  const position = index.childIds.length;
+  appendChildReference(index, childId);
+  let sums = index.childVisibleChunkSums;
+  if (sums == null) {
+    if (index.childIds.length >= PATH_STORE_CHILD_INDEX_CHUNK_THRESHOLD) {
+      rebuildVisibleChildChunks(nodes, index);
+    }
+    return;
+  }
+
+  const chunk = position >> PATH_STORE_CHILD_INDEX_CHUNK_SHIFT;
+  if (chunk === sums.length) {
+    const grown = new Int32Array(sums.length * 2);
+    grown.set(sums);
+    index.childVisibleChunkSums = grown;
+    sums = grown;
+  }
+  sums[chunk] += visibleCount;
 }
 
 // Rebuilds the child-position map from the first changed index after a splice.

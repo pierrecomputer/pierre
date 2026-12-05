@@ -42,7 +42,14 @@
         throw new Error('Missing file-tree composition mount.');
       }
 
+      const query = new URLSearchParams(location.search);
+      const priority = query.get('priority');
+      const folders = query.get('folders');
       const fileTree = new FileTree({
+        nameTruncationPriority: priority ?? undefined,
+        flattenedSegmentsTruncation: folders ?? undefined,
+        renaming: folders != null,
+        dragAndDrop: folders != null,
         composition: {
           contextMenu: {
             enabled: true,
@@ -89,6 +96,10 @@
         flattenEmptyDirectories: true,
         initialExpansion: 'open',
         paths: [
+          ...(priority ? ['useFileTreeKeyboardNavigation.test.tsx'] : []),
+          ...(folders === 'keep-last'
+            ? ['components/templates/NavigationBar/index.tsx']
+            : []),
           'README.md',
           'packages/components/Button/index.ts',
           'src/index.ts',

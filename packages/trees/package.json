@@ -1,6 +1,6 @@
 {
   "name": "@pierre/trees",
-  "version": "1.0.0",
+  "version": "1.1.1",
   "license": "apache-2.0",
   "files": [
     "dist",
@@ -26,6 +26,12 @@
       "web-components": [
         "dist/web-components.d.ts"
       ]
+    }
+  },
+  "imports": {
+    "#trees-icons": {
+      "pierre-trees-minimal": "./dist/minimalIcons.js",
+      "default": "./dist/builtInIcons.js"
     }
   },
   "exports": {

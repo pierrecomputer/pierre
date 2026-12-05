@@ -11,7 +11,11 @@ export function areManagedSnapshotsEqual<LAnnotation, Caret>(
     return previous === next;
   }
 
-  if (previous.header !== next.header || previous.footer !== next.footer) {
+  if (
+    previous.header !== next.header ||
+    previous.footer !== next.footer ||
+    previous.searchPanel !== next.searchPanel
+  ) {
     return false;
   }
 

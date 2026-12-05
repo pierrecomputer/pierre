@@ -3,99 +3,77 @@ import {
   IconBrandCursor,
   IconBrandVsCode,
 } from '@pierre/icons';
-import astroIcon from '@pierre/vscode-icons/svgs/astro.svg';
-import babelIcon from '@pierre/vscode-icons/svgs/babel.svg';
-import bashDuoIcon from '@pierre/vscode-icons/svgs/bash-duo.svg';
-import bashIcon from '@pierre/vscode-icons/svgs/bash.svg';
-import biomeIcon from '@pierre/vscode-icons/svgs/biome.svg';
-import bootstrapDuoIcon from '@pierre/vscode-icons/svgs/bootstrap-duo.svg';
-import bootstrapIcon from '@pierre/vscode-icons/svgs/bootstrap.svg';
-import bracesIcon from '@pierre/vscode-icons/svgs/braces.svg';
-import browserslistDuoIcon from '@pierre/vscode-icons/svgs/browserslist-duo.svg';
-import bunDuoIcon from '@pierre/vscode-icons/svgs/bun-duo.svg';
-import bunIcon from '@pierre/vscode-icons/svgs/bun.svg';
-import claudeIcon from '@pierre/vscode-icons/svgs/claude.svg';
-import codeBlockDuoIcon from '@pierre/vscode-icons/svgs/code-block-duo.svg';
-import codeIcon from '@pierre/vscode-icons/svgs/code.svg';
-import cssClassicIcon from '@pierre/vscode-icons/svgs/css.svg';
-import dockerIcon from '@pierre/vscode-icons/svgs/docker.svg';
-import eslintIcon from '@pierre/vscode-icons/svgs/eslint.svg';
-import extensionIcon from '@pierre/vscode-icons/svgs/extension.svg';
-import fileDuoIcon from '@pierre/vscode-icons/svgs/file-duo.svg';
-import filePlusDuoIcon from '@pierre/vscode-icons/svgs/file-plus-duo.svg';
-import fileSymlinkDuoIcon from '@pierre/vscode-icons/svgs/file-symlink-duo.svg';
-import fileSymlinkIcon from '@pierre/vscode-icons/svgs/file-symlink.svg';
-import fileTableDuoIcon from '@pierre/vscode-icons/svgs/file-table-duo.svg';
-import fileTableIcon from '@pierre/vscode-icons/svgs/file-table.svg';
-import fileTextDuoIcon from '@pierre/vscode-icons/svgs/file-text-duo.svg';
-import fileTextIcon from '@pierre/vscode-icons/svgs/file-text.svg';
-import fileZipDuoIcon from '@pierre/vscode-icons/svgs/file-zip-duo.svg';
-import fileZipIcon from '@pierre/vscode-icons/svgs/file-zip.svg';
-import fileIcon from '@pierre/vscode-icons/svgs/file.svg';
-import folderDuoIcon from '@pierre/vscode-icons/svgs/folder-duo.svg';
-import folderOpenDuoIcon from '@pierre/vscode-icons/svgs/folder-open-duo.svg';
-import folderOpenIcon from '@pierre/vscode-icons/svgs/folder-open.svg';
-import folderPlusDuoIcon from '@pierre/vscode-icons/svgs/folder-plus-duo.svg';
-import folderZipDuoIcon from '@pierre/vscode-icons/svgs/folder-zip-duo.svg';
-import folderZipIcon from '@pierre/vscode-icons/svgs/folder-zip.svg';
-import folderIcon from '@pierre/vscode-icons/svgs/folder.svg';
-import foldersIcon from '@pierre/vscode-icons/svgs/folders.svg';
-import fontIcon from '@pierre/vscode-icons/svgs/font.svg';
-import gearIcon from '@pierre/vscode-icons/svgs/gear.svg';
-import gitIcon from '@pierre/vscode-icons/svgs/git.svg';
-import graphqlIcon from '@pierre/vscode-icons/svgs/graphql.svg';
-import htmlClassicIcon from '@pierre/vscode-icons/svgs/html.svg';
-import layersIcon from '@pierre/vscode-icons/svgs/IconLayers3Middle.svg';
-import imageDuoIcon from '@pierre/vscode-icons/svgs/image-duo.svg';
-import imageIcon from '@pierre/vscode-icons/svgs/image.svg';
-import javascriptClassicIcon from '@pierre/vscode-icons/svgs/javascript.svg';
-import langCIcon from '@pierre/vscode-icons/svgs/lang-c.svg';
-import langCssDuoIcon from '@pierre/vscode-icons/svgs/lang-css-duo.svg';
-import langCssIcon from '@pierre/vscode-icons/svgs/lang-css.svg';
-import langGoIcon from '@pierre/vscode-icons/svgs/lang-go.svg';
-import langHtmlDuoIcon from '@pierre/vscode-icons/svgs/lang-html-duo.svg';
-import langHtmlIcon from '@pierre/vscode-icons/svgs/lang-html.svg';
-import langHtml5DuoIcon from '@pierre/vscode-icons/svgs/lang-html5-duo.svg';
-import langHtml5Icon from '@pierre/vscode-icons/svgs/lang-html5.svg';
-import langJavascriptDuoIcon from '@pierre/vscode-icons/svgs/lang-javascript-duo.svg';
-import langJavascriptIcon from '@pierre/vscode-icons/svgs/lang-javascript.svg';
-import langMarkdownIcon from '@pierre/vscode-icons/svgs/lang-markdown.svg';
-import langPythonIcon from '@pierre/vscode-icons/svgs/lang-python.svg';
-import langRubyIcon from '@pierre/vscode-icons/svgs/lang-ruby.svg';
-import langRustIcon from '@pierre/vscode-icons/svgs/lang-rust.svg';
-import langSwiftIcon from '@pierre/vscode-icons/svgs/lang-swift.svg';
-import langTypescriptDuoIcon from '@pierre/vscode-icons/svgs/lang-typescript-duo.svg';
-import langTypescriptIcon from '@pierre/vscode-icons/svgs/lang-typescript.svg';
-import markdownClassicIcon from '@pierre/vscode-icons/svgs/markdown.svg';
-import mcpIcon from '@pierre/vscode-icons/svgs/mcp.svg';
-import nextjsIcon from '@pierre/vscode-icons/svgs/nextjs.svg';
-import npmDuoIcon from '@pierre/vscode-icons/svgs/npm-duo.svg';
-import npmIcon from '@pierre/vscode-icons/svgs/npm.svg';
-import oxcFillIcon from '@pierre/vscode-icons/svgs/oxc-fill.svg';
-import oxcIcon from '@pierre/vscode-icons/svgs/oxc.svg';
-import postcssIcon from '@pierre/vscode-icons/svgs/postcss.svg';
-import prettierIcon from '@pierre/vscode-icons/svgs/prettier.svg';
-import reactIcon from '@pierre/vscode-icons/svgs/react.svg';
-import rssIcon from '@pierre/vscode-icons/svgs/rss.svg';
-import sassIcon from '@pierre/vscode-icons/svgs/sass.svg';
-import serverDuoIcon from '@pierre/vscode-icons/svgs/server-duo.svg';
-import serverIcon from '@pierre/vscode-icons/svgs/server.svg';
-import stylelintIcon from '@pierre/vscode-icons/svgs/stylelint.svg';
-import svelteIcon from '@pierre/vscode-icons/svgs/svelte.svg';
-import svgDuoIcon from '@pierre/vscode-icons/svgs/svg-2.svg';
-import svgIcon from '@pierre/vscode-icons/svgs/svg.svg';
-import svgoIcon from '@pierre/vscode-icons/svgs/svgo.svg';
-import tailwindIcon from '@pierre/vscode-icons/svgs/tailwind.svg';
-import terraformIcon from '@pierre/vscode-icons/svgs/terraform.svg';
-import typescriptClassicIcon from '@pierre/vscode-icons/svgs/typescript.svg';
-import viteIcon from '@pierre/vscode-icons/svgs/vite.svg';
-import vscodeIcon from '@pierre/vscode-icons/svgs/vscode.svg';
-import vueIcon from '@pierre/vscode-icons/svgs/vue.svg';
-import wasmDuoIcon from '@pierre/vscode-icons/svgs/wasm-duo.svg';
-import wasmIcon from '@pierre/vscode-icons/svgs/wasm.svg';
-import webpackIcon from '@pierre/vscode-icons/svgs/webpack.svg';
-import ymlIcon from '@pierre/vscode-icons/svgs/yml.svg';
-import zigIcon from '@pierre/vscode-icons/svgs/zig.svg';
+import agentsIcon from '@pierre/vscode-icons/icons/agents.svg';
+import astroIcon from '@pierre/vscode-icons/icons/astro.svg';
+import babelIcon from '@pierre/vscode-icons/icons/babel.svg';
+import bashDuoIcon from '@pierre/vscode-icons/icons/bash-duo.svg';
+import biomeIcon from '@pierre/vscode-icons/icons/biome.svg';
+import bootstrapDuoIcon from '@pierre/vscode-icons/icons/bootstrap-duo.svg';
+import bracesIcon from '@pierre/vscode-icons/icons/braces.svg';
+import browserslistDuoIcon from '@pierre/vscode-icons/icons/browserslist-duo.svg';
+import bunDuoIcon from '@pierre/vscode-icons/icons/bun-duo.svg';
+import claudeIcon from '@pierre/vscode-icons/icons/claude.svg';
+import dockerIcon from '@pierre/vscode-icons/icons/docker.svg';
+import drizzleIcon from '@pierre/vscode-icons/icons/drizzle.svg';
+import eslintIcon from '@pierre/vscode-icons/icons/eslint.svg';
+import fileDuoIcon from '@pierre/vscode-icons/icons/file-duo.svg';
+import fileSymlinkDuoIcon from '@pierre/vscode-icons/icons/file-symlink-duo.svg';
+import fileTableDuoIcon from '@pierre/vscode-icons/icons/file-table-duo.svg';
+import fileTextDuoIcon from '@pierre/vscode-icons/icons/file-text-duo.svg';
+import fileZipDuoIcon from '@pierre/vscode-icons/icons/file-zip-duo.svg';
+import folderDuoIcon from '@pierre/vscode-icons/icons/folder-duo.svg';
+import folderOpenDuoIcon from '@pierre/vscode-icons/icons/folder-open-duo.svg';
+import fontIcon from '@pierre/vscode-icons/icons/font.svg';
+import gitIcon from '@pierre/vscode-icons/icons/git.svg';
+import graphqlIcon from '@pierre/vscode-icons/icons/graphql.svg';
+import imageDuoIcon from '@pierre/vscode-icons/icons/image-duo.svg';
+import langCIcon from '@pierre/vscode-icons/icons/lang-c.svg';
+import langcppGlyph from '@pierre/vscode-icons/icons/lang-cpp.svg';
+import langcsharpGlyph from '@pierre/vscode-icons/icons/lang-csharp.svg';
+import langCssDuoIcon from '@pierre/vscode-icons/icons/lang-css-duo.svg';
+import langelixirGlyph from '@pierre/vscode-icons/icons/lang-elixir.svg';
+import langGoIcon from '@pierre/vscode-icons/icons/lang-go.svg';
+import langHtmlDuoIcon from '@pierre/vscode-icons/icons/lang-html-duo.svg';
+import langJavascriptDuoIcon from '@pierre/vscode-icons/icons/lang-javascript-duo.svg';
+import langjavascripttestduoGlyph from '@pierre/vscode-icons/icons/lang-javascript-test-duo.svg';
+import langkotlinGlyph from '@pierre/vscode-icons/icons/lang-kotlin.svg';
+import langMarkdownIcon from '@pierre/vscode-icons/icons/lang-markdown.svg';
+import langobjcGlyph from '@pierre/vscode-icons/icons/lang-objc.svg';
+import langPythonIcon from '@pierre/vscode-icons/icons/lang-python.svg';
+import langRubyIcon from '@pierre/vscode-icons/icons/lang-ruby.svg';
+import langRustIcon from '@pierre/vscode-icons/icons/lang-rust.svg';
+import langSwiftIcon from '@pierre/vscode-icons/icons/lang-swift.svg';
+import langTypescriptDuoIcon from '@pierre/vscode-icons/icons/lang-typescript-duo.svg';
+import langtypescripttestduoGlyph from '@pierre/vscode-icons/icons/lang-typescript-test-duo.svg';
+import miseIcon from '@pierre/vscode-icons/icons/mise.svg';
+import nextjsIcon from '@pierre/vscode-icons/icons/nextjs.svg';
+import npmIcon from '@pierre/vscode-icons/icons/npm.svg';
+import nuxtIcon from '@pierre/vscode-icons/icons/nuxt.svg';
+import oxcIcon from '@pierre/vscode-icons/icons/oxc.svg';
+import pnpmGlyph from '@pierre/vscode-icons/icons/pnpm.svg';
+import postcssIcon from '@pierre/vscode-icons/icons/postcss.svg';
+import prettierIcon from '@pierre/vscode-icons/icons/prettier.svg';
+import prismalegacyGlyph from '@pierre/vscode-icons/icons/prisma-legacy.svg';
+import prismaIcon from '@pierre/vscode-icons/icons/prisma.svg';
+import reactIcon from '@pierre/vscode-icons/icons/react.svg';
+import rolldownGlyph from '@pierre/vscode-icons/icons/rolldown.svg';
+import sassIcon from '@pierre/vscode-icons/icons/sass.svg';
+import serverDuoIcon from '@pierre/vscode-icons/icons/server-duo.svg';
+import stylelintIcon from '@pierre/vscode-icons/icons/stylelint.svg';
+import svelteIcon from '@pierre/vscode-icons/icons/svelte.svg';
+import svgDuoIcon from '@pierre/vscode-icons/icons/svg-2.svg';
+import svgoIcon from '@pierre/vscode-icons/icons/svgo.svg';
+import tailwindIcon from '@pierre/vscode-icons/icons/tailwind.svg';
+import terraformIcon from '@pierre/vscode-icons/icons/terraform.svg';
+import vercelIcon from '@pierre/vscode-icons/icons/vercel.svg';
+import viteIcon from '@pierre/vscode-icons/icons/vite.svg';
+import vitestGlyph from '@pierre/vscode-icons/icons/vitest.svg';
+import vscodeIcon from '@pierre/vscode-icons/icons/vscode.svg';
+import vueIcon from '@pierre/vscode-icons/icons/vue.svg';
+import wasmDuoIcon from '@pierre/vscode-icons/icons/wasm-duo.svg';
+import webpackIcon from '@pierre/vscode-icons/icons/webpack.svg';
+import ymlIcon from '@pierre/vscode-icons/icons/yml.svg';
+import zigIcon from '@pierre/vscode-icons/icons/zig.svg';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
@@ -105,21 +83,52 @@ import { PierreCompanySection } from '@/components/PierreCompanySection';
 import { Button } from '@/components/ui/button';
 import { pageMetadata } from '@/lib/page-metadata';
 
+// Standalone variants live in the source tree for the 0.0.13 release.
+function standalone(file: string) {
+  return (
+    'https://raw.githubusercontent.com/pierrecomputer/vscode-icons/b028dac861f46738d632b5d1e807b25ed8ed9e24/svgs/' +
+    file
+  );
+}
+
 const icons = [
-  { source: bashIcon, label: 'Bash', color: '#199f43' },
+  { source: rolldownGlyph, label: 'Rolldown', color: '#d5512f' },
+  { source: vitestGlyph, label: 'Vitest', color: '#199f43' },
+  { source: pnpmGlyph, label: 'pnpm', color: '#d47628' },
+  { source: prismalegacyGlyph, label: 'Prisma Legacy', color: '#693acf' },
+  { source: langkotlinGlyph, label: 'Kotlin', color: '#d32a61' },
+  { source: langelixirGlyph, label: 'Elixir', color: '#a631be' },
+  { source: langobjcGlyph, label: 'Objective-C', color: '#d5512f' },
+  { source: langcsharpGlyph, label: 'C#', color: '#a631be' },
+  { source: langcppGlyph, label: 'C++', color: '#1a85d4' },
+  {
+    source: langtypescripttestduoGlyph,
+    label: 'TypeScript Test',
+    color: '#d52c36',
+  },
+  {
+    source: langjavascripttestduoGlyph,
+    label: 'JavaScript Test',
+    color: '#d52c36',
+  },
+  { source: standalone('bash.svg'), label: 'Bash', color: '#199f43' },
   { source: bashDuoIcon, label: 'Bash Duo', color: '#199f43' },
   { source: langCIcon, label: 'C', color: '#1a85d4' },
-  { source: langCssIcon, label: 'CSS', color: '#693acf' },
+  { source: standalone('lang-css.svg'), label: 'CSS', color: '#693acf' },
   { source: langCssDuoIcon, label: 'CSS Duo', color: '#693acf' },
-  { source: cssClassicIcon, label: 'CSS Classic', color: '#693acf' },
+  { source: standalone('css.svg'), label: 'CSS Classic', color: '#693acf' },
   { source: langGoIcon, label: 'Go', color: '#1ca1c7' },
-  { source: langHtmlIcon, label: 'HTML', color: '#d47628' },
+  { source: standalone('lang-html.svg'), label: 'HTML', color: '#d47628' },
   { source: langHtmlDuoIcon, label: 'HTML Duo', color: '#d47628' },
-  { source: langHtml5Icon, label: 'HTML5', color: '#d5512f' },
-  { source: langHtml5DuoIcon, label: 'HTML5 Duo', color: '#d5512f' },
-  { source: htmlClassicIcon, label: 'HTML Classic', color: '#d47628' },
+  { source: standalone('lang-html5.svg'), label: 'HTML5', color: '#d5512f' },
   {
-    source: langJavascriptIcon,
+    source: standalone('lang-html5-duo.svg'),
+    label: 'HTML5 Duo',
+    color: '#d5512f',
+  },
+  { source: standalone('html.svg'), label: 'HTML Classic', color: '#d47628' },
+  {
+    source: standalone('lang-javascript.svg'),
     label: 'JavaScript',
     color: '#d5a910',
   },
@@ -129,13 +138,13 @@ const icons = [
     color: '#d5a910',
   },
   {
-    source: javascriptClassicIcon,
+    source: standalone('javascript.svg'),
     label: 'JavaScript Classic',
     color: '#d5a910',
   },
   { source: langMarkdownIcon, label: 'Markdown', color: '#6c6c71' },
   {
-    source: markdownClassicIcon,
+    source: standalone('markdown.svg'),
     label: 'Markdown Classic',
     color: '#6c6c71',
   },
@@ -144,7 +153,7 @@ const icons = [
   { source: langRustIcon, label: 'Rust', color: '#d47628' },
   { source: langSwiftIcon, label: 'Swift', color: '#d47628' },
   {
-    source: langTypescriptIcon,
+    source: standalone('lang-typescript.svg'),
     label: 'TypeScript',
     color: '#1a85d4',
   },
@@ -154,20 +163,23 @@ const icons = [
     color: '#1a85d4',
   },
   {
-    source: typescriptClassicIcon,
+    source: standalone('typescript.svg'),
     label: 'TypeScript Classic',
     color: '#1a85d4',
   },
   { source: ymlIcon, label: 'YAML', color: '#d52c36' },
   { source: zigIcon, label: 'Zig', color: '#d47628' },
+  { source: agentsIcon, label: 'Agents', color: '#84848a' },
   { source: astroIcon, label: 'Astro', color: '#a631be' },
-  { source: bootstrapIcon, label: 'Bootstrap', color: '#693acf' },
+  { source: standalone('bootstrap.svg'), label: 'Bootstrap', color: '#693acf' },
   {
     source: bootstrapDuoIcon,
     label: 'Bootstrap Duo',
     color: '#693acf',
   },
+  { source: miseIcon, label: 'Mise', color: '#a631be' },
   { source: nextjsIcon, label: 'Next.js', color: '#6c6c71' },
+  { source: prismaIcon, label: 'Prisma', color: '#1ca1c7' },
   { source: reactIcon, label: 'React', color: '#1ca1c7' },
   { source: sassIcon, label: 'Sass', color: '#d32a61' },
   { source: svelteIcon, label: 'Svelte', color: '#d52c36' },
@@ -180,81 +192,108 @@ const icons = [
     label: 'Browserslist Duo',
     color: '#d5a910',
   },
-  { source: bunIcon, label: 'Bun', color: '#956b4f' },
+  { source: standalone('bun.svg'), label: 'Bun', color: '#956b4f' },
   { source: bunDuoIcon, label: 'Bun Duo', color: '#956b4f' },
   { source: claudeIcon, label: 'Claude', color: '#d47628' },
   { source: dockerIcon, label: 'Docker', color: '#1a85d4' },
+  { source: drizzleIcon, label: 'Drizzle', color: '#199f43' },
   { source: eslintIcon, label: 'ESLint', color: '#693acf' },
   { source: gitIcon, label: 'Git', color: '#d5512f' },
   { source: graphqlIcon, label: 'GraphQL', color: '#d32a61' },
-  { source: mcpIcon, label: 'MCP', color: '#a631be' },
+  { source: standalone('mcp.svg'), label: 'MCP', color: '#a631be' },
   { source: npmIcon, label: 'npm', color: '#d52c36' },
-  { source: npmDuoIcon, label: 'npm Duo', color: '#d52c36' },
+  { source: standalone('npm-duo.svg'), label: 'npm Duo', color: '#d52c36' },
+  { source: nuxtIcon, label: 'Nuxt', color: '#199f43' },
   { source: oxcIcon, label: 'Oxc', color: '#1ca1c7' },
-  { source: oxcFillIcon, label: 'Oxc Filled', color: '#1ca1c7' },
+  { source: standalone('oxc-fill.svg'), label: 'Oxc Filled', color: '#1ca1c7' },
   { source: postcssIcon, label: 'PostCSS', color: '#d52c36' },
   { source: prettierIcon, label: 'Prettier', color: '#17a5af' },
   { source: stylelintIcon, label: 'Stylelint', color: '#1ca1c7' },
   { source: svgoIcon, label: 'SVGO', color: '#199f43' },
   { source: terraformIcon, label: 'Terraform', color: '#693acf' },
+  { source: vercelIcon, label: 'Vercel', color: 'currentColor' },
   { source: viteIcon, label: 'Vite', color: '#a631be' },
   { source: vscodeIcon, label: 'VS Code', color: '#1a85d4' },
-  { source: wasmIcon, label: 'WebAssembly', color: '#693acf' },
+  { source: standalone('wasm.svg'), label: 'WebAssembly', color: '#693acf' },
   {
     source: wasmDuoIcon,
     label: 'WebAssembly Duo',
     color: '#693acf',
   },
   { source: webpackIcon, label: 'Webpack', color: '#1a85d4' },
-  { source: fileIcon, label: 'File', color: '#6c6c71' },
+  { source: standalone('file.svg'), label: 'File', color: '#6c6c71' },
   { source: fileDuoIcon, label: 'File Duo', color: '#6c6c71' },
-  { source: filePlusDuoIcon, label: 'File Add Duo', color: '#199f43' },
-  { source: fileSymlinkIcon, label: 'File Symlink', color: '#1ca1c7' },
+  {
+    source: standalone('file-plus-duo.svg'),
+    label: 'File Add Duo',
+    color: '#199f43',
+  },
+  {
+    source: standalone('file-symlink.svg'),
+    label: 'File Symlink',
+    color: '#1ca1c7',
+  },
   {
     source: fileSymlinkDuoIcon,
     label: 'File Symlink Duo',
     color: '#1ca1c7',
   },
-  { source: fileTableIcon, label: 'Table', color: '#199f43' },
+  { source: standalone('file-table.svg'), label: 'Table', color: '#199f43' },
   { source: fileTableDuoIcon, label: 'Table Duo', color: '#199f43' },
-  { source: fileTextIcon, label: 'Text', color: '#6c6c71' },
+  { source: standalone('file-text.svg'), label: 'Text', color: '#6c6c71' },
   { source: fileTextDuoIcon, label: 'Text Duo', color: '#6c6c71' },
-  { source: fileZipIcon, label: 'Archive', color: '#d5a910' },
+  { source: standalone('file-zip.svg'), label: 'Archive', color: '#d5a910' },
   { source: fileZipDuoIcon, label: 'Archive Duo', color: '#d5a910' },
-  { source: folderIcon, label: 'Folder', color: '#d5a910' },
+  { source: standalone('folder.svg'), label: 'Folder', color: '#d5a910' },
   { source: folderDuoIcon, label: 'Folder Duo', color: '#d5a910' },
-  { source: folderOpenIcon, label: 'Folder Open', color: '#d5a910' },
+  {
+    source: standalone('folder-open.svg'),
+    label: 'Folder Open',
+    color: '#d5a910',
+  },
   {
     source: folderOpenDuoIcon,
     label: 'Folder Open Duo',
     color: '#d5a910',
   },
   {
-    source: folderPlusDuoIcon,
+    source: standalone('folder-plus-duo.svg'),
     label: 'Folder Add Duo',
     color: '#199f43',
   },
-  { source: folderZipIcon, label: 'Folder Archive', color: '#d5a910' },
   {
-    source: folderZipDuoIcon,
+    source: standalone('folder-zip.svg'),
+    label: 'Folder Archive',
+    color: '#d5a910',
+  },
+  {
+    source: standalone('folder-zip-duo.svg'),
     label: 'Folder Archive Duo',
     color: '#d5a910',
   },
-  { source: foldersIcon, label: 'Folders', color: '#d5a910' },
-  { source: imageIcon, label: 'Image', color: '#d32a61' },
+  { source: standalone('folders.svg'), label: 'Folders', color: '#d5a910' },
+  { source: standalone('image.svg'), label: 'Image', color: '#d32a61' },
   { source: imageDuoIcon, label: 'Image Duo', color: '#d32a61' },
   { source: fontIcon, label: 'Font', color: '#a631be' },
   { source: bracesIcon, label: 'Braces', color: '#693acf' },
-  { source: codeIcon, label: 'Code', color: '#1a85d4' },
-  { source: codeBlockDuoIcon, label: 'Code Block Duo', color: '#1a85d4' },
-  { source: svgIcon, label: 'SVG', color: '#d47628' },
+  { source: standalone('code.svg'), label: 'Code', color: '#1a85d4' },
+  {
+    source: standalone('code-block-duo.svg'),
+    label: 'Code Block Duo',
+    color: '#1a85d4',
+  },
+  { source: standalone('svg.svg'), label: 'SVG', color: '#d47628' },
   { source: svgDuoIcon, label: 'SVG Duo', color: '#d47628' },
-  { source: serverIcon, label: 'Server', color: '#1ca1c7' },
+  { source: standalone('server.svg'), label: 'Server', color: '#1ca1c7' },
   { source: serverDuoIcon, label: 'Server Duo', color: '#1ca1c7' },
-  { source: extensionIcon, label: 'Extension', color: '#693acf' },
-  { source: gearIcon, label: 'Settings', color: '#6c6c71' },
-  { source: layersIcon, label: 'Layers', color: '#1ca1c7' },
-  { source: rssIcon, label: 'RSS', color: '#d47628' },
+  { source: standalone('extension.svg'), label: 'Extension', color: '#693acf' },
+  { source: standalone('gear.svg'), label: 'Settings', color: '#6c6c71' },
+  {
+    source: standalone('IconLayers3Middle.svg'),
+    label: 'Layers',
+    color: '#1ca1c7',
+  },
+  { source: standalone('rss.svg'), label: 'RSS', color: '#d47628' },
 ] as const;
 
 const sortedIcons = [...icons].sort((a, b) => a.label.localeCompare(b.label));
@@ -312,7 +351,11 @@ export default function IconsPage() {
               color="#693acf"
               source={wasmDuoIcon}
             />
-            <IconGlyph className="size-8" color="#d52c36" source={npmDuoIcon} />
+            <IconGlyph
+              className="size-8"
+              color="#d52c36"
+              source={standalone('npm-duo.svg')}
+            />
           </div>
           <h1 className="text-4xl font-semibold tracking-tight md:text-5xl lg:text-6xl">
             Pierre icons

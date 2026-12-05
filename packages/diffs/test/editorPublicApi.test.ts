@@ -1,4 +1,12 @@
-import { afterAll, describe, expect, mock, spyOn, test } from 'bun:test';
+import {
+  afterAll,
+  describe,
+  expect,
+  type Mock,
+  mock,
+  spyOn,
+  test,
+} from 'bun:test';
 
 import { File } from '../src/components/File';
 import { FileDiff } from '../src/components/FileDiff';
@@ -7,12 +15,15 @@ import {
   Editor,
   type EditorFocusOptions,
   type EditorOptions,
+  type SearchPanelContext,
+  type SearchPanelState,
 } from '../src/editor/editor';
 import { EditStateManager } from '../src/editor/EditStateManager';
 import type { Marker } from '../src/editor/marker';
 import { TextDocument } from '../src/editor/textDocument';
 import type { EditorViewState } from '../src/editor/types';
 import { disposeHighlighter } from '../src/highlighter/shared_highlighter';
+import type { SearchParams } from '../src/search';
 import type {
   FileContents,
   FileDiffMetadata,
@@ -20,7 +31,12 @@ import type {
 } from '../src/types';
 import { getFiletypeFromFileName } from '../src/utils/getFiletypeFromFileName';
 import { parseDiffFromFile } from '../src/utils/parseDiffFromFile';
-import { installDom, wait, waitFor } from './domHarness';
+import {
+  getSearchHighlightRanges,
+  installDom,
+  wait,
+  waitFor,
+} from './domHarness';
 
 afterAll(async () => {
   await disposeHighlighter();
@@ -103,6 +119,7 @@ async function createEditorFixture(
   const file = new File<undefined>({
     disableFileHeader: true,
     theme: DEFAULT_THEMES,
+    useTokenTransformer: true,
   });
   const editor = new Editor('file', editorOptions, documentKey);
   const initialFile: FileContents = { ...fileInfo, contents };
@@ -156,6 +173,7 @@ function createPendingEditorFixture(
   const file = new File<undefined>({
     disableFileHeader: true,
     theme: DEFAULT_THEMES,
+    useTokenTransformer: true,
   });
   const editor = new Editor('file', {}, documentKey);
   file.render({
@@ -190,6 +208,7 @@ async function createDiffEditorFixture(
     disableFileHeader: true,
     diffStyle,
     theme: DEFAULT_THEMES,
+    useTokenTransformer: true,
   });
   const editor = new Editor('file-diff', editorOptions, documentKey);
   fileDiff.render({
@@ -236,6 +255,11 @@ function setEditorViewport(
 ): void {
   if (viewport instanceof HTMLElement) {
     viewport.style.overflowY = 'auto';
+    // Model the scrollable pane around the rows positioned by setRect.
+    Object.defineProperties(viewport, {
+      clientHeight: { get: () => viewport.getBoundingClientRect().height },
+      scrollHeight: { value: 200 },
+    });
     viewport.appendChild(fileContainer);
   }
 }
@@ -419,7 +443,7 @@ describe('Editor document registry surfaces', () => {
     }
   });
 
-  test('File restores a keyed draft when its editor is attached before hydrate', async () => {
+  test('File restores a keyed draft when its editor attaches after hydrate', async () => {
     EditStateManager.clearAll();
     const editStateKey = 'file-hydration';
     const first = await createKeyedEditorFixture(
@@ -437,15 +461,16 @@ describe('Editor document registry surfaces', () => {
     const file = new TestFile({
       disableFileHeader: true,
       theme: DEFAULT_THEMES,
+      useTokenTransformer: true,
     });
     const editor = new Editor('file', {}, editStateKey);
     try {
-      editor.edit(file);
       file.hydrate({
         file: { name: 'edits.ts', contents: 'pristine replacement' },
         fileContainer: container,
         prerenderedHTML,
       });
+      editor.edit(file);
 
       expect(file.getCurrentFile()).toEqual(retainedFile);
       expect(editor.getFile()).toEqual(retainedFile);
@@ -492,12 +517,13 @@ describe('Editor document registry surfaces', () => {
       disableFileHeader: true,
       diffStyle: 'split',
       theme: DEFAULT_THEMES,
+      useTokenTransformer: true,
     });
     const editor = new Editor('file-diff', {}, editStateKey);
     const externalDiff = parseDiffFromFile(oldFile, newFile);
     try {
       expect(() => editor.edit(fileDiff)).toThrow(
-        'a complete diff is required before editing'
+        'the component is not ready to edit'
       );
       fileDiff.hydrate({
         fileDiff: externalDiff,
@@ -937,7 +963,7 @@ describe('Editor document registry surfaces', () => {
           }
         )
       ).rejects.toThrow(
-        'FileDiff: retained session cannot resume against a different old file'
+        'DiffModel.startEditSession: the retained session was diffed against a different old file'
       );
 
       const resumed = await createDiffEditorFixture(
@@ -1477,6 +1503,222 @@ describe('Editor state round trip', () => {
   });
 });
 
+describe('Editor.replaceSearchMatches', () => {
+  test.each([
+    ['.', 'X', 'XXX'],
+    ['(.)', '[$1]', '[a][😀][b]'],
+  ])(
+    'keeps the emoji intact when replacing %s with %s',
+    async (text, replaceText, expected) => {
+      const contents = 'a😀b';
+      const { editor, cleanup } = await createEditorFixture(contents);
+      try {
+        const end = { line: 0, character: contents.length };
+        editor.setSelections([{ start: end, end, direction: 'forward' }]);
+        const caret = () => editor.getViewState().selections?.[0].end.character;
+        const params: SearchParams = {
+          text,
+          replaceText,
+          regex: true,
+          caseSensitive: true,
+          wholeWord: false,
+        };
+        const matches = editor.getEditState()!.document.search(params);
+        expect(matches).toEqual([
+          [0, 1],
+          [1, 3],
+          [3, 4],
+        ]);
+        expect(editor.replaceSearchMatches(matches, params)).toEqual([
+          expected.length,
+          expected.length,
+        ]);
+        expect(editor.getText()).toBe(expected);
+        expect(caret()).toBe(expected.length);
+        editor.undo();
+        expect(editor.getText()).toBe(contents);
+        expect(caret()).toBe(contents.length);
+        expect(editor.canUndo).toBe(false);
+        editor.redo();
+        expect(editor.getText()).toBe(expected);
+        expect(caret()).toBe(expected.length);
+      } finally {
+        cleanup();
+      }
+    }
+  );
+
+  test('remaps existing selections through replacements and restores them on undo', async () => {
+    const fixture = await createEditorFixture('foo keep foo');
+    try {
+      fixture.editor.setSelections([
+        {
+          start: { line: 0, character: 4 },
+          end: { line: 0, character: 8 },
+          direction: 'backward',
+        },
+      ]);
+      await wait(0);
+      const before = fixture.editor.getViewState().selections;
+      const params: SearchParams = {
+        text: 'foo',
+        replaceText: 'longer',
+        regex: false,
+        wholeWord: false,
+        caseSensitive: true,
+      };
+      const matches = fixture.editor.getEditState()!.document.search(params);
+      fixture.editor.replaceSearchMatches(matches, params);
+      expect(fixture.editor.getText()).toBe('longer keep longer');
+      const after = fixture.editor.getViewState().selections;
+      expect(after).toEqual([
+        {
+          start: { line: 0, character: 7 },
+          end: { line: 0, character: 11 },
+          direction: -1,
+        },
+      ]);
+      fixture.editor.undo();
+      expect(fixture.editor.getViewState().selections).toEqual(before);
+      fixture.editor.redo();
+      expect(fixture.editor.getViewState().selections).toEqual(after);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  test.each([
+    ['file', '\n'],
+    ['file-diff', '\n'],
+    ['file', '\r\n'],
+    ['file-diff', '\r\n'],
+  ] as const)(
+    'replaces regex matches in a %s with %j replacement newlines as one undoable edit without taking focus',
+    async (type, replacementEol) => {
+      const contents = 'foo-1\r\nfoo-22';
+      const fixture =
+        type === 'file'
+          ? await createEditorFixture(contents)
+          : await createDiffEditorFixture(
+              'split',
+              undefined,
+              undefined,
+              contents
+            );
+      try {
+        const params: SearchParams = {
+          text: 'foo-(\\d+)',
+          replaceText: `$1:$&${replacementEol}`,
+          caseSensitive: true,
+          wholeWord: false,
+          regex: true,
+        };
+        const outside = document.createElement('input');
+        document.body.append(outside);
+        outside.focus();
+        const onChange = mock(() => {});
+        fixture.editor.setOptions({ onChange });
+        const textDocument = fixture.editor.getEditState()!.document;
+        const end = fixture.editor.replaceSearchMatches(
+          textDocument.search(params),
+          params
+        );
+        expect(fixture.editor.getText()).toBe('1:foo-1\r\n\r\n22:foo-22\r\n');
+        expect(end).toEqual([19, 19]);
+        expect(onChange).toHaveBeenCalledTimes(1);
+        await wait(0);
+        expect(globalThis.document.activeElement).toBe(outside);
+        fixture.editor.undo();
+        expect(fixture.editor.getText()).toBe(contents);
+        expect(fixture.editor.canUndo).toBe(false);
+        fixture.editor.redo();
+        expect(fixture.editor.getText()).toBe('1:foo-1\r\n\r\n22:foo-22\r\n');
+      } finally {
+        fixture.cleanup();
+      }
+    }
+  );
+});
+
+describe('Editor.setSelections', () => {
+  test('normalizes selections and scrolls to and focuses the caret', async () => {
+    const { cleanup, content, editor } =
+      await createEditorFixture('alpha\nbravo');
+    const scroll = spyOn(window.HTMLElement.prototype, 'scrollIntoView');
+    const focus = spyOn(content, 'focus');
+    try {
+      const outside = document.createElement('input');
+      document.body.append(outside);
+      outside.focus();
+
+      editor.setSelections([
+        {
+          start: { line: 1, character: 99 },
+          end: { line: 0, character: 2 },
+          direction: 'forward',
+        },
+      ]);
+      expect(editor.getViewState().selections).toEqual([
+        {
+          start: { line: 0, character: 2 },
+          end: { line: 1, character: 5 },
+          direction: -1,
+        },
+      ]);
+      await waitFor(() => focus.mock.calls.length > 0);
+      expect(scroll).toHaveBeenCalled();
+      expect(focus).toHaveBeenCalled();
+    } finally {
+      scroll.mockRestore();
+      focus.mockRestore();
+      cleanup();
+    }
+  });
+
+  test('an empty list clears the selection while markers are shown, without scrolling or focusing', async () => {
+    const { cleanup, content, editor } = await createEditorFixture(
+      'alpha\nbravo\ncharlie'
+    );
+    const scroll = spyOn(window.HTMLElement.prototype, 'scrollIntoView');
+    const focus = spyOn(content, 'focus');
+    try {
+      editor.setMarkers([
+        {
+          start: { line: 2, character: 0 },
+          end: { line: 2, character: 3 },
+          severity: 'error',
+          message: 'boom',
+        },
+      ]);
+      editor.setSelections([
+        {
+          start: { line: 1, character: 0 },
+          end: { line: 1, character: 5 },
+          direction: 'forward',
+        },
+      ]);
+      await waitFor(() => focus.mock.calls.length > 0);
+      const outside = document.createElement('input');
+      document.body.append(outside);
+      outside.focus();
+      scroll.mockClear();
+      focus.mockClear();
+
+      editor.setSelections([]);
+      await wait(50);
+
+      expect(scroll).not.toHaveBeenCalled();
+      expect(focus).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(outside);
+      expect(editor.getViewState().selections).toBeUndefined();
+    } finally {
+      scroll.mockRestore();
+      focus.mockRestore();
+      cleanup();
+    }
+  });
+});
+
 describe('Editor.setOptions', () => {
   test('applies an option change after construction', async () => {
     const onChange = mock(() => {});
@@ -1720,9 +1962,8 @@ describe('Editor focus lifecycle', () => {
       const fileContainer = (content.getRootNode() as ShadowRoot)
         .host as HTMLElement;
       const viewport = document.createElement('div');
-      viewport.style.overflowY = 'auto';
       document.body.appendChild(viewport);
-      viewport.appendChild(fileContainer);
+      setEditorViewport(fileContainer, viewport);
       setRect(viewport, 10, 50);
 
       const rows = getLineRows(content);
@@ -1741,8 +1982,11 @@ describe('Editor focus lifecycle', () => {
   });
 
   test('first-visible focus applies a top offset after sticky headers', async () => {
+    // The four leading rows stand in for the rows first-visible skips. They
+    // are relabeled in place: the column is written by key, so rows it did
+    // not write cannot be added to it.
     const { cleanup, container, content, editor } = await createEditorFixture(
-      'alpha\nbravo\ncharlie'
+      'r1\nr2\nr3\nr4\nalpha\nbravo\ncharlie'
     );
     try {
       const viewport = document.createElement('div');
@@ -1756,32 +2000,28 @@ describe('Editor focus lifecycle', () => {
       setRect(header, 0, 20);
       shadowRoot.prepend(header);
 
-      for (const lineType of [
+      const rows = getLineRows(content);
+      for (const [index, lineType] of [
         'annotation',
         'separator',
         'buffer',
         'change-deletion',
-      ]) {
-        const row = document.createElement('div');
+      ].entries()) {
+        const row = rows[index];
         row.dataset.line = '99';
         row.dataset.lineType = lineType;
         setRect(row, 35, 40);
-        content.prepend(row);
       }
-
-      const rows = getLineRows(content).filter(
-        (row) => row.dataset.line !== '99'
-      );
-      setRect(rows[0], 10, 20);
-      setRect(rows[1], 25, 35);
-      setRect(rows[2], 35, 45);
+      setRect(rows[4], 10, 20);
+      setRect(rows[5], 25, 35);
+      setRect(rows[6], 35, 45);
 
       editor.focus({
         lineNumber: 'first-visible',
         preventScroll: true,
         offset: 10,
       });
-      expect(editor.getViewState().selections?.[0]?.start.line).toBe(2);
+      expect(editor.getViewState().selections?.[0]?.start.line).toBe(6);
     } finally {
       cleanup();
     }
@@ -1972,6 +2212,469 @@ describe('Editor history option plumbing', () => {
       expect(editor.getText()).toBe('Xbcdef');
     } finally {
       cleanup();
+    }
+  });
+});
+
+describe('replacing the diff while editing', () => {
+  test("a replacement render does not flush the old document's tokens", async () => {
+    const dom = installDom();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const fileDiff = new TestFileDiff({
+      disableErrorHandling: true,
+      disableFileHeader: true,
+      diffStyle: 'unified',
+      theme: DEFAULT_THEMES,
+      useTokenTransformer: true,
+      preferredHighlighter: 'highlights',
+    });
+    const oldFile = { name: 'a.ts', contents: 'a\nb\nc\nd' };
+    fileDiff.render({
+      oldFile,
+      newFile: { name: 'a.ts', contents: 'x\nb\nc\nd' },
+      fileContainer: container,
+      forceRender: true,
+    });
+    await waitFor(
+      () => container.shadowRoot?.querySelector('[data-line]') != null
+    );
+    const editor = new Editor('file-diff');
+    try {
+      // Attach and replace in the same tick: the editor has tokens for the
+      // four-line document and has not yet synced to the one-line one.
+      editor.edit(fileDiff);
+      expect(() =>
+        fileDiff.render({
+          oldFile,
+          newFile: { name: 'a.ts', contents: 'short' },
+          fileContainer: container,
+        })
+      ).not.toThrow();
+      await waitFor(() => editor.getText() === 'short');
+      expect(container.shadowRoot?.textContent).toContain('short');
+    } finally {
+      editor.cleanUp();
+      fileDiff.cleanUp();
+      dom.cleanup();
+    }
+  });
+});
+
+describe('re-rendering the same diff while editing', () => {
+  test('a fresh diff with the same text keeps the editor working', async () => {
+    const dom = installDom();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const fileDiff = new TestFileDiff({
+      disableErrorHandling: true,
+      disableFileHeader: true,
+      diffStyle: 'unified',
+      theme: DEFAULT_THEMES,
+      useTokenTransformer: true,
+      preferredHighlighter: 'highlights',
+    });
+    const files = {
+      oldFile: { name: 's.ts', contents: 'old\n' },
+      newFile: { name: 's.ts', contents: 'const x = 1;\n' },
+    };
+    fileDiff.render({ ...files, fileContainer: container, forceRender: true });
+    await waitFor(
+      () => container.shadowRoot?.querySelector('[data-line]') != null
+    );
+    const editor = new Editor('file-diff');
+    try {
+      // Attach and re-render in the same tick: a fresh keyless diff of the
+      // same files counts as a replacement that changes nothing in the
+      // document, and the tokens the editor made on attach still apply.
+      editor.edit(fileDiff);
+      expect(() =>
+        fileDiff.render({
+          fileDiff: parseDiffFromFile(files.oldFile, files.newFile),
+          fileContainer: container,
+        })
+      ).not.toThrow();
+      await waitForEditableContent(container);
+      await wait(10);
+      insertText(editor, 0, 0, 'y');
+      expect(editor.getText()).toBe('yconst x = 1;\n');
+      expect(container.shadowRoot?.textContent).toContain('yconst x = 1;');
+    } finally {
+      editor.cleanUp();
+      fileDiff.cleanUp();
+      dom.cleanup();
+    }
+  });
+});
+
+describe('retained drafts', () => {
+  test('a retained draft renders its own rows over highlighted input rows', async () => {
+    EditStateManager.clearAll();
+    const documentKey = 'retained-draft-rows';
+    const files = {
+      oldFile: {
+        name: 'draft.ts',
+        contents: 'const alpha = 1;\nconst old = 2;\nconst charlie = 3;\n',
+      },
+      newFile: {
+        name: 'draft.ts',
+        contents: 'const alpha = 1;\nconst fresh = 2;\nconst charlie = 3;\n',
+      },
+    };
+    const dom = installDom();
+    // Renders the input highlighted with token spans, which is what a session
+    // may reuse, then attaches a keyed editor.
+    const mount = async () => {
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      const fileDiff = new TestFileDiff({
+        disableFileHeader: true,
+        diffStyle: 'unified',
+        theme: DEFAULT_THEMES,
+        useTokenTransformer: true,
+      });
+      fileDiff.render({
+        ...files,
+        fileContainer: container,
+        forceRender: true,
+      });
+      await waitFor(
+        () => container.shadowRoot?.querySelector('[data-char]') != null
+      );
+      const editor = new Editor('file-diff', undefined, documentKey);
+      editor.edit(fileDiff);
+      await waitForEditableContent(container);
+      return { container, editor, fileDiff };
+    };
+    const first = await mount();
+    try {
+      insertText(first.editor, 1, 0, 'const inserted = 0;\n');
+      await wait(0);
+      expect(first.container.shadowRoot?.textContent).toContain(
+        'const inserted = 0;'
+      );
+    } finally {
+      first.editor.cleanUp();
+      first.fileDiff.cleanUp();
+    }
+    const second = await mount();
+    try {
+      expect(second.editor.getText()).toContain('const inserted = 0;');
+      await wait(0);
+      const text = second.container.shadowRoot?.textContent ?? '';
+      expect(text).toContain('const inserted = 0;');
+      expect(text).toContain('const fresh = 2;');
+    } finally {
+      second.editor.cleanUp();
+      second.fileDiff.cleanUp();
+      dom.cleanup();
+    }
+  });
+
+  test('edits made while recycled render their own rows on re-attach', async () => {
+    const dom = installDom();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const fileDiff = new TestFileDiff({
+      disableFileHeader: true,
+      diffStyle: 'unified',
+      theme: DEFAULT_THEMES,
+      useTokenTransformer: true,
+    });
+    fileDiff.render({
+      oldFile: { name: 'r.ts', contents: 'a\nold\nc\nd' },
+      newFile: { name: 'r.ts', contents: 'a\nnew\nc\nd' },
+      fileContainer: container,
+      forceRender: true,
+    });
+    await waitFor(
+      () => container.shadowRoot?.querySelector('[data-char]') != null
+    );
+    const editor = new Editor('file-diff');
+    try {
+      editor.edit(fileDiff);
+      await waitForEditableContent(container);
+      editor.cleanUp('recycle');
+      insertText(editor, 1, 0, 'x\n');
+      editor.edit(fileDiff);
+      await waitForEditableContent(container);
+      await wait(0);
+      expect(editor.getText()).toBe('a\nx\nnew\nc\nd');
+      // Unified rows, the deleted old line among them.
+      const lines = [
+        ...(container.shadowRoot?.querySelectorAll('[data-line]') ?? []),
+      ].map((line) => line.textContent);
+      expect(lines).toEqual(['a', 'old', 'x', 'new', 'c', 'd']);
+    } finally {
+      editor.cleanUp();
+      fileDiff.cleanUp();
+      dom.cleanup();
+    }
+  });
+});
+
+describe('Editor searchPanel option', () => {
+  test("'host' leaves the find shortcuts untouched and keeps the rest of the keymap", async () => {
+    const fixture = await createEditorFixture('alpha beta', {
+      searchPanel: 'host',
+    });
+    try {
+      const { container, content, editor } = fixture;
+      const pressFind = (altKey: boolean) => {
+        const event = new window.KeyboardEvent('keydown', {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          code: 'KeyF',
+          key: 'f',
+          metaKey: true,
+          altKey,
+        });
+        content.dispatchEvent(event);
+        return event;
+      };
+      const panel = () =>
+        container.shadowRoot?.querySelector('[data-search-panel]') ?? null;
+
+      for (const altKey of [false, true]) {
+        const event = pressFind(altKey);
+        await wait(0);
+        expect(event.defaultPrevented).toBe(false);
+        expect(panel()).toBeNull();
+      }
+
+      const selectAll = new window.KeyboardEvent('keydown', {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        code: 'KeyA',
+        key: 'a',
+        metaKey: true,
+      });
+      content.dispatchEvent(selectAll);
+      expect(selectAll.defaultPrevented).toBe(true);
+      expect(editor.getViewState().selections).toMatchObject([
+        { start: { line: 0, character: 0 }, end: { line: 0, character: 10 } },
+      ]);
+
+      // Handing the shortcuts back to the editor opens its own panel again.
+      editor.setOptions({ searchPanel: 'editor' });
+      const event = pressFind(false);
+      await wait(0);
+      expect(event.defaultPrevented).toBe(true);
+      expect(panel()).not.toBeNull();
+    } finally {
+      fixture.cleanup();
+    }
+  });
+});
+
+interface CustomSearchPanelFixture extends EditorFixture {
+  states: SearchPanelState[];
+  focus: Mock<() => void>;
+  cleanupPanel: Mock<() => void>;
+  element(): HTMLElement | undefined;
+  search(): SearchPanelContext | undefined;
+  pressKey(init: KeyboardEventInit): void;
+}
+
+// Mounts a File editor whose renderSearchPanel records every state pushed to
+// the custom panel, with a helper that dispatches keys on the editor content.
+async function createCustomSearchPanelFixture(
+  contents: string,
+  options: {
+    onRender?: (search: SearchPanelContext) => void;
+    onUpdate?: (search: SearchPanelContext) => void;
+  } = {}
+): Promise<CustomSearchPanelFixture> {
+  const states: SearchPanelState[] = [];
+  const focus = mock(() => {});
+  const cleanupPanel = mock(() => {});
+  let element: HTMLElement | undefined;
+  let search: SearchPanelContext | undefined;
+  const fixture = await createEditorFixture(contents, {
+    renderSearchPanel(context) {
+      search = context;
+      options.onRender?.(context);
+      element = document.createElement('div');
+      return {
+        element,
+        update: (state) => {
+          states.push(state);
+          options.onUpdate?.(context);
+        },
+        focus,
+        cleanup: cleanupPanel,
+      };
+    },
+  });
+  fixture.editor.setSelections([
+    {
+      start: { line: 0, character: 1 },
+      end: { line: 0, character: 1 },
+      direction: 'none',
+    },
+  ]);
+  return {
+    ...fixture,
+    states,
+    focus,
+    cleanupPanel,
+    element: () => element,
+    search: () => search,
+    pressKey: (init) => {
+      fixture.content.dispatchEvent(
+        new window.KeyboardEvent('keydown', {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          ...init,
+        })
+      );
+    },
+  };
+}
+
+describe('Editor renderSearchPanel', () => {
+  test('applies renderer search options and paints matches before the shortcut returns', async () => {
+    const fixture = await createCustomSearchPanelFixture('Foo foo', {
+      onRender: (search) =>
+        search.setState({ text: 'Foo', caseSensitive: true }),
+    });
+    try {
+      fixture.pressKey({ key: 'f', code: 'KeyF', metaKey: true });
+
+      expect(fixture.element()?.isConnected).toBe(true);
+      expect(fixture.states.at(-1)).toMatchObject({
+        text: 'Foo',
+        caseSensitive: true,
+        matchCount: 1,
+        currentMatchIndex: 0,
+      });
+      expect(getSearchHighlightRanges(fixture.container)).toHaveLength(1);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  test.each(['render', 'update'] as const)(
+    'reopens after the custom panel closes during its initial %s',
+    async (stage) => {
+      let closeNext = true;
+      const closeOnce = (search: SearchPanelContext) => {
+        if (closeNext) {
+          closeNext = false;
+          search.close();
+        }
+      };
+      const fixture = await createCustomSearchPanelFixture('foo bar foo', {
+        onRender: stage === 'render' ? closeOnce : undefined,
+        onUpdate: stage === 'update' ? closeOnce : undefined,
+      });
+      try {
+        fixture.pressKey({ key: 'f', code: 'KeyF', metaKey: true });
+        await wait(20);
+        expect(fixture.element()?.isConnected).toBe(false);
+        expect(fixture.cleanupPanel).toHaveBeenCalledTimes(1);
+        expect(fixture.focus).not.toHaveBeenCalled();
+
+        fixture.pressKey({ key: 'f', code: 'KeyF', metaKey: true });
+        await wait(20);
+        expect(fixture.element()?.isConnected).toBe(true);
+        fixture.search()?.setState({ text: 'foo' });
+        expect(fixture.states.at(-1)?.matchCount).toBe(2);
+        expect(fixture.focus).toHaveBeenCalledTimes(1);
+      } finally {
+        fixture.cleanup();
+      }
+    }
+  );
+
+  test('keeps an early custom query and navigation through the first frame', async () => {
+    const fixture = await createCustomSearchPanelFixture('foo bar foo', {
+      onRender: (search) => {
+        queueMicrotask(() => {
+          search.setState({ text: 'foo' });
+          search.navigate('next');
+        });
+      },
+    });
+    try {
+      // No word under the caret seeds the initial search.
+      fixture.editor.setSelections([]);
+      fixture.pressKey({ key: 'f', code: 'KeyF', metaKey: true });
+      await wait(20);
+
+      expect(fixture.states.at(-1)).toMatchObject({
+        text: 'foo',
+        matchCount: 2,
+        currentMatchIndex: 1,
+      });
+      expect(getSearchHighlightRanges(fixture.container)).toHaveLength(2);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  test('opens a custom panel from the find shortcut and closes it on Escape', async () => {
+    const fixture = await createCustomSearchPanelFixture('foo bar foo');
+    const { container, states, focus, cleanupPanel, pressKey } = fixture;
+    try {
+      // The DOM harness reports a Mac platform, so the primary modifier is Cmd.
+      pressKey({ key: 'f', code: 'KeyF', metaKey: true });
+      expect(focus).toHaveBeenCalledTimes(1);
+      await wait(20);
+
+      // The word under the caret seeds the query, and the custom element is
+      // slotted from the host's light DOM in place of the built-in panel.
+      expect(fixture.element()?.parentElement).toBe(container);
+      expect(
+        container.shadowRoot?.querySelector('[data-search-panel] input')
+      ).toBeNull();
+      expect(states.at(-1)).toMatchObject({
+        text: 'foo',
+        mode: 'find',
+        matchCount: 2,
+        currentMatchIndex: 0,
+      });
+      expect(focus).toHaveBeenCalledTimes(1);
+
+      fixture.search()?.navigate('next');
+      expect(states.at(-1)?.currentMatchIndex).toBe(1);
+
+      // The find-and-replace shortcut switches the open panel's mode in place.
+      pressKey({ key: 'f', code: 'KeyF', metaKey: true, altKey: true });
+      expect(states.at(-1)?.mode).toBe('replace');
+      expect(focus).toHaveBeenCalledTimes(2);
+
+      pressKey({ key: 'Escape' });
+      expect(cleanupPanel).toHaveBeenCalledTimes(1);
+      expect(fixture.element()?.isConnected).toBe(false);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  test('re-counts matches after an edit even when the query had none', async () => {
+    const fixture = await createCustomSearchPanelFixture('foo bar foo');
+    try {
+      fixture.pressKey({ key: 'f', code: 'KeyF', metaKey: true });
+      await wait(20);
+      fixture.search()?.setState({ text: 'baz' });
+      expect(fixture.states.at(-1)?.matchCount).toBe(0);
+
+      fixture.editor.applyEdits([
+        {
+          range: {
+            start: { line: 0, character: 11 },
+            end: { line: 0, character: 11 },
+          },
+          newText: ' baz',
+        },
+      ]);
+      expect(fixture.states.at(-1)?.matchCount).toBe(1);
+    } finally {
+      fixture.cleanup();
     }
   });
 });

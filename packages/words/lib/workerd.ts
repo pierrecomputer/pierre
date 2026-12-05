@@ -1,6 +1,12 @@
-import { init } from './core.ts';
+import * as core from './core.ts';
 import wasmModule from './words.wasm';
 
-init(wasmModule);
+export type * from './types.ts';
 
-export * from './core.ts';
+export const {
+  init,
+  renderToHtml,
+  renderToAnsi,
+  createHtmlSession,
+  canUseWASM,
+} = core.createWords(() => wasmModule);

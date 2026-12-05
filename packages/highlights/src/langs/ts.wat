@@ -1,10 +1,14 @@
 (module
+  (import "../emitter.wat")
+  (import "@pierre/wat-tools/lexer-state.wat")
+  (memory-region $mem.jsTokenHighlightMap 144)
+
   ;; TypeScript-aware semantic classification shared by TS and TSX.
   (enum-map $LexHl $Lex $mem.jsTokenHighlightMap $Token.operator
     (value 253
       "eof" "invalid" "comment" "multiline_comment" "hash_bang" "string_literal" "backtick"
       "dollar_brace")
-    (value 254 "colon" "question_mark")
+    (value 254 "colon" "question_mark" "hash_identifier")
     (value 255
       "identifier" "ctxword_as" "ctxword_async" "ctxword_await" "ctxword_from" "ctxword_get"
       "ctxword_of" "ctxword_set" "ctxword_abstract" "ctxword_declare" "ctxword_infer" "ctxword_is"
@@ -17,7 +21,6 @@
     (value $Token.number "number_literal" "bigint_literal")
     (value $Token.string.regex "regexp_literal")
     (value $Token.attribute "at_identifier")
-    (value $Token.property "hash_identifier")
     (value $Token.keyword.control
       "keyword_if" "keyword_else" "keyword_switch" "keyword_case" "keyword_default" "keyword_for"
       "keyword_while" "keyword_do" "keyword_return" "keyword_try" "keyword_catch" "keyword_finally"
@@ -81,8 +84,10 @@
               (i64.eq (local.get $w) (i64.const "number"))
               (i64.eq (local.get $w) (i64.const "string")))
             (i32.or
-              (i64.eq (local.get $w) (i64.const "symbol"))
-              (i64.eq (local.get $w) (i64.const "object")))))))
+              (i32.or
+                (i64.eq (local.get $w) (i64.const "symbol"))
+                (i64.eq (local.get $w) (i64.const "object")))
+              (i64.eq (local.get $w) (i64.const "bigint")))))))
     (if (i32.eq (local.get $len) (i32.const 7))
       (then
         (local.set $w (i64.and (local.get $w) (i64.const 0xffffffffffffff)))
@@ -208,10 +213,6 @@
             (i32.eq (local.get $prev) (enum.get $Lex.ctxword_as))
             (i32.eq (local.get $prev) (enum.get $Lex.ctxword_satisfies)))))
       (then (return (i32.const 1))))
-    ;; the rules below read the next token, which must share the line: a
-    ;; line-fed chunk ends before a next line's token arrives
-    (if (global.get $nlBefore)
-      (then (local.set $next (enum.get $Lex.eof))))
     ;; `<const T,>`: a const type parameter
     (if (i32.eq (local.get $prev) (enum.get $Lex.keyword_const))
       (then
@@ -251,22 +252,56 @@
         (return (call $tsReturnColonBefore (local.get $lhs)))))
     (i32.const 0))
 
+  ;; does `<...>` close on this line before `(` (`f<T>(`)? Stops at a line
+  ;; break, `;`, `&&`, `||`, or after 256 bytes
+  (func $tsGenericCallAhead (result i32)
+    (local $p i32)
+    (local $e i32)
+    (local $c i32)
+    (local $depth i32)
+    (if (i32.eqz (call $ecmaHasTypeScript))
+      (then (return (i32.const 0))))
+    (local.set $p (global.get $rhs))
+    (local.set $e (i32.add (local.get $p) (i32.const 256)))
+    (if (i32.gt_u (local.get $e) (global.get $end))
+      (then (local.set $e (global.get $end))))
+    (local.set $depth (i32.const 1))
+    (block $no
+      (loop $l
+        (br_if $no (i32.ge_u (local.get $p) (local.get $e)))
+        (local.set $c (i32.load8_u (local.get $p)))
+        (local.set $p (i32.add (local.get $p) (i32.const 1)))
+        (br_if $no
+          (i32.or
+            (i32.or (i32.eq (local.get $c) (i32.const 10)) (i32.eq (local.get $c) (i32.const 13)))
+            (i32.eq (local.get $c) (i32.const ";"))))
+        (if (i32.or (i32.eq (local.get $c) (i32.const "&")) (i32.eq (local.get $c) (i32.const "|")))
+          (then (br_if $no (i32.eq (call $tsxByte (local.get $p)) (local.get $c)))))
+        (if (i32.eq (local.get $c) (i32.const "<"))
+          (then (local.set $depth (i32.add (local.get $depth) (i32.const 1)))))
+        ;; the `>` of `=>` closes no level
+        (if
+          (i32.and
+            (i32.eq (local.get $c) (i32.const ">"))
+            (i32.ne (i32.load8_u (i32.sub (local.get $p) (i32.const 2))) (i32.const "=")))
+          (then
+            (local.set $depth (i32.sub (local.get $depth) (i32.const 1)))
+            (if (i32.eqz (local.get $depth))
+              (then
+                (return
+                  (i32.eq (call $tsxByte (call $lexSkipSpaceAt (local.get $p))) (i32.const "(")))))))
+        (br $l)))
+    (i32.const 0))
+
   ;; after `( ident )`: whitespace-skipping byte lookahead for the `=>` that
   ;; makes the ident a sole parenthesized arrow parameter. The pipeline
   ;; already scanned the `)`, so the tokenizer global $rhs is its end.
   (func $sigArrowAhead (result i32)
     (local $p i32)
-    (local $c i32)
-    (local.set $p (global.get $rhs))
-    (block $stop
-      (loop $skip
-        (local.set $c (call $tsxByte (local.get $p)))
-        (br_if $stop (i32.eqz (local.get $c)))
-        (br_if $stop (i32.gt_u (local.get $c) (i32.const 32)))
-        (local.set $p (i32.add (local.get $p) (i32.const 1)))
-        (br $skip)))
+    ;; same line only: a line-fed chunk has not seen the next line yet
+    (local.set $p (call $lexSkipSpaceAt (global.get $rhs)))
     (i32.and
-      (i32.eq (local.get $c) (i32.const "="))
+      (i32.eq (call $tsxByte (local.get $p)) (i32.const "="))
       (i32.eq (call $tsxByte (i32.add (local.get $p) (i32.const 1))) (i32.const ">"))))
 
   ;; advance the parameter-list machine for one classified token. $classify
@@ -465,13 +500,16 @@
           (then (return (enum.get $Token.keyword.declaration))))))
     (if (i32.eq (local.get $t) (enum.get $Lex.ctxword_await))
       (then (return (enum.get $Token.keyword.control))))
-    ;; `async (` and `keyof (`; before a name they take the shared rule below
     (if
       (i32.and
         (i32.or
           (i32.eq (local.get $t) (enum.get $Lex.ctxword_async))
           (i32.eq (local.get $t) (enum.get $Lex.ctxword_keyof)))
-        (i32.eq (local.get $next) (enum.get $Lex.l_paren)))
+        (i32.or
+          (i32.eq (local.get $next) (enum.get $Lex.l_paren))
+          (i32.and
+            (i32.eq (local.get $next) (enum.get $Lex.asterisk))
+            (i32.eq (local.get $t) (enum.get $Lex.ctxword_async)))))
       (then (return (enum.get $Token.keyword))))
     (if (i32.eq (local.get $t) (enum.get $Lex.ctxword_of))
       (then
@@ -491,25 +529,35 @@
     ;; the other ctxwords - as/async/keyof/type/satisfies/is/declare/abstract/
     ;; namespace/readonly/override/infer/get/set - read as keywords before a
     ;; name; `type` introduces a declaration, so it lands in Zed's declaration
-    ;; bucket. Accessors also name private members (`get #x()`), and
+    ;; bucket. Modifiers also precede private members (`async #x()`), and
     ;; `readonly` also marks index signatures and mapped types
     ;; (`readonly [K in T]`)
     (if
       (i32.or
-        (call $isIdentish (local.get $next))
-        (i32.and
-          (i32.eqz (global.get $nlBefore))
+        (i32.or
+          (call $isIdentish (local.get $next))
           (i32.or
-            (i32.and
-              (i32.eq (local.get $next) (enum.get $Lex.hash_identifier))
-              (i32.or
-                (i32.eq (local.get $t) (enum.get $Lex.ctxword_get))
-                (i32.eq (local.get $t) (enum.get $Lex.ctxword_set))))
+            (i32.eq (local.get $next) (enum.get $Lex.hash_identifier))
             (i32.and
               (i32.eq (local.get $next) (enum.get $Lex.l_bracket))
               (i32.and
                 (i32.eq (local.get $t) (enum.get $Lex.ctxword_readonly))
-                (i32.ne (local.get $prev) (enum.get $Lex.dot)))))))
+                (i32.ne (local.get $prev) (enum.get $Lex.dot))))))
+        (i32.or
+          (i32.and
+            (i32.and
+              (i32.eq (local.get $t) (enum.get $Lex.ctxword_type))
+              (i32.or
+                (i32.eq (local.get $next) (enum.get $Lex.l_brace))
+                (i32.eq (local.get $next) (enum.get $Lex.asterisk))))
+            (i32.or
+              (i32.eq (local.get $prev) (enum.get $Lex.keyword_import))
+              (i32.eq (local.get $prev) (enum.get $Lex.keyword_export))))
+          (i32.and
+            (i32.or
+              (i32.eq (local.get $t) (enum.get $Lex.ctxword_as))
+              (i32.eq (local.get $t) (enum.get $Lex.ctxword_satisfies)))
+            (i32.ne (bitset.get $LexBits.exprEnd (local.get $prev)) (i32.const 0)))))
       (then
         (return
           (select
@@ -631,6 +679,10 @@
                 (if (call $tsNewMemberBefore (local.get $lhs))
                   (then (return (enum.get $Token.type.class))))))
             (return (enum.get $Token.function.method))))
+        (if (i32.eq (local.get $next) (enum.get $Lex.l_angle))
+          (then
+            (if (call $tsGenericCallAhead)
+              (then (return (enum.get $Token.function.method))))))
         (return (enum.get $Token.property))))
     (if (call $ecmaHasTsrx)
       (then
@@ -712,8 +764,58 @@
       (then
         (if (call $isPredefinedType (local.get $lhs) (local.get $rhs))
           (then
-            (if (i32.eq (local.get $prev) (enum.get $Lex.colon))
+            (if
+              (i32.or
+                (i32.or
+                  (i32.or
+                    (i32.eq (local.get $prev) (enum.get $Lex.colon))
+                    (i32.eq (local.get $prev) (enum.get $Lex.ctxword_as)))
+                  (i32.or
+                    (i32.eq (local.get $prev) (enum.get $Lex.ctxword_satisfies))
+                    (i32.eq (local.get $prev) (enum.get $Lex.ctxword_is))))
+                (i32.or
+                  (i32.eq (local.get $prev) (enum.get $Lex.ctxword_keyof))
+                  (i32.or
+                    (i32.eq (local.get $prev) (enum.get $Lex.pipe))
+                    (i32.eq (local.get $prev) (enum.get $Lex.ampersand)))))
               (then (return (enum.get $Token.type.builtin))))
+            (local.set $c
+              (i32.or
+                (i32.eq (local.get $next) (enum.get $Lex.r_angle))
+                (i32.eq (local.get $next) (enum.get $Lex.r_shift))))
+            (if (i32.eq (local.get $prev) (enum.get $Lex.l_angle))
+              (then
+                (if
+                  (i32.or
+                    (i32.or
+                      (local.get $c)
+                      (i32.or
+                        (i32.eq (local.get $next) (enum.get $Lex.comma))
+                        (i32.eq (local.get $next) (enum.get $Lex.l_bracket))))
+                    (i32.or
+                      (i32.eq (local.get $next) (enum.get $Lex.pipe))
+                      (i32.eq (local.get $next) (enum.get $Lex.ampersand))))
+                  (then (return (enum.get $Token.type.builtin))))))
+            (if (i32.eq (local.get $prev) (enum.get $Lex.comma))
+              (then
+                (if (i32.or (local.get $c) (i32.eq (local.get $next) (enum.get $Lex.r_bracket)))
+                  (then (return (enum.get $Token.type.builtin))))))
+            (if (i32.eq (local.get $prev) (enum.get $Lex.l_bracket))
+              (then
+                (if
+                  (i32.or
+                    (i32.eq (local.get $next) (enum.get $Lex.comma))
+                    (i32.eq (local.get $next) (enum.get $Lex.r_bracket)))
+                  (then (return (enum.get $Token.type.builtin))))))
+            (if (i32.eq (local.get $prev) (enum.get $Lex.equal))
+              (then
+                (if
+                  (i32.or
+                    (local.get $c)
+                    (i32.or
+                      (i32.eq (local.get $next) (enum.get $Lex.pipe))
+                      (i32.eq (local.get $next) (enum.get $Lex.ampersand))))
+                  (then (return (enum.get $Token.type.builtin))))))
             (if (i32.eq (local.get $prev) (enum.get $Lex.keyword_extends))
               (then
                 (if (i32.or
@@ -775,6 +877,10 @@
       (then (return (enum.get $Token.property))))
     (if (i32.eq (local.get $next) (enum.get $Lex.l_paren))
       (then (return (enum.get $Token.function))))
+    (if (i32.eq (local.get $next) (enum.get $Lex.l_angle))
+      (then
+        (if (call $tsGenericCallAhead)
+          (then (return (enum.get $Token.function))))))
     ;; SCREAMING_CASE names are constants - Zed's ^_*[A-Z_][A-Z\d_]*$ rule -
     ;; unless they sit in a TS type position, and other Uppercase-initial
     ;; names are types, deliberately
@@ -818,6 +924,9 @@
     (param $rhs i32)
     (result i32)
     (local $hl i32)
+    ;; the next token must share the line: a line-fed chunk ends before it
+    (if (global.get $nlBefore)
+      (then (local.set $next (enum.get $Lex.eof))))
     (call $sigStep
       (local.get $prev)
       (local.get $t)
@@ -836,6 +945,24 @@
             (local.get $next)
             (local.get $lhs)
             (local.get $rhs)))))
+    ;; `#name(` and `#name<T>(` are private methods, like `name(`; other
+    ;; private names are properties
+    (if (i32.eq (local.get $t) (enum.get $Lex.hash_identifier))
+      (then
+        (if (i32.eq (local.get $next) (enum.get $Lex.l_angle))
+          (then
+            (if (call $tsGenericCallAhead)
+              (then (local.set $next (enum.get $Lex.l_paren))))))
+        (if (i32.eq (local.get $next) (enum.get $Lex.l_paren))
+          (then
+            (return
+              (select
+                (enum.get $Token.function.method)
+                (enum.get $Token.function)
+                (i32.or
+                  (i32.eq (local.get $prev) (enum.get $Lex.dot))
+                  (i32.eq (local.get $prev) (enum.get $Lex.question_mark_dot)))))))
+        (return (enum.get $Token.property))))
     ;; `:` before a type name and `?` directly before `:` are TypeScript
     ;; punctuation.special; the word compare only runs for a colon before an
     ;; identifier - wasm i32.and is eager, and this runs for every such token.

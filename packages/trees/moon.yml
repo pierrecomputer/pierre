@@ -16,12 +16,16 @@ tasks:
   # Replaces the tsdown tag build: path-store sources are inlined into the
   # bundle, asserted after every build so it never leaks as a runtime import.
   build:
-    script: 'tsdown --clean && bun scripts/assert-no-path-store.ts'
+    script:
+      'tsdown --clean && bun scripts/assert-no-path-store.ts && bun
+      scripts/assert-icon-bundle.ts'
     deps:
       - '^:build'
     inputs:
       - 'src/**/*'
       - 'scripts/assert-no-path-store.ts'
+      - 'scripts/assert-icon-bundle.ts'
+      - 'package.json'
       - 'tsdown.config.ts'
       - 'tsconfig.json'
       - '/packages/path-store/src/**/*'

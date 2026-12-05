@@ -1,8 +1,10 @@
 import {
+  appendVisibleChild,
   applyChildAggregateDelta,
-  createDirectoryChildIndex,
+  createLazyDirectoryChildIndex,
   ensureChildIdByNameId,
   ensureChildPositions,
+  PATH_STORE_CHILD_INDEX_CHUNK_THRESHOLD_EXTERNAL,
   rebuildDirectoryChildAggregates,
   rebuildVisibleChildChunks,
   updateChildPositionsFrom,
@@ -56,9 +58,13 @@ export function listPaths(state: PathStoreState, path?: string): string[] {
   return collectCanonicalEntries(state, nodeId);
 }
 
+// Each value is the length of the still-sorted prefix in that directory.
+export type PendingChildOrder = Map<DirectoryChildIndex, number>;
+
 export function addPath(
   state: PathStoreState,
-  path: string
+  path: string,
+  pending?: PendingChildOrder
 ): PathStoreAddEvent {
   const preparedPath = parseInputPath(path);
   const parentSegments = preparedPath.isDirectory
@@ -70,7 +76,8 @@ export function addPath(
   );
   const { createdNodeIds, directoryId } = ensureDirectoryChain(
     state,
-    parentSegments
+    parentSegments,
+    pending
   );
 
   const affectedNodeIds = new Set<NodeId>(createdNodeIds);
@@ -89,7 +96,12 @@ export function addPath(
     });
     affectedNodeIds.add(directoryId);
   } else {
-    addedNodeId = createFileNode(state, directoryId, preparedPath.basename);
+    addedNodeId = createFileNode(
+      state,
+      directoryId,
+      preparedPath.basename,
+      pending
+    );
     affectedNodeIds.add(addedNodeId);
   }
 
@@ -545,7 +557,8 @@ function collectCanonicalEntries(
 
 function ensureDirectoryChain(
   state: PathStoreState,
-  directorySegments: readonly string[]
+  directorySegments: readonly string[],
+  pending?: PendingChildOrder
 ): { createdNodeIds: NodeId[]; directoryId: NodeId } {
   const createdNodeIds: NodeId[] = [];
   let currentDirectoryId = state.snapshot.rootId;
@@ -573,7 +586,8 @@ function ensureDirectoryChain(
     currentDirectoryId = createDirectoryNode(
       state,
       currentDirectoryId,
-      segmentId
+      segmentId,
+      pending
     );
     createdNodeIds.push(currentDirectoryId);
   }
@@ -584,7 +598,8 @@ function ensureDirectoryChain(
 function createDirectoryNode(
   state: PathStoreState,
   parentId: NodeId,
-  nameId: number
+  nameId: number,
+  pending?: PendingChildOrder
 ): NodeId {
   const parentNode = requireNode(state, parentId);
   const nodeId = state.snapshot.nodes.length;
@@ -599,8 +614,8 @@ function createDirectoryNode(
     subtreeNodeCount: 1,
     visibleSubtreeCount: 1,
   });
-  state.snapshot.directories.set(nodeId, createDirectoryChildIndex());
-  insertChildReference(state, parentId, nodeId);
+  state.snapshot.directories.set(nodeId, createLazyDirectoryChildIndex());
+  insertChildReference(state, parentId, nodeId, pending);
   if (state.collapseNewDirectoriesByDefault) {
     state.collapsedDirectoryIds.add(nodeId);
     state.hasCollapsedDirectoryOverrides = true;
@@ -612,7 +627,8 @@ function createDirectoryNode(
 function createFileNode(
   state: PathStoreState,
   parentId: NodeId,
-  basename: string
+  basename: string,
+  pending?: PendingChildOrder
 ): NodeId {
   const nameId = internSegment(state.snapshot.segmentTable, basename);
   const parentIndex = getDirectoryIndex(state, parentId);
@@ -632,7 +648,7 @@ function createFileNode(
     visibleSubtreeCount: 1,
   });
 
-  insertChildReference(state, parentId, nodeId);
+  insertChildReference(state, parentId, nodeId, pending);
   state.activeNodeCount++;
   return nodeId;
 }
@@ -640,10 +656,18 @@ function createFileNode(
 function findChildInsertIndex(
   state: PathStoreState,
   parentIndex: DirectoryChildIndex,
-  childId: NodeId
+  childId: NodeId,
+  high = parentIndex.childIds.length
 ): number {
   let low = 0;
-  let high = parentIndex.childIds.length;
+  const last = parentIndex.childIds[high - 1];
+  if (
+    last != null &&
+    state.snapshot.options.sort === 'default' &&
+    compareSiblingNodesDefault(state, childId, last) >= 0
+  ) {
+    return high;
+  }
 
   while (low < high) {
     const middle = (low + high) >>> 1;
@@ -666,7 +690,8 @@ function findChildInsertIndex(
 function insertChildReference(
   state: PathStoreState,
   parentId: NodeId,
-  childId: NodeId
+  childId: NodeId,
+  pending?: PendingChildOrder
 ): void {
   const parentIndex = getDirectoryIndex(state, parentId);
   const childNode = requireNode(state, childId);
@@ -674,17 +699,65 @@ function insertChildReference(
     childNode.nameId,
     childId
   );
-  applyChildAggregateDelta(
-    parentIndex,
-    childId,
-    childNode.subtreeNodeCount,
-    childNode.visibleSubtreeCount
-  );
+  parentIndex.totalChildSubtreeNodeCount += childNode.subtreeNodeCount;
+  parentIndex.totalChildVisibleSubtreeCount += childNode.visibleSubtreeCount;
+
+  const { childIds } = parentIndex;
+  if (pending?.has(parentIndex) === true) {
+    childIds.push(childId);
+    return;
+  }
 
   const insertIndex = findChildInsertIndex(state, parentIndex, childId);
-  parentIndex.childIds.splice(insertIndex, 0, childId);
+  if (insertIndex === childIds.length) {
+    appendVisibleChild(
+      state.snapshot.nodes,
+      parentIndex,
+      childId,
+      childNode.visibleSubtreeCount
+    );
+    return;
+  }
+  if (
+    pending != null &&
+    childIds.length >= PATH_STORE_CHILD_INDEX_CHUNK_THRESHOLD_EXTERNAL
+  ) {
+    pending.set(parentIndex, childIds.length);
+    parentIndex.childVisibleChunkSums = null;
+    childIds.push(childId);
+    return;
+  }
+
+  childIds.splice(insertIndex, 0, childId);
   updateChildPositionsFrom(parentIndex, insertIndex);
   rebuildVisibleChildChunks(state.snapshot.nodes, parentIndex);
+}
+
+// Sort only the new suffix, then merge backwards so each displaced sibling
+// moves once. Binary searches avoid materializing sort keys for an entire
+// presorted directory when only a few new children belong near its start.
+export function flushChildOrder(
+  state: PathStoreState,
+  pending: PendingChildOrder
+): void {
+  for (const [index, sortedCount] of pending) {
+    const { childIds } = index;
+    const added = childIds.slice(sortedCount);
+    added.sort((left, right) => compareSiblingNodesDefault(state, left, right));
+    let end = sortedCount;
+    for (let i = added.length - 1; i >= 0; i--) {
+      const childId = added[i];
+      const position = findChildInsertIndex(state, index, childId, end);
+      if (position < end) {
+        childIds.copyWithin(position + i + 1, position, end);
+      }
+      childIds[position + i] = childId;
+      end = position;
+    }
+    updateChildPositionsFrom(index, end);
+    rebuildVisibleChildChunks(state.snapshot.nodes, index);
+  }
+  pending.clear();
 }
 
 function removeChildReference(

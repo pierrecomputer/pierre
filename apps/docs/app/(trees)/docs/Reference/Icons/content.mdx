@@ -17,6 +17,20 @@ Object configuration:
 - use `FileTreeIconConfig` when a string set is not enough
 - combine a base set with color toggles, slot remaps, or file-specific remaps
 
+#### Excluding file artwork from the bundle
+
+The runtime `set` option chooses which icons to render. To omit the standard and
+complete artwork and lookup tables from your JavaScript bundle, enable the
+`pierre-trees-minimal` package resolution condition. For example, pass
+`conditions: ['pierre-trees-minimal']` to esbuild or Bun.build. In Vite, append
+the condition to `resolve.conditions`, preserving the default conditions.
+
+The condition applies to all Trees entry points. Every built-in set falls back
+to minimal. Custom sprites, remaps, and tree controls still work. Apply the same
+condition to server and client builds, including
+`node --conditions=pierre-trees-minimal` if Node resolves the package at
+runtime. Without the condition the complete set remains the default.
+
 #### Configuration shape
 
 Base set and color mode:
@@ -37,8 +51,24 @@ Built-in slot remapping:
 - `remap?: Record<string, RemappedIcon>`
 - common slots: chevron, generic file icon, modified-state dot, locked-path icon
 
+Folder icons replace the chevron without rotating. Set `folder` for all folders
+or `byFolderName` for specific names. Names match case-insensitively against the
+last folder of a flattened path. Unmatched folders use `folder` or the usual
+chevron. Both options accept a symbol ID, a sized icon, or an `{ open, closed }`
+pair. Supply the symbols in your sprite sheet.
+
+```ts
+const icons = {
+  set: 'complete' as const,
+  spriteSheet,
+  folder: { open: 'folder-open', closed: 'folder-closed' },
+  byFolderName: { src: 'source-folder' },
+};
+```
+
 File-specific remapping:
 
+- `byPath` for exact full tree paths such as `before/screenshot.png`
 - `byFileName` for exact basename matches such as `package.json`
 - `byFileNameContains` for basename substring rules such as `dockerfile`
 - `byFileExtension` for extension rules without a leading dot, and for
@@ -48,11 +78,12 @@ File-specific remapping:
 
 File icon lookup resolves in this order:
 
-1. exact basename match from `byFileName`
-2. basename-contains match from `byFileNameContains`
-3. extension match from `byFileExtension`, and the more specific suffix wins
-4. built-in set mapping
-5. generic file-slot remap or fallback
+1. exact full-path match from `byPath` (case-sensitive)
+2. exact basename match from `byFileName`
+3. basename-contains match from `byFileNameContains`
+4. extension match from `byFileExtension`, and the more specific suffix wins
+5. built-in set mapping
+6. generic file-slot remap or fallback
 
 So `spec.ts` wins over `ts` when both rules exist.
 

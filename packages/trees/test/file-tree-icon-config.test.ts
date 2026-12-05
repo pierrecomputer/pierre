@@ -38,6 +38,56 @@ describe('file-tree icon config', () => {
     expect(payload.shadowHtml).toContain('data-file-tree-colored-icons="true"');
   });
 
+  test('folder icons use the last flattened name and follow expansion without rotation', async () => {
+    const { cleanup, dom } = installDom();
+    try {
+      const { FileTree, preloadFileTree } =
+        await import('../src/render/FileTree');
+      const options = {
+        paths: ['lib/Src/index.ts', 'docs/page.md'],
+        flattenEmptyDirectories: true,
+        initialExpansion: 'closed',
+        icons: {
+          folder: 'dir',
+          byFolderName: {
+            src: {
+              closed: 'src-closed',
+              open: { name: 'src-open', width: 18 },
+            },
+          },
+        },
+      } as const;
+      expect(preloadFileTree(options).shadowHtml).toContain(
+        'href="#src-closed"'
+      );
+      const mount = dom.window.document.createElement('div');
+      dom.window.document.body.appendChild(mount);
+      const tree = new FileTree(options);
+      tree.render({ containerWrapper: mount });
+      await flushDom();
+      const button = (path: string) =>
+        getItemButton(tree.getFileTreeContainer()?.shadowRoot, dom, path);
+      const src = button('lib/Src/');
+      expect(src.querySelector('use')?.getAttribute('href')).toBe(
+        '#src-closed'
+      );
+      expect(button('docs/').querySelector('use')?.getAttribute('href')).toBe(
+        '#dir'
+      );
+      src.click();
+      await flushDom();
+      expect(src.getAttribute('aria-expanded')).toBe('true');
+      expect(src.querySelector('use')?.getAttribute('href')).toBe('#src-open');
+      expect(src.querySelector('svg')?.getAttribute('width')).toBe('18');
+      expect(src.querySelector('svg')?.getAttribute('data-icon-name')).toBe(
+        'file-tree-icon-folder'
+      );
+      tree.cleanUp();
+    } finally {
+      cleanup();
+    }
+  });
+
   test('renders file icon remaps by file name', async () => {
     const { cleanup, dom } = installDom();
     try {
@@ -67,6 +117,53 @@ describe('file-tree icon config', () => {
       const href = readmeButton.querySelector('use')?.getAttribute('href');
 
       expect(href).toBe('#pst-test-readme');
+      fileTree.cleanUp();
+    } finally {
+      cleanup();
+    }
+  });
+
+  test('renders file icon remaps by full path ahead of file name rules', async () => {
+    const { cleanup, dom } = installDom();
+    try {
+      const { FileTree } = await import('../src/render/FileTree');
+      const mount = dom.window.document.createElement('div');
+      dom.window.document.body.appendChild(mount);
+
+      const fileTree = new FileTree({
+        flattenEmptyDirectories: true,
+        icons: {
+          byFileName: {
+            'screenshot.png': 'pst-test-generic',
+          },
+          byPath: {
+            'before/screenshot.png': 'pst-test-before',
+            'after/screenshot.png': 'pst-test-after',
+          },
+          spriteSheet:
+            '<svg data-icon-sprite aria-hidden="true" width="0" height="0"><symbol id="pst-test-generic" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="currentColor" /></symbol><symbol id="pst-test-before" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="currentColor" /></symbol><symbol id="pst-test-after" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5" fill="currentColor" /></symbol></svg>',
+        },
+        initialExpansion: 'open',
+        paths: [
+          'before/screenshot.png',
+          'after/screenshot.png',
+          'other/screenshot.png',
+        ],
+        initialVisibleRowCount: 240 / 30,
+      });
+
+      fileTree.render({ containerWrapper: mount });
+      await flushDom();
+
+      const shadowRoot = fileTree.getFileTreeContainer()?.shadowRoot;
+      const hrefFor = (path: string) =>
+        getItemButton(shadowRoot, dom, path)
+          .querySelector('use')
+          ?.getAttribute('href');
+
+      expect(hrefFor('before/screenshot.png')).toBe('#pst-test-before');
+      expect(hrefFor('after/screenshot.png')).toBe('#pst-test-after');
+      expect(hrefFor('other/screenshot.png')).toBe('#pst-test-generic');
       fileTree.cleanUp();
     } finally {
       cleanup();
@@ -352,4 +449,39 @@ describe('file-tree icon config', () => {
       cleanup();
     }
   });
+});
+
+test('complete file rows reference the published language and tool symbols', async () => {
+  const expected = {
+    'AGENTS.md': 'agents',
+    'drizzle.config.ts': 'drizzle',
+    'sample.ex': 'elixir',
+    'sample.kt': 'kotlin',
+    'mise.toml': 'mise',
+    'nuxt.config.ts': 'nuxt',
+    'pnpm-lock.yaml': 'pnpm',
+    'schema.prisma': 'prisma',
+    'rolldown.config.ts': 'rolldown',
+    'vercel.json': 'vercel',
+    'vitest.config.ts': 'vitest',
+  };
+  const { preloadFileTree } = await import('../src/render/FileTree');
+  const paths = Object.keys(expected);
+  const { shadowHtml } = preloadFileTree({
+    icons: 'complete',
+    paths,
+    initialVisibleRowCount: paths.length,
+  });
+  const fragment = JSDOM.fragment(shadowHtml);
+  for (const [path, token] of Object.entries(expected)) {
+    const id = 'file-tree-builtin-' + token;
+    expect(
+      fragment
+        .querySelector('[data-item-path="' + path + '"] use')
+        ?.getAttribute('href')
+    ).toBe('#' + id);
+    expect(
+      fragment.querySelector('symbol#' + id)?.childElementCount
+    ).toBeGreaterThan(0);
+  }
 });

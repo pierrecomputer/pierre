@@ -154,7 +154,8 @@ export function getGraphemeSegmenter(): Intl.Segmenter | undefined {
   return graphemeSegmenter;
 }
 
-// lookup the scroll container for the given element
+// An overflow-x wrapper can compute to overflow-y: auto even when it has
+// no vertical scroll range. Keep looking for the pane that can reveal a row.
 export function lookupScrollContainer(
   element: HTMLElement
 ): HTMLElement | Document {
@@ -170,9 +171,10 @@ export function lookupScrollContainer(
         parentElement
       ).overflowY;
     if (
-      overflowY === 'auto' ||
-      overflowY === 'scroll' ||
-      overflowY === 'overlay'
+      (overflowY === 'auto' ||
+        overflowY === 'scroll' ||
+        overflowY === 'overlay') &&
+      parentElement.scrollHeight > parentElement.clientHeight
     ) {
       return parentElement;
     }

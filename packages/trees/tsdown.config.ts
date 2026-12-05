@@ -27,6 +27,21 @@ const config: UserConfig[] = defineConfig([
     },
     plugins: [
       {
+        // Defer this choice to the consumer's resolver. Keep source imports
+        // relative so local tests and typechecking work before the first build.
+        name: 'trees-icon-condition',
+        resolveId(source, importer) {
+          if (
+            importer != null &&
+            !importer.endsWith('.d.ts') &&
+            (source === './builtInIcons' || source === '../builtInIcons')
+          ) {
+            return { id: '#trees-icons', external: true };
+          }
+          return null;
+        },
+      },
+      {
         name: 'postcss-autoprefixer',
         async transform(code, id) {
           if (!id.endsWith('.css')) return;

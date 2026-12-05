@@ -13,32 +13,43 @@ This reference lists every export from `@pierre/diffs/worker`, every public
 
 ## `WorkerPoolManager` members
 
-| Member                                                         | Purpose                                           |
-| -------------------------------------------------------------- | ------------------------------------------------- |
-| `new WorkerPoolManager(options, renderOptions)`                | Creates a worker pool.                            |
-| `initialize(languages?)`                                       | Starts workers and loads languages.               |
-| `isInitialized()`                                              | Reports whether initialization finished.          |
-| `isWorkingPool()`                                              | Reports whether workers can accept work.          |
-| `setRenderOptions(options)`                                    | Updates theme and render settings in each worker. |
-| `getFileRenderOptions()`                                       | Gets active file render options.                  |
-| `getDiffRenderOptions()`                                       | Gets active diff render options.                  |
-| `highlightFileAST(instance, file)`                             | Queues a highlighted file result for an instance. |
-| `highlightDiffAST(instance, diff)`                             | Queues a highlighted diff result for an instance. |
-| `primeFileHighlightCache(file)`                                | Preloads one highlighted file result.             |
-| `primeDiffHighlightCache(diff)`                                | Preloads one highlighted diff result.             |
-| `getFileResultCache(file)`                                     | Gets one cached file result.                      |
-| `getDiffResultCache(diff)`                                     | Gets one cached diff result.                      |
-| `getPlainFileAST(file, start, total, lines?)`                  | Gets a plain-text file result.                    |
-| `getPlainDiffAST(diff, start, total, expansions?, threshold?)` | Gets a plain-text diff result.                    |
-| `inspectCaches()`                                              | Gets both result caches.                          |
-| `evictFileFromCache(cacheKey)`                                 | Removes one file cache entry.                     |
-| `evictDiffFromCache(cacheKey)`                                 | Removes one diff cache entry.                     |
-| `subscribeToThemeChanges(instance)`                            | Subscribes a render instance to theme changes.    |
-| `unsubscribeToThemeChanges(instance)`                          | Removes a theme subscription.                     |
-| `subscribeToStatChanges(callback)`                             | Subscribes to worker statistics.                  |
-| `cleanUpTasks(instance)`                                       | Removes queued and active tasks for an instance.  |
-| `getStats()`                                                   | Gets worker and cache statistics.                 |
-| `terminate()`                                                  | Stops workers and clears pool resources.          |
+| Member                                                         | Purpose                                                 |
+| -------------------------------------------------------------- | ------------------------------------------------------- |
+| `new WorkerPoolManager(options, renderOptions)`                | Creates a worker pool.                                  |
+| `initialize(languages?)`                                       | Starts the pool and resolves on its first ready worker. |
+| `isInitialized()`                                              | Reports whether a worker has joined since pool startup. |
+| `isWorkingPool()`                                              | Reports whether workers can accept work.                |
+| `setRenderOptions(options)`                                    | Updates theme and render settings in each worker.       |
+| `getFileRenderOptions()`                                       | Gets active file render options.                        |
+| `getDiffRenderOptions()`                                       | Gets active diff render options.                        |
+| `highlightFileAST(instance, file)`                             | Queues a highlighted file result for an instance.       |
+| `highlightDiffAST(instance, diff)`                             | Queues a highlighted diff result for an instance.       |
+| `primeFileHighlightCache(file)`                                | Preloads one highlighted file result.                   |
+| `primeDiffHighlightCache(diff)`                                | Preloads one highlighted diff result.                   |
+| `getFileResultCache(file)`                                     | Gets one cached file result.                            |
+| `getDiffResultCache(diff)`                                     | Gets one cached diff result.                            |
+| `getPlainFileAST(file, start, total, lines?)`                  | Gets a plain-text file result.                          |
+| `getPlainDiffAST(diff, start, total, expansions?, threshold?)` | Gets a plain-text diff result.                          |
+| `inspectCaches()`                                              | Gets both result caches.                                |
+| `evictFileFromCache(cacheKey)`                                 | Removes one file cache entry.                           |
+| `evictDiffFromCache(cacheKey)`                                 | Removes one diff cache entry.                           |
+| `subscribeToThemeChanges(instance)`                            | Subscribes a render instance to theme changes.          |
+| `unsubscribeToThemeChanges(instance)`                          | Removes a theme subscription.                           |
+| `subscribeToStatChanges(callback)`                             | Subscribes to worker statistics.                        |
+| `cleanUpTasks(instance)`                                       | Removes queued and active tasks for an instance.        |
+| `getStats()`                                                   | Gets worker and cache statistics.                       |
+| `retryFailedWorkers()`                                         | Gives each failed slot one new startup attempt.         |
+| `terminate()`                                                  | Stops workers and clears pool resources.                |
+
+If a theme or language fails to load before workers start, `initialize()`
+retries with the same language preloads. Pass `initialize(languages)` to replace
+the list for that attempt.
+
+Custom instances passed to `highlightFileAST` or `highlightDiffAST` must
+implement `onLocalFallback()`. The pool calls it once per waiting instance when
+it drops queued work because workers are unavailable. Use it to rerender with
+the local highlighter. Individual highlight failures go to
+`onHighlightError(error)`.
 
 ## Configuration and state types
 
@@ -50,7 +61,7 @@ This reference lists every export from `@pierre/diffs/worker`, every public
 | `WorkerRenderingOptions`            | Defines the complete worker render settings.                      |
 | `WorkerStats`                       | Describes pool state, work counts, subscribers, and cache sizes.  |
 | `WorkerRequestId`                   | Identifies one worker request.                                    |
-| `ResolvedLanguage`                  | Holds a resolved language registration.                           |
+| `ResolvedLanguage`                  | Holds a resolved Shiki grammar or Highlights lexer.               |
 | `FileRendererInstance`              | Defines callbacks for a file render consumer.                     |
 | `DiffRendererInstance`              | Defines callbacks for a diff render consumer.                     |
 
@@ -96,8 +107,9 @@ Code webviews, without another bundling step. All backends are included in the
 download; only the selected backend is initialized. For lazy backend loading,
 use the regular worker entry with your bundler.
 
-The pool resolves themes and Shiki grammars on the main thread and sends them to
-the worker. Their catalogs are excluded from the portable script.
+The pool resolves themes, Shiki grammars, and Highlights lexers from
+`registerCustomLanguage` on the main thread and sends them to the worker. The
+theme and grammar catalogs are excluded from the portable script.
 
 A pool is optional. When one is supplied, highlighting goes through its workers
 for every backend. Highlights is often fast enough on the main thread to skip

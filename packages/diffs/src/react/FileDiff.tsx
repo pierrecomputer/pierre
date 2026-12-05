@@ -11,6 +11,7 @@ import type { DiffBasePropsReact } from './types';
 import { renderDiffChildren } from './utils/renderDiffChildren';
 import { templateRender } from './utils/templateRender';
 import { useFileDiffInstance } from './utils/useFileDiffInstance';
+import { useSearchPanel } from './utils/useSearchPanel';
 
 export type {
   FileDiffEditChangeHandler,
@@ -30,6 +31,7 @@ export interface FileDiffProps<LAnnotation, Caret> extends DiffBasePropsReact<
 export function FileDiff<LAnnotation = undefined, Caret = undefined>({
   fileDiff,
   options,
+  renderSearchPanel,
   editorOptions,
   editStateKey,
   metrics,
@@ -49,6 +51,7 @@ export function FileDiff<LAnnotation = undefined, Caret = undefined>({
   onEditChange,
   onEditComplete,
 }: FileDiffProps<LAnnotation, Caret>): React.JSX.Element {
+  const searchPanel = useSearchPanel(renderSearchPanel, editorOptions);
   const {
     ref,
     getHoveredLine,
@@ -58,7 +61,7 @@ export function FileDiff<LAnnotation = undefined, Caret = undefined>({
   } = useFileDiffInstance({
     fileDiff,
     options,
-    editorOptions,
+    editorOptions: searchPanel.editorOptions,
     editStateKey,
     metrics,
     lineAnnotations,
@@ -86,6 +89,7 @@ export function FileDiff<LAnnotation = undefined, Caret = undefined>({
   return (
     <DIFFS_TAG_NAME ref={ref} className={className} style={style}>
       {templateRender(children, prerenderedHTML)}
+      {searchPanel.portal}
     </DIFFS_TAG_NAME>
   );
 }

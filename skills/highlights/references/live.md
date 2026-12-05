@@ -108,12 +108,12 @@ independent of the variable receiving the new instance. Schedule further edits
 after the current update; calling `applyEdits()` or `reset()` inside its
 synchronous callback throws.
 
-Both maps contain `HighlightedToken[]`: tuples of
-`[character, foregroundColor, text]` using the first resolved theme. Read
-`getLineTokens()` when font styles or multi-theme `htmlStyle` maps are needed.
-While `pendingTokenization` is true, unreached lines can retain old tokens and
-new lines can have foreground-only tokens. Call `flush()` before reads that
-require fully current tokens.
+Both maps contain `HighlightedToken[]` tuples with the format
+`[character, foregroundColor, text, fontStyle?]`. The first resolved theme
+supplies the color and optional Shiki font style flags. Use `getLineTokens()`
+for multi-theme `htmlStyle` maps. While `pendingTokenization` is true, unreached
+lines can retain old tokens and new lines can have foreground-only tokens. Call
+`flush()` before reads that require fully current tokens.
 
 ## Document and lifecycle API
 

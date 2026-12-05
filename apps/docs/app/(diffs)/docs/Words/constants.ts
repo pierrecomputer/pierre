@@ -24,6 +24,37 @@ export function Message({ text, active }: { text: string; active: boolean }) {
 }`
 );
 
+export const WORDS_ISLANDS = docsCodeSnippet(
+  'islands.tsx',
+  `import { Markdown, type ReactiveIslands } from '@pierre/words/react';
+import { useState } from 'react';
+
+function Counter({ label }: { label: string }) {
+  const [count, setCount] = useState(0);
+  return (
+    <button type="button" onClick={() => setCount((value) => value + 1)}>
+      {label} ({count})
+    </button>
+  );
+}
+
+const islands: ReactiveIslands = {
+  counter: {
+    fallback: 'Loading counter…',
+    render: ({ label }) =>
+      typeof label === 'string' ? <Counter label={label} /> : null,
+  },
+};
+
+export function Message({ text, active }: { text: string; active: boolean }) {
+  return (
+    <Markdown islands={islands} isAnimating={active}>
+      {text}
+    </Markdown>
+  );
+}`
+);
+
 export const WORDS_HIGHLIGHTS = docsCodeSnippet(
   'highlighted-message.tsx',
   `import { createHighlightsPlugin } from '@pierre/words/highlights';
@@ -32,6 +63,24 @@ import pierreLight from '@pierre/highlights/themes/pierre-light';
 import '@pierre/words/styles.css';
 
 const plugins = { code: createHighlightsPlugin({ theme: pierreLight }) };
+
+export function Message({ text, active }: { text: string; active: boolean }) {
+  return (
+    <Markdown plugins={plugins} isAnimating={active}>
+      {text}
+    </Markdown>
+  );
+}`
+);
+
+export const WORDS_MERMAID = docsCodeSnippet(
+  'diagram-message.tsx',
+  `import { createMermaidPlugin } from '@pierre/words/mermaid';
+import { Markdown } from '@pierre/words/react';
+import { render } from 'pele';
+import '@pierre/words/styles.css';
+
+const plugins = { mermaid: createMermaidPlugin({ render }) };
 
 export function Message({ text, active }: { text: string; active: boolean }) {
   return (
@@ -88,16 +137,23 @@ try {
 }`
 );
 
-export const WORDS_CORE = docsCodeSnippet(
-  'core.ts',
-  `import { renderToAnsi, renderToHtml } from '@pierre/words';
+export const WORDS_HTML_BYTES = docsCodeSnippet(
+  'html-bytes.ts',
+  `import { renderToHtml } from '@pierre/words';
 
 const source = '# Hello, **world**!';
 const html = new TextDecoder().decode(renderToHtml(source));
-const ansi = renderToAnsi(source, { width: 80 }).slice();
+console.log(html);`
+);
 
-console.log(html);
-process.stdout.write(ansi);`
+export const WORDS_ANSI = docsCodeSnippet(
+  'terminal.ts',
+  `import { renderToAnsi } from '@pierre/words';
+
+const bytes = renderToAnsi('# Hello, **world**!', {
+  width: process.stdout.columns ?? 80,
+});
+process.stdout.write(bytes.slice());`
 );
 
 export const WORDS_FRONTMATTER = docsCodeSnippet(
@@ -129,11 +185,14 @@ export const WORDS_DOC_FILES = {
   wordsInstall: WORDS_INSTALL,
   wordsSkill: WORDS_SKILL,
   wordsReact: WORDS_REACT,
+  wordsIslands: WORDS_ISLANDS,
   wordsHighlights: WORDS_HIGHLIGHTS,
+  wordsMermaid: WORDS_MERMAID,
   wordsHtml: WORDS_HTML,
   wordsDom: WORDS_DOM,
   wordsHooks: WORDS_HOOKS,
-  wordsCore: WORDS_CORE,
+  wordsHtmlBytes: WORDS_HTML_BYTES,
+  wordsAnsi: WORDS_ANSI,
   wordsFrontmatter: WORDS_FRONTMATTER,
   wordsSession: WORDS_SESSION,
 };

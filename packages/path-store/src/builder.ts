@@ -1,7 +1,7 @@
 import {
   appendChildReference,
   createDirectoryChildIndex,
-  createPresortedDirectoryChildIndex,
+  createLazyDirectoryChildIndex,
 } from './child-index';
 import { rebuildDirectoryChildAggregates } from './child-index';
 import {
@@ -39,17 +39,15 @@ export interface BuilderFinishOptions {
 
 type PreparedInputKind = 'prepared' | 'presorted';
 
-const PREPARED_INPUT_KIND = Symbol('pathStorePreparedInputKind');
+// Only inputs prepared in this module can skip shape checks. Keeping the
+// marker off the object also lets React serialize it across an RSC boundary.
+const preparedInputKinds = new WeakMap<object, PreparedInputKind>();
 
-type ValidatedPreparedInput = InternalPreparedInput & {
-  [PREPARED_INPUT_KIND]?: PreparedInputKind;
-};
-
-function attachPreparedInputKind<TValue extends InternalPreparedInput>(
+function rememberPreparedInputKind<TValue extends InternalPreparedInput>(
   value: TValue,
   kind: PreparedInputKind
 ): TValue {
-  (value as ValidatedPreparedInput)[PREPARED_INPUT_KIND] = kind;
+  preparedInputKinds.set(value, kind);
   return value;
 }
 
@@ -165,7 +163,7 @@ export function prepareInput(
   options: PathStoreOptions = {}
 ): InternalPreparedInput {
   const preparedPaths = preparePathEntries(paths, options);
-  return attachPreparedInputKind(
+  return rememberPreparedInputKind(
     {
       paths: preparedPaths.map((entry) => entry.path),
       preparedPaths,
@@ -194,7 +192,7 @@ export function preparePresortedInput(
     }
   }
 
-  return attachPreparedInputKind(
+  return rememberPreparedInputKind(
     {
       paths,
       presortedPaths: paths,
@@ -207,11 +205,10 @@ export function preparePresortedInput(
 export function getPreparedInputEntries(
   preparedInput: import('./public-types').PathStorePreparedInput
 ): readonly PreparedPath[] {
-  const internalPreparedInput =
-    preparedInput as Partial<ValidatedPreparedInput>;
+  const internalPreparedInput = preparedInput as Partial<InternalPreparedInput>;
   const preparedPaths = internalPreparedInput.preparedPaths;
   if (
-    internalPreparedInput[PREPARED_INPUT_KIND] === 'prepared' &&
+    preparedInputKinds.get(preparedInput) === 'prepared' &&
     preparedPaths != null
   ) {
     return preparedPaths;
@@ -227,10 +224,9 @@ export function getPreparedInputEntries(
 export function getPreparedInputPresortedPaths(
   preparedInput: import('./public-types').PathStorePreparedInput
 ): readonly string[] | null {
-  const internalPreparedInput =
-    preparedInput as Partial<ValidatedPreparedInput>;
+  const internalPreparedInput = preparedInput as Partial<InternalPreparedInput>;
   if (
-    internalPreparedInput[PREPARED_INPUT_KIND] === 'presorted' &&
+    preparedInputKinds.get(preparedInput) === 'presorted' &&
     internalPreparedInput.presortedPaths != null
   ) {
     return internalPreparedInput.presortedPaths;
@@ -1033,7 +1029,7 @@ export class PathStoreBuilder {
     // Replace the root's directory index with a presorted-lightweight version
     // so it also skips child-position-map population like all other directories
     // created in this pass.
-    directories.set(0, createPresortedDirectoryChildIndex());
+    directories.set(0, createLazyDirectoryChildIndex());
 
     // Forward pass: create directory indexes and register children.  Node IDs
     // are assigned sequentially during presorted construction, so iterating in
@@ -1053,7 +1049,7 @@ export class PathStoreBuilder {
       }
 
       if (isDirectoryNode(node)) {
-        const dirIndex = createPresortedDirectoryChildIndex();
+        const dirIndex = createLazyDirectoryChildIndex();
         directories.set(nodeId, dirIndex);
 
         // If the next node shares this directory as its parent, the cache

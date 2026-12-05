@@ -28,6 +28,7 @@ UTF-8 input
 | `src/format.wat`                             | Final markup for the HTML renderer             |
 | `src/frontmatter.wat`, `complete.wat`        | YAML frontmatter and unfinished syntax         |
 | `src/math.wat`                               | TeX math to SVG                                |
+| `src/math-none.wat`                          | Replaces `math.wat` in `@pierre/words/no-math` |
 | `tables/`                                    | Entity names, TeX commands, and glyph metrics  |
 | `scripts/build.ts`                           | WAT preprocessor and compiler                  |
 | `lib/`                                       | Wasm loaders, byte APIs, and HTML sessions     |
@@ -142,13 +143,17 @@ reserve output space for batches of text and tags.
 
 With the math option, `$` joins the inline syntax bytes and `$$` the fence
 markers. A `$$` fence has no info string: text after the opening `$$` is its
-first line, and it closes at a line that ends with an unescaped `$$`. It opens
-only when that line comes before a blank line or EOF; one scan answers a whole
-run of `$$` lines. With the option off, `$` starts no block. Streaming
-completion skips closed math and repairs nothing after an opener that can still
-close. A math mark or block copies its TeX to a fixed buffer, because output
-growth can move scratch content. [`math.wat`](./src/math.wat) then parses and
-lays out the formula in one pass, as TeX's appendix G does:
+first line, and it closes at a later line that ends with an unescaped `$$`. It
+opens only when that line comes before a blank line or EOF, and every line up to
+it continues the opener's containers (quote markers, item indents). A lone `$$`
+with nothing after it stays text. Only failed scans are memoized, so each line
+is scanned once. With the option off, `$` starts no block. Streaming completion
+skips closed math and repairs nothing after an opener that can still close, but
+it reads past the opener as the parser does. With math on, a repaired paragraph
+ends in a blank line, so completion text cannot turn a `$$` line into a block. A
+math mark or block copies its TeX to a fixed buffer, because output growth can
+move scratch content. [`math.wat`](./src/math.wat) then parses and lays out the
+formula in one pass, as TeX's appendix G does:
 
 - Atoms collect on a stack until their list ends. Then scripts attach, binary
   operators without operands become ordinary, and inter-atom spaces apply.
@@ -158,7 +163,24 @@ lays out the formula in one pass, as TeX's appendix G does:
   system math font draws them. Delimiters that must grow, radicals, braces, and
   wide accents are SVG paths.
 - Glyph metrics and layout constants come from the MATH table of STIX Two Math
-  (`scripts/gen-math-metrics.py`). The commands are in `tables/math.txt`.
+  (`scripts/gen-math-metrics.py`). The commands are in `tables/math.txt`; the
+  build front-codes them into the node area, and the first formula unpacks them
+  before it takes nodes, so a document without math skips that work. Name groups
+  that do not fit their area, and the macro bodies, go to the second half of the
+  atom area (atoms are 8 bytes, so the first half holds 1024 of them).
+- A macro (`\argmax`, `\bra`, `\TeX`, ...) is TeX in the table that parses in
+  place of the command, so its atoms join the list that reads it. A body with an
+  argument is first copied past the source with the argument's text. The copy is
+  freed after it parses unless a text or color node points into it; the
+  remaining space runs out like the other limits.
+- An infix `\over` is found after its numerator was laid out in the wrong style,
+  so the list is parsed again, and the first pass's nodes are freed. A table of
+  (start, split) pairs lets a numerator parsed again split its inner groups at
+  once, so nested splits cost linear work; once the table is full, a split that
+  would be searched again fails the formula.
+- Font switches (`\bf`, `\rm`, ...) set the letter font until their group ends.
+  STIX Two Math has no bold face, so bold text prints math bold letters, digits
+  and Greek, and strokes other characters.
 
 A formula that overflows the node arena, the atom or cell stacks, 48 levels of
 nesting, or 16,000 bytes of source writes nothing, and the caller shows its
@@ -183,9 +205,17 @@ and renderer bundles; public result types and enumerable string keys stay
 unchanged. Each result still provides independent full HTML through lazy
 getters.
 
-An edit, a changed `incomplete` option, a BOM at the boundary, or a link or
-footnote definition resets the session. Definitions can change earlier output,
-so those documents always render in full.
+With an `allowedHtml` list, an allowed element can stay open across a blank
+line, so block analysis cannot place the boundary alone. It writes an empty
+record at each candidate, and the renderer takes the last one where no allowed
+element is open. Open elements close with their leaf, container, or the
+document, so pending HTML is always balanced and the boundary output matches a
+full render. The host packs the list after the id prefix (control bytes 44 to
+47); without it, none of this runs.
+
+An edit, a changed `incomplete` or `allowedHtml` option, a BOM at the boundary,
+or a link or footnote definition resets the session. Definitions can change
+earlier output, so those documents always render in full.
 
 [`complete.wat`](./src/complete.wat) repairs a display copy of unfinished
 syntax. It never changes the source. It runs after block analysis and looks only
@@ -210,8 +240,8 @@ bits (control byte 26) and the escaped id prefix. Public sessions and
 - A URL hook (`urlTransform`). Wasm then leaves URLs unchecked, and the host
   checks the result of the hook.
 - Element filters, code plugins, and custom code renderers. Wasm then writes
-  each code block in slots: the language, the markup before `<code>`, the
-  `<code>` tag, and the escaped code, each after a NUL. The output holds no
+  each code block in slots: the language and meta, the markup before `<code>`,
+  the `<code>` tag, and the escaped code, each after a NUL. The output holds no
   other NUL, so a single-character search finds every block.
 - Element hooks, which run last on the finished HTML.
 
@@ -239,10 +269,27 @@ can update single lines and add line numbers as they arrive.
 
 The Highlights plugin uses `codeToHtml` for completed fences. An open fence
 keeps one live tokenizer until its fence leaves the pending output. Completed
-output moves forward without a lookup cache for previously rendered code.
+output moves forward without a lookup cache for previously rendered code. A
+language from `registerLanguages` uses it too. The live tokenizer keeps escape
+sequences as text, so an open `ansi` fence renders again with `codeToHtml` on
+each update.
 
 React owns one container for server output, hydration, and later updates. It
 does not reconcile individual Markdown nodes.
+
+For inline islands the host sends a length-prefixed list of opted-in names. The
+inline scanner and the completion pass use the same directive boundaries, so
+incomplete-Markdown repair cannot turn part of a label into a link. The
+formatter receives escaped label and attribute spans, checks the island’s
+payload, and emits inline portal targets inside the surrounding paragraph.
+
+With an island registry, Wasm passes fences whose language starts with `island-`
+to the host formatter. Ordinary closed fences stay in Wasm unless a plugin or
+filter needs their contents. For an accepted island, the formatter emits a
+portal target and text fallback. The DOM patcher keeps the hosts in committed
+blocks and looks for new hosts only in patched blocks whose HTML contains an
+island. When an edit moves an island, the patcher preserves its portal target by
+id so the React component retains its state and context.
 
 ## Constraints
 
@@ -261,8 +308,9 @@ does not reconcile individual Markdown nodes.
 - Limits: 250 container levels, 999 characters per link or footnote label, nine
   digits per ordered-list start, 512 table columns, 255 backticks per code span,
   256 open brackets per leaf, 64 open delimiter runs in the block that
-  completion repairs, 4,096 bytes of escaped id prefix, and 1,073,414,144 bytes
-  (2^30 − 320 KiB) of input.
+  completion repairs, 4,096 bytes shared by the escaped id prefix, the packed
+  `allowedHtml` list, and inline island registry, 32 open allowed elements, and
+  1,073,414,144 bytes (2^30 − 320 KiB) of input.
 - A table closes after a row takes it past 524,288 auto-filled cells, matching
   cmark-gfm. Later lines parse as normal Markdown. Supplied cells do not count
   toward this limit.

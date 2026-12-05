@@ -1,6 +1,8 @@
+import type { Language as HighlightsLanguage } from '@pierre/highlights';
 import type { LanguageRegistration } from 'shiki';
 
 import type {
+  DiffLib,
   DiffsTheme,
   DiffsThemeNames,
   ExtensionFormatMap,
@@ -23,6 +25,7 @@ export interface WorkerRenderingOptions {
   useTokenTransformer: boolean;
   tokenizeMaxLineLength: number;
   lineDiffType: LineDiffTypes;
+  preferredDiffLib?: DiffLib;
   maxLineDiffLength: number;
 }
 
@@ -34,6 +37,9 @@ export interface FileRendererInstance {
     options: RenderFileOptions
   ): unknown;
   onHighlightError(error: unknown): unknown;
+  /** The pool dropped this renderer's queued work. Rerender using the local
+   * highlighter. */
+  onLocalFallback(): unknown;
 }
 
 export interface DiffRendererInstance {
@@ -44,6 +50,9 @@ export interface DiffRendererInstance {
     options: RenderDiffOptions
   ): unknown;
   onHighlightError(error: unknown): unknown;
+  /** The pool dropped this renderer's queued work. Rerender using the local
+   * highlighter. */
+  onLocalFallback(): unknown;
 }
 
 export interface RenderFileRequest {
@@ -78,6 +87,8 @@ export interface InitializeWorkerRequest {
 export interface ResolvedLanguage {
   name: Exclude<SupportedLanguages, 'text'>;
   data: LanguageRegistration[];
+  /** A lexer from `registerCustomLanguage(name, loader, files, 'highlights')`. */
+  highlights?: HighlightsLanguage;
 }
 
 export interface SetRenderOptionsWorkerRequest {
@@ -149,19 +160,22 @@ export type WorkerResponse =
 export interface WorkerPoolOptions {
   /**
    * Factory function that creates a new Web Worker instance for the pool.
-   * This is called once per worker in the pool during initialization.
+   * Called for the initial workers and their replacements. Do not perform any
+   * additional side effects in this function other than creating a worker
+   * instance.
    */
   workerFactory: () => Worker;
 
   /**
    * Number of workers to create in the pool.
-   * @default 8
+   * Defaults to one fewer than the reported logical processor count,
+   * with a minimum of 1 and a maximum of 3. Uses 1 if the count is unavailable.
    */
   poolSize?: number;
 
   /**
-   * Maximum time to wait for the worker pool to initialize, in milliseconds.
-   * @default 10000
+   * Timeout in milliseconds for initializing a worker.
+   * @default 5000
    */
   workerInitializationTimeout?: number;
 
@@ -171,8 +185,8 @@ export interface WorkerPoolOptions {
    * as an uncaught error.
    *
    * Script load failures may provide a plain Event without message or error;
-   * uncaught exceptions provide an ErrorEvent. If initialization fails, the
-   * pool stops its workers and components highlight on the main thread.
+   * uncaught exceptions provide an ErrorEvent. Components highlight on the
+   * main thread if every worker slot fails to start.
    *
    * Several workers can report the same script load failure. Track errors in
    * this callback if your application should report that failure only once.
@@ -262,8 +276,13 @@ export type AllWorkerTasks =
 
 export interface WorkerStats {
   managerState: 'waiting' | 'initializing' | 'initialized';
+  /** The pool fell back to local highlighting after all worker slots failed. */
   workersFailed: boolean;
+  configuredWorkers: number;
   totalWorkers: number;
+  readyWorkers: number;
+  retryingWorkerSlots: number;
+  failedWorkerSlots: number;
   busyWorkers: number;
   queuedTasks: number;
   activeTasks: number;

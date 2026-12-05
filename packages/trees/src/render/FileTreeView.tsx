@@ -11,7 +11,7 @@ import {
 } from 'preact/hooks';
 
 import { Icon } from '../components/Icon';
-import { MiddleTruncate, Truncate } from '../components/OverflowText';
+import { MiddleTruncate } from '../components/OverflowText';
 import {
   CONTEXT_MENU_SLOT_NAME,
   CONTEXT_MENU_TRIGGER_TYPE,
@@ -73,6 +73,12 @@ import {
   type FileTreeRowClickMode,
 } from './rowClickPlan';
 
+// Preserve spaces in labels without letting line breaks create extra rows.
+// Accessible names, path keys and rename values still use the original text.
+function singleLineName(name: string): string {
+  return name.replace(/\r\n?|\n/g, ' ');
+}
+
 function formatFlattenedSegments(
   row: FileTreeVisibleRow,
   renameInput: JSX.Element | null = null,
@@ -85,29 +91,29 @@ function formatFlattenedSegments(
   }
 
   return (
-    <span data-item-flattened-subitems>
-      {segments.map((segment, index) => {
-        const isLast = index === segments.length - 1;
-        return (
-          <Fragment key={segment.path}>
-            <span
-              data-item-flattened-subitem={segment.path}
-              data-item-flattened-subitem-drag-target={
-                dragTargetFlattenedSegmentPath === segment.path
-                  ? 'true'
-                  : undefined
-              }
-            >
-              {isLast && renameInput != null ? (
-                renameInput
-              ) : (
-                <Truncate>{segment.name}</Truncate>
-              )}
-            </span>
-            {index < segments.length - 1 ? ' / ' : ''}
-          </Fragment>
-        );
-      })}
+    <span data-item-flattened-path>
+      <span data-item-flattened-subitems>
+        {segments.map((segment, index) => {
+          const isLast = index === segments.length - 1;
+          return (
+            <Fragment key={segment.path}>
+              <span
+                data-item-flattened-subitem={segment.path}
+                data-item-flattened-subitem-drag-target={
+                  dragTargetFlattenedSegmentPath === segment.path
+                    ? 'true'
+                    : undefined
+                }
+              >
+                {isLast && renameInput != null
+                  ? renameInput
+                  : singleLineName(segment.name)}
+              </span>
+              {isLast ? null : '/'}
+            </Fragment>
+          );
+        })}
+      </span>
     </span>
   );
 }
@@ -119,13 +125,67 @@ function getFileTreeRowPath(row: FileTreeVisibleRow): string {
     : row.path;
 }
 
+// Browsers insert spaces between flex items when deriving an accessible
+// name. Name the row once so changing the truncation layout can't introduce
+// spaces inside a filename or around a path separator.
 function getFileTreeRowAriaLabel(row: FileTreeVisibleRow): string {
   const flattenedSegments = row.flattenedSegments;
   if (flattenedSegments == null || flattenedSegments.length === 0) {
     return row.name;
   }
 
-  return flattenedSegments.map((segment) => segment.name).join(' / ');
+  return flattenedSegments.map((segment) => segment.name).join('/');
+}
+
+// Text a screen reader should hear for a row decoration. A row's `aria-label`
+// replaces its contents as the accessible name, so decorations are otherwise
+// never announced. Prefers the decoration's `title` (the tooltip sighted users
+// see) and falls back to its visible `text`. Icon-only decorations without a
+// title have nothing meaningful to announce.
+function getRowDecorationAccessibleText(
+  decoration: FileTreeRowDecoration | null
+): string | null {
+  if (decoration == null) {
+    return null;
+  }
+
+  const title = decoration.title?.trim() ?? '';
+  if (title !== '') {
+    return title;
+  }
+
+  if ('text' in decoration) {
+    const text = decoration.text.trim();
+    return text === '' ? null : text;
+  }
+
+  return null;
+}
+
+// Accessible name for a tree row: the row's name followed by its custom
+// decoration and built-in git status, e.g. "index.ts, Git status: modified".
+function getFileTreeRowAccessibleName(
+  row: FileTreeVisibleRow,
+  customDecoration: FileTreeRowDecoration | null,
+  gitStatus: GitStatus | null,
+  containsGitChange: boolean,
+  labels: FileTreeLabels
+): string {
+  let name = getFileTreeRowAriaLabel(row);
+  const decoration = getRowDecorationAccessibleText(customDecoration);
+  if (decoration != null) name += `, ${decoration}`;
+
+  if (gitStatus != null) {
+    const title = labels.gitStatusTitles[gitStatus];
+    if (title !== '') name += `, ${title}`;
+  }
+
+  // An ignored folder has no status letter to take precedence over the dot.
+  if (containsGitChange && (gitStatus == null || gitStatus === 'ignored')) {
+    if (labels.containsGitStatusTitle !== '')
+      name += `, ${labels.containsGitStatusTitle}`;
+  }
+  return name;
 }
 
 type FileTreeViewLayoutState = {
@@ -410,14 +470,12 @@ function getBuiltInGitStatusDecoration(
 ): FileTreeRowDecoration | null {
   if (gitStatus != null) {
     const label = GIT_STATUS_LABEL[gitStatus];
-    if (label == null) {
-      return null;
+    if (label != null) {
+      return {
+        text: label,
+        title: labels.gitStatusTitles[gitStatus],
+      };
     }
-
-    return {
-      text: label,
-      title: labels.gitStatusTitles[gitStatus],
-    };
   }
 
   if (containsGitChange) {
@@ -430,8 +488,10 @@ function getBuiltInGitStatusDecoration(
   return null;
 }
 
+// Walk canonical parents because flattening omits intermediate directories
+// from the visible row's ancestor list. Stop at the first cached parent.
 function getInheritedIgnoredGitStatus(
-  ancestorPaths: readonly string[],
+  path: string,
   ignoredDirectoryPaths: ReadonlySet<string> | undefined,
   ignoredInheritanceCache: Map<string, boolean>
 ): GitStatus | null {
@@ -440,8 +500,11 @@ function getInheritedIgnoredGitStatus(
   }
 
   const visitedAncestors: string[] = [];
-  for (let index = ancestorPaths.length - 1; index >= 0; index -= 1) {
-    const ancestorPath = ancestorPaths[index];
+  let end = path.endsWith('/') ? path.length - 1 : path.length;
+  while (end > 0) {
+    end = path.lastIndexOf('/', end - 1);
+    if (end < 0) break;
+    const ancestorPath = path.slice(0, end + 1);
     const cached = ignoredInheritanceCache.get(ancestorPath);
     if (cached != null) {
       for (const visitedAncestor of visitedAncestors) {
@@ -843,6 +906,7 @@ function renderFileTreeRowContent(
     customDecoration = null,
     decorationLaneEnabled = false,
     dragTargetFlattenedSegmentPath = null,
+    nameTruncationPriority,
     gitDecoration = null,
     gitLaneActive = false,
     renameInput = null,
@@ -852,6 +916,7 @@ function renderFileTreeRowContent(
     customDecoration?: FileTreeRowDecoration | null;
     decorationLaneEnabled?: boolean;
     dragTargetFlattenedSegmentPath?: string | null;
+    nameTruncationPriority?: FileTreeViewProps['nameTruncationPriority'];
     gitDecoration?: FileTreeRowDecoration | null;
     gitLaneActive?: boolean;
     renameInput?: JSX.Element | null;
@@ -875,7 +940,13 @@ function renderFileTreeRowContent(
       ) : null}
       <div data-item-section="icon">
         {row.kind === 'directory' ? (
-          <Icon {...resolveIcon('file-tree-icon-chevron')} />
+          <Icon
+            {...resolveIcon(
+              'file-tree-icon-chevron',
+              targetPath,
+              row.isExpanded
+            )}
+          />
         ) : (
           <Icon {...resolveIcon('file-tree-icon-file', targetPath)} />
         )}
@@ -888,18 +959,22 @@ function renderFileTreeRowContent(
               dragTargetFlattenedSegmentPath
             )
           : (renameInput ?? (
-              <MiddleTruncate minimumLength={5} split="extension">
-                {row.name}
+              <MiddleTruncate
+                minimumLength={5}
+                split="extension"
+                priority={nameTruncationPriority}
+              >
+                {singleLineName(row.name)}
               </MiddleTruncate>
             ))}
+        {decorationLaneEnabled ? (
+          <div data-item-section="decoration">
+            {customDecoration != null
+              ? renderRowDecoration(customDecoration, resolveIcon)
+              : null}
+          </div>
+        ) : null}
       </div>
-      {decorationLaneEnabled ? (
-        <div data-item-section="decoration">
-          {customDecoration != null
-            ? renderRowDecoration(customDecoration, resolveIcon)
-            : null}
-        </div>
-      ) : null}
       {gitLaneActive ? (
         <div data-item-section="git">
           {renderRowDecoration(gitDecoration, resolveIcon)}
@@ -927,6 +1002,7 @@ type FileTreeRenderedRowMode = FileTreeRowClickMode;
 // flow paths can share the same logical invariants by passing in a frame
 // with a different `registerButton` target.
 type FileTreeRenderRowFrame = {
+  nameTruncationPriority: FileTreeViewProps['nameTruncationPriority'];
   controller: FileTreeController;
   renameView: ReturnType<FileTreeController[typeof FILE_TREE_RENAME_VIEW]>;
   visualFocusPath: string | null;
@@ -1037,7 +1113,7 @@ function renderStyledRow(
   const effectiveGitStatus =
     ownGitStatus ??
     getInheritedIgnoredGitStatus(
-      row.ancestorPaths,
+      targetPath,
       ignoredGitDirectories,
       ignoredInheritanceCache
     );
@@ -1075,6 +1151,7 @@ function renderStyledRow(
       />
     );
   const rowContent = renderFileTreeRowContent(row, resolveIcon, {
+    nameTruncationPriority: frame.nameTruncationPriority,
     actionLaneEnabled,
     customDecoration,
     decorationLaneEnabled,
@@ -1085,7 +1162,13 @@ function renderStyledRow(
     showDecorativeActionAffordance,
   });
   const attributeProps = computeFileTreeRowElementAttributes({
-    ariaLabel: getFileTreeRowAriaLabel(row),
+    ariaLabel: getFileTreeRowAccessibleName(
+      row,
+      customDecoration,
+      effectiveGitStatus,
+      containsGitChange,
+      labels
+    ),
     domId: row.isFocused
       ? getFileTreeFocusedRowDomId(instanceId, targetPath, isParked)
       : undefined,
@@ -1242,6 +1325,8 @@ export function FileTreeView({
   searchFakeFocus = false,
   slotHost,
   stickyFolders = false,
+  flattenedSegmentsTruncation,
+  nameTruncationPriority,
   initialViewportHeight = FILE_TREE_DEFAULT_VIEWPORT_HEIGHT,
 }: FileTreeViewProps): JSX.Element {
   'use no memo';
@@ -1292,7 +1377,10 @@ export function FileTreeView({
   const touchLongPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null
   );
-  const ignoredInheritanceCache = useMemo(() => new Map<string, boolean>(), []);
+  const ignoredInheritanceCache = useMemo(
+    () => new Map<string, boolean>(),
+    [ignoredGitDirectories]
+  );
   const [, setControllerRevision] = useState(0);
   // Persists across re-subscribes of the controller-subscription effect so the
   // genuine initial snapshot is suppressed only once per component instance.
@@ -3682,6 +3770,7 @@ export function FileTreeView({
   // for where each ref is registered, which is the invariant sticky reuse
   // depends on.
   const flowRowFrame: FileTreeRenderRowFrame = {
+    nameTruncationPriority,
     contextHoverPath: visualContextHoverPath,
     contextMenuButtonTriggerEnabled,
     contextMenuButtonVisibility,
@@ -3737,6 +3826,7 @@ export function FileTreeView({
           : undefined
       }
       data-file-tree-has-git-lane={gitLaneActive ? 'true' : undefined}
+      data-flattened-truncation={flattenedSegmentsTruncation}
       data-file-tree-virtualized-root="true"
       onDragLeave={dragAndDropEnabled ? handleTreeDragLeave : undefined}
       onDragOver={dragAndDropEnabled ? handleTreeDragOver : undefined}
@@ -3765,6 +3855,7 @@ export function FileTreeView({
             ref={searchInputRef}
             aria-activedescendant={activeDescendantId}
             aria-controls={treeDomId}
+            aria-label={labels.searchAriaLabel}
             placeholder={labels.searchPlaceholder}
             data-file-tree-search-input
             data-file-tree-search-input-fake-focus={
@@ -3778,8 +3869,9 @@ export function FileTreeView({
               // has focused or typed, the normal close-on-blur behavior
               // resumes.
               if (
-                searchBlurBehavior === 'retain' &&
-                !searchInputUserInteractedRef.current
+                searchBlurBehavior === 'keep' ||
+                (searchBlurBehavior === 'retain' &&
+                  !searchInputUserInteractedRef.current)
               ) {
                 return;
               }

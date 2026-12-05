@@ -21,6 +21,9 @@
       "path": "packages/path-store-wat/tsconfig.json"
     },
     {
+      "path": "packages/patches/tsconfig.json"
+    },
+    {
       "path": "packages/path-store/tsconfig.json"
     },
     {

@@ -164,6 +164,10 @@ export interface FileTreeRenderOptions {
   itemHeight?: number;
   overscan?: number;
   stickyFolders?: boolean;
+  /** Side of a name to preserve first. Defaults to 'end' (the extension, when present). */
+  nameTruncationPriority?: 'start' | 'end';
+  /** Shorten each folder equally (default), shorten parents first, or clip the whole path at the end. */
+  flattenedSegmentsTruncation?: 'per-segment' | 'keep-last' | 'end';
 }
 
 export type FileTreeScrollOffset = 'top' | 'center' | 'nearest';
@@ -178,15 +182,9 @@ export type FileTreeSearchMode =
   | 'collapse-non-matches'
   | 'hide-non-matches';
 
-// Controls what happens to the search session when the search input loses
-// focus. `'close'` (the default, and the legacy behavior) clears the query and
-// closes the search session as soon as the input is blurred. `'retain'` keeps
-// the current query and leaves the session open, so the filter stays applied
-// until the caller explicitly closes it (via Escape, Enter, or a programmatic
-// `closeSearch()`). `'retain'` is useful for trees mounted with an
-// `initialSearchQuery` that should survive concurrent siblings stealing focus
-// during mount.
-export type FileTreeSearchBlurBehavior = 'close' | 'retain';
+// On blur, 'close' ends search, 'retain' protects the initial query until
+// interaction, and 'keep' leaves the filter active even after typing.
+export type FileTreeSearchBlurBehavior = 'close' | 'retain' | 'keep';
 
 export type FileTreeSearchChangeListener = (value: string | null) => void;
 
@@ -249,6 +247,8 @@ export interface FileTreeRenamingConfig {
 export interface FileTreeLabels {
   /** Placeholder of the built-in search input. */
   searchPlaceholder: string;
+  /** Accessible name of the built-in search input. */
+  searchAriaLabel?: string;
   /** Accessible name of the row action button that opens the context menu. */
   contextMenuTrigger: string;
   /** Accessible name of the inline rename input, given the row's name. */

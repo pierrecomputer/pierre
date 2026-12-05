@@ -1,5 +1,5 @@
+import { createTwoFilesPatch } from '@pierre/patches';
 import { afterAll, describe, expect, spyOn, test } from 'bun:test';
-import { createTwoFilesPatch } from 'diff';
 
 import {
   DEFAULT_HIGHLIGHTER,
@@ -12,12 +12,16 @@ import type {
   FileContents,
   FileDiffLoadedFiles,
   FileDiffMetadata,
-  HighlightedToken,
 } from '../src/types';
 import { composeCacheKey } from '../src/utils/composeCacheKey';
 import type { WorkerPoolManager } from '../src/worker';
 import { installDom, wait } from './domHarness';
-import { createEditorInstance } from './editorTestUtils';
+import {
+  applySessionEdits,
+  createEditorInstance,
+  createTextDocumentFromLines,
+  lineEdit,
+} from './editorTestUtils';
 import { assertDefined, createDeferred } from './testUtils';
 
 afterAll(async () => {
@@ -64,12 +68,6 @@ class TestFileDiff extends FileDiff<undefined> {
   }
 }
 
-function makeDirtyLines(
-  edits: ReadonlyArray<[number, string]>
-): Map<number, HighlightedToken[]> {
-  return new Map(edits.map(([line, text]) => [line, [[0, '', text]]]));
-}
-
 function createPrimeWorkerManager(): {
   primeDeferred: ReturnType<typeof createDeferred<void>>;
   primedDiffs: FileDiffMetadata[];
@@ -98,12 +96,10 @@ function createPrimeWorkerManager(): {
       return undefined;
     },
     highlightDiffAST() {},
-    initialize() {
-      return Promise.resolve();
+    renderWhenLocalThemeLoads() {
+      return false;
     },
-    isInitialized() {
-      return true;
-    },
+    cancelLocalThemeRender() {},
     isWorkingPool() {
       return true;
     },
@@ -326,6 +322,7 @@ describe('FileDiff partial hydration', () => {
     const instance = new TestFileDiff({
       disableErrorHandling: true,
       disableFileHeader: true,
+      useTokenTransformer: true,
       loadDiffFiles: (fileDiff) => {
         expect(fileDiff).toBe(partial);
         return deferred.promise;
@@ -341,7 +338,7 @@ describe('FileDiff partial hydration', () => {
       });
       expect(() =>
         instance.__attachEditor(createEditorInstance('file-diff'))
-      ).toThrow('a complete diff is required before editing');
+      ).toThrow('the component is not ready to edit');
       const readyForEditing = instance.prepareForEditing();
 
       const partialSession = instance.getWorkingDiffForTest();
@@ -391,6 +388,7 @@ describe('FileDiff partial hydration', () => {
     const instance = new TestFileDiff({
       disableErrorHandling: true,
       disableFileHeader: true,
+      useTokenTransformer: true,
       loadDiffFiles: () => deferred.promise,
     });
     let detach: ReturnType<TestFileDiff['__attachEditor']> | undefined;
@@ -419,8 +417,15 @@ describe('FileDiff partial hydration', () => {
       expect(editSessionDiff).not.toBe(replacement);
       expect(editSessionDiff?.cacheKey).toBeUndefined();
       expect(editSessionDiff?.additionLines).toBe(replacement.additionLines);
+      const sessionDocument = createTextDocumentFromLines<'file-diff'>(
+        'file-diff',
+        replacement.additionLines,
+        'inmemory://file-diff-partial'
+      );
       expect(() =>
-        instance.updateRenderCache(makeDirtyLines([[0, 'edited']]), 'light')
+        applySessionEdits(instance, sessionDocument, [
+          lineEdit(sessionDocument, 0, 'edited'),
+        ])
       ).not.toThrow();
       expect(editSessionDiff?.additionLines[0]).toBe('edited\n');
       expect(replacement.additionLines[0]).toBe('replacement\n');
@@ -452,6 +457,7 @@ describe('FileDiff partial hydration', () => {
     const instance = new TestFileDiff({
       disableErrorHandling: true,
       disableFileHeader: true,
+      useTokenTransformer: true,
       loadDiffFiles: (fileDiff) => {
         loadCalls++;
         expect(fileDiff).toBe(partial);
@@ -514,6 +520,7 @@ describe('FileDiff partial hydration', () => {
     const instance = new TestFileDiff({
       disableErrorHandling: true,
       disableFileHeader: true,
+      useTokenTransformer: true,
       loadDiffFiles: (fileDiff) => {
         expect(fileDiff).toBe(partial);
         return deferred.promise;
@@ -550,7 +557,14 @@ describe('FileDiff partial hydration', () => {
       expect(partial.additionLines).toBe(partial.deletionLines);
       const hydratedBaseBefore = structuredClone(partial);
 
-      instance.updateRenderCache(makeDirtyLines([[0, 'ALPHA']]), 'light');
+      const renameDocument = createTextDocumentFromLines<'file-diff'>(
+        'file-diff',
+        hydratedSession.additionLines,
+        'inmemory://file-diff-rename'
+      );
+      applySessionEdits(instance, renameDocument, [
+        lineEdit(renameDocument, 0, 'ALPHA'),
+      ]);
 
       expect(instance.getRendererDiffForTest()).toBe(hydratedSession);
       expect(hydratedSession.additionLines).not.toBe(
@@ -707,12 +721,10 @@ describe('FileDiff partial hydration', () => {
           return undefined;
         },
         highlightDiffAST() {},
-        initialize() {
-          return Promise.resolve();
+        renderWhenLocalThemeLoads() {
+          return false;
         },
-        isInitialized() {
-          return true;
-        },
+        cancelLocalThemeRender() {},
         isWorkingPool() {
           return true;
         },
