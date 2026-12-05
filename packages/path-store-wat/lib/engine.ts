@@ -59,7 +59,6 @@ export interface EngineExports {
   compact(): void;
   compareSiblings(a: number, b: number): number;
   configure(flatten: number, defaultExpansion: number, hostSort: number): void;
-  countLines(ptr: number, len: number): number;
   createFile(parent: number, ptr: number, len: number): number;
   deepestExistingDir(ptr: number, len: number): number;
   defaultExpansion(): number;
@@ -139,13 +138,45 @@ export function initializeWasm<T>(initialize: () => T): T {
   }
 }
 
-const encoder = new TextEncoder();
-const decoder = new TextDecoder();
+// LF separates internal records, and UTF-8 cannot represent a lone surrogate.
+// Escape those code units and the marker itself. The non-ASCII marker routes
+// sort comparisons through the host, which compares the original JS strings.
+const NON_ASCII_ESCAPES = /[\ud800-\udfff\ue000]/u;
+
+function escapePath(path: string): string {
+  // Keep the LF test separate so the Unicode regexp can skip one-byte strings.
+  return path.includes('\n') || NON_ASCII_ESCAPES.test(path)
+    ? path.replace(
+        /[\n\ud800-\udfff\ue000]/gu,
+        (unit) => '\ue000' + unit.charCodeAt(0).toString(16).padStart(4, '0')
+      )
+    : path;
+}
+
+function unescapePath(path: string): string {
+  return path.includes('\ue000')
+    ? path.replace(/\ue000([0-9a-f]{4})/g, (_, hex: string) =>
+        String.fromCharCode(Number.parseInt(hex, 16))
+      )
+    : path;
+}
+
+// The module uses signed i32 addresses. Check before coercion at the Wasm
+// call boundary, even for a single unusually long path.
+function utf8Capacity(text: string): number {
+  const capacity = text.length * 3 + 1;
+  if (capacity > 0x7fffffff - 64) {
+    throw new RangeError('Path is too large for the WebAssembly store');
+  }
+  return capacity;
+}
 
 export class Engine {
   readonly exports: EngineExports;
   readonly memory: WebAssembly.Memory;
 
+  readonly #encoder = new TextEncoder();
+  readonly #decoder = new TextDecoder('utf-8', { ignoreBOM: true });
   #buffer: ArrayBuffer;
   #u8: Uint8Array;
   #ctl: Int32Array;
@@ -248,68 +279,76 @@ export class Engine {
     if (view.length === 0) {
       return [];
     }
-    const text = decoder.decode(view);
+    const text = this.#decoder.decode(view);
     const result = text.split('\n');
     if (text.endsWith('\n')) {
       result.pop();
     }
+    if (text.includes('\ue000')) {
+      for (let index = 0; index < result.length; index++) {
+        result[index] = unescapePath(result[index]);
+      }
+    }
     return result;
   }
 
-  /** Decode the bytes `nodePath`/`listPaths` left in `out`. */
+  /** Decode a single segment or complete path after separating records. */
+  decodePath(bytes: Uint8Array): string {
+    return unescapePath(this.#decoder.decode(bytes));
+  }
+
   outText(): string {
-    return decoder.decode(this.u8(ArrayId.out));
+    return this.decodePath(this.u8(ArrayId.out));
   }
 
   /**
    * Encode a path into scratch for a lookup-style call. Returns the address
    * and byte length; valid until the next call that allocates.
    */
-  encodeScratch(text: string): { len: number; ptr: number } {
-    const ptr = this.exports.scratchBegin(text.length * 3 + 1);
+  encodeScratch(path: string): { len: number; ptr: number } {
+    const text = escapePath(path);
+    const capacity = utf8Capacity(text);
+    const ptr = this.exports.scratchBegin(capacity);
     this.sync();
-    const len = encoder.encodeInto(
+    const len = this.#encoder.encodeInto(
       text,
-      this.#u8.subarray(ptr, ptr + text.length * 3)
+      this.#u8.subarray(ptr, ptr + capacity)
     ).written;
     return { len, ptr };
   }
 
   /**
-   * Write newline-joined paths into a fresh input block. Paths are joined in
-   * chunks before encoding: one `encodeInto` per path pays ~50-70 ns of call
-   * overhead, while a single join of a million paths builds a huge string
-   * V8 has to flatten first. Chunks of 1024 sit between the two.
+   * Reuse one input block across the build. Joining small batches amortizes
+   * encodeInto overhead without reserving the worst-case UTF-8 size of the
+   * entire list. Terminate every record so an empty final name survives.
    */
-  writeInputPaths(paths: readonly string[]): { len: number; ptr: number } {
-    let byteLength = 0;
-    for (let index = 0; index < paths.length; index += 1) {
-      byteLength += paths[index].length * 3 + 1;
+  writeInputPaths(
+    paths: readonly string[],
+    consume: (ptr: number, len: number) => void
+  ): void {
+    const batch: string[] = [];
+    for (let index = 0; index < paths.length; ) {
+      batch.length = 0;
+      let size = 0;
+      while (index < paths.length && batch.length < INPUT_CHUNK) {
+        const path = escapePath(paths[index++]);
+        batch.push(path);
+        size += path.length;
+        if (size >= 256 * 1024) {
+          break;
+        }
+      }
+      const chunk = batch.join('\n');
+      const capacity = utf8Capacity(chunk);
+      const ptr = this.exports.inputBegin(capacity);
+      this.sync();
+      const len = this.#encoder.encodeInto(
+        chunk,
+        this.#u8.subarray(ptr, ptr + capacity)
+      ).written;
+      this.#u8[ptr + len] = 10;
+      consume(ptr, len + 1);
     }
-    const ptr = this.exports.inputBegin(byteLength);
-    this.sync();
-    const target = this.#u8;
-    let at = ptr;
-    for (let index = 0; index < paths.length; index += INPUT_CHUNK) {
-      const chunk = paths.slice(index, index + INPUT_CHUNK).join('\n');
-      at += encoder.encodeInto(chunk, target.subarray(at)).written;
-      target[at] = 10;
-      at += 1;
-    }
-    const len = paths.length === 0 ? 0 : at - ptr - 1;
-    return { len, ptr };
-  }
-
-  /** Copy caller-provided UTF-8 path bytes into a fresh input block. */
-  writeInputBytes(bytes: Uint8Array): { len: number; ptr: number } {
-    let len = bytes.length;
-    while (len > 0 && bytes[len - 1] === 10) {
-      len -= 1;
-    }
-    const ptr = this.exports.inputBegin(len);
-    this.sync();
-    this.#u8.set(bytes.subarray(0, len), ptr);
-    return { len, ptr };
   }
 
   /**
@@ -322,12 +361,12 @@ export class Engine {
     const len = this.i32(ArrayId.segLen)[segmentId] & SEG_LEN_MASK;
     if (this.exports.segmentsAscii() !== 0) {
       if (off + len > this.#arenaText.length) {
-        this.#arenaText = decoder.decode(this.u8(ArrayId.segBytes));
+        this.#arenaText = this.#decoder.decode(this.u8(ArrayId.segBytes));
       }
       return this.#arenaText.slice(off, off + len);
     }
     const start = this.base(ArrayId.segBytes) + off;
-    return decoder.decode(this.#u8.subarray(start, start + len));
+    return this.decodePath(this.#u8.subarray(start, start + len));
   }
 
   /** Forget the decoded arena after the segment table was rebuilt. */

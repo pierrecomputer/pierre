@@ -123,7 +123,8 @@
     (local.set $table (call $base (i32.const $A.segHash)))
     (local.set $mask (i32.sub (local.get $size) (i32.const 1)))
     (local.set $n (call $len (i32.const $A.segOff)))
-    (local.set $id (i32.const 1))
+    ;; Segment zero is the empty name. It can occur inside a path too.
+    (local.set $id (i32.const 0))
     (block $done
       (loop $each
         (br_if $done (i32.ge_u (local.get $id) (local.get $n)))

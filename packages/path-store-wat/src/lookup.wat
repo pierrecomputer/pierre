@@ -51,16 +51,27 @@
   (func $chBuilt (result i32)
     (i32.ne (call $cap (i32.const $A.chHash)) (i32.const 0)))
 
-  ;; insert without duplicate checks (table is known to have room)
+  ;; Presorted input can contain a file and directory with the same name.
+  ;; Like the JS directory Map, keep both rows but resolve only the last
+  ;; sibling. Removing it must not resurrect the first on the next rehash.
+  (const $F.shadowed 128)
+
   (func $chInsertRaw (param $table i32) (param $mask i32) (param $id i32)
-    (local $slot i32) (local $v i32)
-    (local.set $slot (i32.and (call $chSlotHash (call $parentOf (local.get $id)) (call $nameOf (local.get $id))) (local.get $mask)))
+    (local $slot i32) (local $v i32) (local $parent i32) (local $name i32) (local $other i32)
+    (local.set $parent (call $parentOf (local.get $id)))
+    (local.set $name (call $nameOf (local.get $id)))
+    (local.set $slot (i32.and (call $chSlotHash (local.get $parent) (local.get $name)) (local.get $mask)))
     (loop $probe
       (local.set $v (i32.load (i32.add (local.get $table) (i32.shl (local.get $slot) (i32.const 2)))))
       (if (i32.gt_s (local.get $v) (i32.const 0))
         (then
-          (local.set $slot (i32.and (i32.add (local.get $slot) (i32.const 1)) (local.get $mask)))
-          (br $probe))))
+          (local.set $other (i32.sub (local.get $v) (i32.const 1)))
+          (if (i32.and (i32.eq (call $parentOf (local.get $other)) (local.get $parent))
+                       (i32.eq (call $nameOf (local.get $other)) (local.get $name)))
+            (then (call $addFlag (local.get $other) (i32.const $F.shadowed)))
+            (else
+              (local.set $slot (i32.and (i32.add (local.get $slot) (i32.const 1)) (local.get $mask)))
+              (br $probe))))))
     (i32.store (i32.add (local.get $table) (i32.shl (local.get $slot) (i32.const 2))) (i32.add (local.get $id) (i32.const 1))))
 
   ;; (re)build the table from every live node
@@ -81,7 +92,7 @@
     (block $done
       (loop $each
         (br_if $done (i32.ge_u (local.get $i) (local.get $n)))
-        (if (i32.eqz (call $hasFlag (local.get $i) (i32.const $F.removed)))
+        (if (i32.eqz (call $hasFlag (local.get $i) (i32.or (i32.const $F.removed) (i32.const $F.shadowed))))
           (then
             (call $chInsertRaw (local.get $table) (local.get $mask) (local.get $i))
             (local.set $used (i32.add (local.get $used) (i32.const 1)))))
@@ -121,7 +132,8 @@
     (local.set $d (call $descAddr (i32.const $A.chHash)))
     (if (i32.ge_u (i32.shl (i32.add (i32.load offset=$D.len (local.get $d)) (i32.const 1)) (i32.const 1))
                   (i32.load offset=$D.cap (local.get $d)))
-      (then (call $chRebuild) (local.set $d (call $descAddr (i32.const $A.chHash)))))
+      ;; The newly linked node is already live and included in the rebuild.
+      (then (call $chRebuild) (return)))
     (call $chInsertRaw (i32.load offset=$D.base (local.get $d))
       (i32.sub (i32.load offset=$D.cap (local.get $d)) (i32.const 1)) (local.get $id))
     (i32.store offset=$D.len (local.get $d) (i32.add (i32.load offset=$D.len (local.get $d)) (i32.const 1))))

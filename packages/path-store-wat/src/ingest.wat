@@ -114,32 +114,10 @@
 
   ;; --- fresh store ---------------------------------------------------------
 
-  ;; count '\n' bytes with 8-byte SWAR steps
-  (func $countLines (param $ptr i32) (param $len i32) (result i32)
-    (local $end i32) (local $n i32) (local $w i64)
-    (local.set $end (i32.add (local.get $ptr) (i32.and (local.get $len) (i32.const -8))))
-    (block $done
-      (loop $words
-        (br_if $done (i32.ge_u (local.get $ptr) (local.get $end)))
-        (local.set $w (i64.xor (i64.load (local.get $ptr)) (i64.const 0x0a0a0a0a0a0a0a0a)))
-        (local.set $n (i32.add (local.get $n) (i32.wrap_i64 (i64.popcnt
-          (i64.and (i64.and (i64.sub (local.get $w) (i64.const 0x0101010101010101))
-                            (i64.xor (local.get $w) (i64.const -1)))
-                   (i64.const 0x8080808080808080))))))
-        (local.set $ptr (i32.add (local.get $ptr) (i32.const 8)))
-        (br $words)))
-    (local.set $end (i32.add (local.get $end) (i32.and (local.get $len) (i32.const 7))))
-    (block $done2
-      (loop $bytes
-        (br_if $done2 (i32.ge_u (local.get $ptr) (local.get $end)))
-        (local.set $n (i32.add (local.get $n) (i32.eq (i32.load8_u (local.get $ptr)) (i32.const 10))))
-        (local.set $ptr (i32.add (local.get $ptr) (i32.const 1)))
-        (br $bytes)))
-    (local.get $n))
-
-  ;; size the tables for roughly $lines paths; the heap was reset by the
-  ;; host before it wrote any input block
+  ;; Size the tables once for the entire stream of paths.
   (func $storeInit (param $lines i32)
+    ;; Bound line counts before computing initial capacities and hash sizes.
+    (if (i32.gt_u (local.get $lines) (i32.const 16777216)) (then (unreachable)))
     (global.set $activeNodeCount (i32.const 0))
     (global.set $collapsedOverrides (i32.const 0))
     (global.set $collapseNewDirs (i32.const 0))
@@ -154,12 +132,14 @@
     (global.set $activeNodeCount (i32.const 0))
     (drop (call $pushDir (i32.const 0))))
 
-  ;; reserve $len bytes of input (plus overread slack) and return the address
+  ;; Retain the last input record as a prefix for the next ingest call.
+  ;; arrReserve copies that prefix if the reusable input block has to grow.
   (func $inputBegin (param $len i32) (result i32)
-    (call $arrInit (i32.const $A.input) (i32.const 0) (i32.add (local.get $len) (i32.const 64)))
-    (call $setLen (i32.const $A.input) (local.get $len))
-    (memory.fill (i32.add (call $base (i32.const $A.input)) (local.get $len)) (i32.const 0) (i32.const 64))
-    (call $base (i32.const $A.input)))
+    (local $prefix i32)
+    (local.set $prefix (call $len (i32.const $A.input)))
+    (call $arrReserve (i32.const $A.input)
+      (i32.add (local.get $prefix) (i32.add (local.get $len) (i32.const 64))))
+    (i32.add (call $base (i32.const $A.input)) (local.get $prefix)))
 
   (func $inputDrop
     (local $d i32)
@@ -187,7 +167,13 @@
     (local $depth i32) (local $segStart i32) (local $c i32) (local $segId i32) (local $nodeId i32) (local $parentId i32)
     (local $cmpLen i32) (local $i i32) (local $m i32) (local $stack i32) (local $cnt i32)
     (local.set $p (local.get $ptr))
+    ;; The stack still describes the previous record's directory chain.
+    ;; The slow prefix match recovers its shared depth on the first line.
     (local.set $prevStart (i32.const -1))
+    (if (call $len (i32.const $A.input))
+      (then
+        (local.set $prevStart (call $base (i32.const $A.input)))
+        (local.set $prevEnd (i32.sub (local.get $ptr) (i32.const 1)))))
     (local.set $stack (call $base (i32.const $A.stack)))
     (i32.store (local.get $stack) (i32.const 0))
     (block $eof
@@ -311,6 +297,12 @@
         (local.set $prevEnd (local.get $lineEnd))
         (local.set $p (i32.add (local.get $lineEnd) (i32.const 1)))
         (br $line)))
+    ;; Include the terminator so even an empty basename has a prefix.
+    (if (i32.ne (local.get $prevStart) (i32.const -1))
+      (then
+        (local.set $m (i32.add (i32.sub (local.get $prevEnd) (local.get $prevStart)) (i32.const 1)))
+        (memory.copy (call $base (i32.const $A.input)) (local.get $prevStart) (local.get $m))
+        (call $setLen (i32.const $A.input) (local.get $m))))
     (i32.const 0))
 
   ;; Build directory records, CSR child lists, and child positions from the

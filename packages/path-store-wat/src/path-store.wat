@@ -9,7 +9,7 @@
 
   ;; --- construction ----------------------------------------------------------
   ;;
-  ;; Host sequence: reset, inputBegin + write bytes, storeInit(lines), ingest,
+  ;; Host sequence: reset, storeInit(lines), inputBegin + ingest per batch,
   ;; finishIngest, configure, optional expanded-path resolution, initCounts,
   ;; compact. Every call that may grow memory invalidates host views.
 
@@ -27,9 +27,6 @@
 
   (func (export "inputDrop")
     (call $inputDrop))
-
-  (func (export "countLines") (param $ptr i32) (param $len i32) (result i32)
-    (call $countLines (local.get $ptr) (local.get $len)))
 
   (func (export "storeInit") (param $lines i32)
     (call $storeInit (local.get $lines)))

@@ -106,6 +106,10 @@
     (local $at i32) (local $end i32)
     (local.set $at (i32.and (i32.add (global.get $heapTop) (i32.const 15)) (i32.const -16)))
     (local.set $end (i32.add (local.get $at) (local.get $bytes)))
+    ;; Host views and segment lengths use signed i32 offsets. Fail before
+    ;; wrapping an address into an existing block or publishing a negative one.
+    (if (i32.or (i32.lt_u (local.get $end) (local.get $at)) (i32.lt_s (local.get $end) (i32.const 0)))
+      (then (unreachable)))
     (call $ensureMemory (local.get $end))
     (global.set $heapTop (local.get $end))
     (i32.store (i32.const $mem.generation) (i32.add (i32.load (i32.const $mem.generation)) (i32.const 1)))
@@ -139,6 +143,8 @@
     (if (i32.lt_u (local.get $next) (local.get $min)) (then (local.set $next (local.get $min))))
     (if (i32.lt_u (local.get $next) (i32.const 64)) (then (local.set $next (i32.const 64))))
     (local.set $sh (i32.load offset=$D.shift (local.get $d)))
+    (if (i32.gt_u (local.get $next) (i32.shr_u (i32.const 2147483647) (local.get $sh)))
+      (then (unreachable)))
     (local.set $new (call $alloc (i32.shl (local.get $next) (local.get $sh))))
     ;; whole block: scratch arrays address their capacity without tracking len
     (memory.copy (local.get $new)

@@ -70,12 +70,11 @@ import type { EventState } from './events';
 const ROOT_ID = 0;
 const ROW_STRIDE = 6;
 
-/** Prepared input carrying raw newline-delimited UTF-8 paths in store order. */
-const PRESORTED_BYTES = Symbol('pathStorePresortedBytes');
-
-type PresortedBytesInput = PathStorePreparedInput & {
-  [PRESORTED_BYTES]: Uint8Array;
-};
+// When sort keys tie, JS orders original UTF-16 strings. The encoded bytes
+// may contain escapes and use a different order for supplementary characters.
+function compareRawNames(left: string, right: string): number {
+  return left === right ? 0 : left < right ? -1 : 1;
+}
 
 interface DirectoryLoadInfo {
   activeAttemptId: number | null;
@@ -207,35 +206,6 @@ export class PathStore {
     return preparePresortedInput(paths);
   }
 
-  /**
-   * Prepared input straight from newline-delimited UTF-8 bytes already in
-   * store order (a trailing '/' marks an explicit directory). This engine
-   * ingests the bytes without creating a JS string per path; `paths` (and
-   * the JS engine, through `presortedPaths`) decode them only on demand.
-   */
-  public static preparePresortedBytes(
-    bytes: Uint8Array
-  ): PathStorePreparedInput {
-    let decoded: string[] | null = null;
-    const decode = (): readonly string[] => {
-      if (decoded == null) {
-        const text = new TextDecoder().decode(bytes);
-        decoded = text.length === 0 ? [] : text.replace(/\n$/, '').split('\n');
-      }
-      return decoded;
-    };
-    const input = {
-      [PRESORTED_BYTES]: bytes,
-      get paths(): readonly string[] {
-        return decode();
-      },
-      get presortedPaths(): readonly string[] {
-        return decode();
-      },
-    };
-    return input satisfies PresortedBytesInput;
-  }
-
   // --- construction -------------------------------------------------------
 
   #build(options: WasmPathStoreConstructorOptions): void {
@@ -243,18 +213,18 @@ export class PathStore {
     exports.reset();
     this.#engine.sync();
 
-    const input = this.#writeInput(options);
-    exports.storeInit(input.lines);
-    const error = exports.ingest(
-      input.ptr,
-      input.len,
-      input.validate === true ? 1 : 0
-    );
-    this.#engine.sync();
-    if (error !== 0) {
-      this.#throwIngestError(error, input.ptr);
+    const prepared = options.preparedInput;
+    if (prepared != null) {
+      this.#ingest(
+        getPreparedInputPresortedPaths(prepared) ??
+          getPreparedInputEntries(prepared).map((entry) => entry.path)
+      );
+    } else if (options.presorted === true) {
+      this.#ingest(options.paths ?? [], true);
+    } else {
+      const entries = preparePathEntries(options.paths ?? [], options);
+      this.#ingest(entries.map((entry) => entry.path));
     }
-    exports.finishIngest();
 
     const initialExpansion = options.initialExpansion ?? 'closed';
     exports.configure(
@@ -265,11 +235,10 @@ export class PathStore {
 
     const expandedPaths = options.initialExpandedPaths;
     if (expandedPaths != null && expandedPaths.length > 0) {
-      const written = this.#engine.writeInputPaths(expandedPaths);
-      const expandedCount = exports.resolveExpandedPaths(
-        written.ptr,
-        written.len
-      );
+      let expandedCount = 0;
+      this.#engine.writeInputPaths(expandedPaths, (ptr, len) => {
+        expandedCount += exports.resolveExpandedPaths(ptr, len);
+      });
       exports.inputDrop();
       // Every directory open under a closed default: switch to the open
       // default and let later directories start collapsed, the same shape
@@ -287,55 +256,30 @@ export class PathStore {
     this.#engine.sync();
   }
 
-  #writeInput(options: WasmPathStoreConstructorOptions): {
-    len: number;
-    lines: number;
-    ptr: number;
-    validate?: boolean;
-  } {
-    const prepared = options.preparedInput;
-    if (prepared != null) {
-      const bytes = (prepared as Partial<PresortedBytesInput>)[PRESORTED_BYTES];
-      if (bytes != null) {
-        const written = this.#engine.writeInputBytes(bytes);
-        return {
-          ...written,
-          lines: this.#engine.exports.countLines(written.ptr, written.len) + 1,
-        };
+  // Keep the directory stack and last path alive between batches. The
+  // module can validate order and duplicates across batch boundaries too.
+  #ingest(paths: readonly string[], validate = false): void {
+    const exports = this.#engine.exports;
+    exports.storeInit(paths.length);
+    this.#engine.writeInputPaths(paths, (ptr, len) => {
+      const error = exports.ingest(ptr, len, validate ? 1 : 0);
+      if (error !== 0) {
+        this.#engine.sync();
+        this.#throwIngestError(error, ptr);
       }
-      const presorted = getPreparedInputPresortedPaths(prepared);
-      if (presorted != null) {
-        return {
-          ...this.#engine.writeInputPaths(presorted),
-          lines: presorted.length,
-        };
-      }
-      const entries = getPreparedInputEntries(prepared);
-      const paths = entries.map((entry) => entry.path);
-      return { ...this.#engine.writeInputPaths(paths), lines: paths.length };
-    }
-
-    const inputPaths = options.paths ?? [];
-    if (options.presorted === true) {
-      return {
-        ...this.#engine.writeInputPaths(inputPaths),
-        lines: inputPaths.length,
-        validate: true,
-      };
-    }
-    const entries = preparePathEntries(inputPaths, options);
-    const paths = entries.map((entry) => entry.path);
-    return { ...this.#engine.writeInputPaths(paths), lines: paths.length };
+    });
+    exports.finishIngest();
+    this.#engine.sync();
   }
 
   #throwIngestError(code: number, inputPtr: number): never {
     const at = this.#engine.result[1];
     const bytes = this.#engine.bytes;
     let end = inputPtr + at;
-    while (end < bytes.length && bytes[end] !== 10 && bytes[end] !== 0) {
+    while (end < bytes.length && bytes[end] !== 10) {
       end += 1;
     }
-    const line = new TextDecoder().decode(bytes.subarray(inputPtr + at, end));
+    const line = this.#engine.decodePath(bytes.subarray(inputPtr + at, end));
     if (code === ERROR_DUPLICATE) {
       throw new Error(`Duplicate path: "${line}"`);
     }
@@ -375,19 +319,26 @@ export class PathStore {
     bPtr: number,
     bLen: number
   ): number {
+    this.#engine.sync();
     const bytes = this.#engine.bytes;
-    const decoder = new TextDecoder();
-    return compareSegmentSortKeys(
-      createSegmentSortKey(decoder.decode(bytes.subarray(aPtr, aPtr + aLen))),
-      createSegmentSortKey(decoder.decode(bytes.subarray(bPtr, bPtr + bLen)))
+    const left = this.#engine.decodePath(bytes.subarray(aPtr, aPtr + aLen));
+    const right = this.#engine.decodePath(bytes.subarray(bPtr, bPtr + bLen));
+    const comparison = compareSegmentSortKeys(
+      createSegmentSortKey(left),
+      createSegmentSortKey(right)
     );
+    return comparison === 0 ? compareRawNames(left, right) : comparison;
   }
 
   #compareSegments(a: number, b: number): number {
-    return compareSegmentSortKeys(
+    this.#engine.sync();
+    const comparison = compareSegmentSortKeys(
       this.#segmentSortKey(a),
       this.#segmentSortKey(b)
     );
+    return comparison === 0
+      ? compareRawNames(this.#segmentText(a), this.#segmentText(b))
+      : comparison;
   }
 
   #compareNodes(a: number, b: number): number {
@@ -395,6 +346,7 @@ export class PathStore {
     if (sort === 'default') {
       return 0;
     }
+    this.#engine.sync();
     return sort(this.#compareEntry(a), this.#compareEntry(b));
   }
 
@@ -1714,14 +1666,7 @@ export class PathStore {
 
     exports.reset();
     this.#engine.sync();
-    const written = this.#engine.writeInputPaths(canonical);
-    exports.storeInit(canonical.length);
-    const error = exports.ingest(written.ptr, written.len, 0);
-    this.#engine.sync();
-    if (error !== 0) {
-      this.#throwIngestError(error, written.ptr);
-    }
-    exports.finishIngest();
+    this.#ingest(canonical);
     exports.configure(
       this.#options.flattenEmptyDirectories ? 1 : 0,
       defaultExpansion,
