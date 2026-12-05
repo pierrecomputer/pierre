@@ -17,6 +17,36 @@ import {
 } from './helpers/renderHarness';
 
 describe('file-tree row interactions', () => {
+  test('scroll and keyboard focus work outside the initial window after reset', async () => {
+    const { cleanup, dom } = installDom();
+    try {
+      const FileTree = await loadFileTree();
+      const containerWrapper = dom.window.document.createElement('div');
+      dom.window.document.body.appendChild(containerWrapper);
+      const tree = new FileTree({
+        paths: ['old.ts'],
+        initialVisibleRowCount: 4,
+      });
+      tree.render({ containerWrapper });
+      const shadowRoot = tree.getFileTreeContainer()?.shadowRoot;
+      tree.resetPaths(Array.from({ length: 700 }, (_, i) => `file${i}.ts`));
+      tree.scrollToPath('file640.ts');
+      await flushDom(2);
+      const button = getItemButton(shadowRoot, dom, 'file640.ts');
+      expect(button.getAttribute('aria-posinset')).toBe('641');
+      button.focus();
+      pressKey(button, dom, 'ArrowDown');
+      await flushDom(2);
+      expect(tree.getFocusedPath()).toBe('file641.ts');
+      expect(shadowRoot?.activeElement).toBe(
+        getItemButton(shadowRoot, dom, 'file641.ts')
+      );
+      tree.cleanUp();
+    } finally {
+      cleanup();
+    }
+  });
+
   test('directory row collapses on the first click when initialExpandedPaths uses bare directory paths', async () => {
     const { cleanup, dom } = installDom();
     try {

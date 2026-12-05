@@ -43,7 +43,12 @@ import {
   subscribe,
 } from './events';
 import { getFlattenedChildDirectoryId } from './flatten';
-import { getNodeDepth, isDirectoryNode } from './internal-types';
+import {
+  getNodeDepth,
+  hasNodeFlag,
+  isDirectoryNode,
+  PATH_STORE_NODE_FLAG_EXPLICIT,
+} from './internal-types';
 import type { NodeId } from './internal-types';
 import {
   getBenchmarkInstrumentation,
@@ -429,6 +434,26 @@ export class PathStore {
     paths: readonly string[]
   ): PathStorePreparedInput {
     return prepareCanonicalPresortedInput(paths);
+  }
+
+  // list() returns files and explicit empty directories. Starting with the
+  // live node count lets us skip every file and avoid materializing paths.
+  public getPathCount(): number {
+    const { activeNodeCount, snapshot } = this.#state;
+    let count = activeNodeCount;
+    for (const [id, directory] of snapshot.directories) {
+      if (
+        id !== snapshot.rootId &&
+        (directory.childIds.length > 0 ||
+          !hasNodeFlag(
+            requireNode(this.#state, id),
+            PATH_STORE_NODE_FLAG_EXPLICIT
+          ))
+      ) {
+        count--;
+      }
+    }
+    return count;
   }
 
   public list(path?: string): string[] {

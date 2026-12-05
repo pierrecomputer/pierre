@@ -1,5 +1,8 @@
-import { describe, expect, test } from 'bun:test';
+import { PathStore } from '@pierre/path-store';
+import { describe, expect, spyOn, test } from 'bun:test';
 
+import { FILE_TREE_RENAME_VIEW } from '../src/model/FileTreeController';
+import { preparePresortedFileTreeInput } from '../src/preparedInput';
 import { loadFileTreeController } from './helpers/loadFileTree';
 
 describe('file-tree controller focus and selection', () => {
@@ -193,6 +196,74 @@ describe('file-tree controller focus and selection', () => {
     expect(controller.getFocusedIndex()).toBeGreaterThan(512);
 
     controller.destroy();
+  });
+
+  test('reset and navigation keep a bounded projection with focus beyond the first window', async () => {
+    const FileTreeController = await loadFileTreeController();
+    const paths = Array.from({ length: 800 }, (_, i) => `src/file${i}.ts`);
+    const target = 'src/file511.ts';
+    const controller = new FileTreeController({
+      initialExpansion: 'open',
+      paths: [target],
+      renaming: true,
+    });
+    controller.startRenaming(target);
+    const project = spyOn(PathStore.prototype, 'getVisibleTreeProjectionData');
+    const list = spyOn(PathStore.prototype, 'list');
+    try {
+      controller.resetPaths({
+        preparedInput: preparePresortedFileTreeInput(paths),
+      });
+      expect(controller.getVisibleCount()).toBe(801);
+      expect(controller.getFocusedIndex()).toBe(512);
+      expect(controller[FILE_TREE_RENAME_VIEW]().getPath()).toBe(target);
+      controller[FILE_TREE_RENAME_VIEW]().cancel();
+      expect(controller.getVisibleRows(511, 513)[1]).toMatchObject({
+        ancestorPaths: ['src/'],
+        isFocused: true,
+        isSelected: true,
+        path: target,
+        posInSet: 511,
+        setSize: 800,
+      });
+      expect(
+        controller.getStickyRowCandidates(512 * 30, 30)?.[0]?.row.path
+      ).toBe('src/');
+
+      controller.extendSelectionFromFocused(-1);
+      expect(controller.getSelectedPaths()).toEqual([target, 'src/file510.ts']);
+      controller.focusNextItem();
+      expect(controller.getFocusedPath()).toBe(target);
+      controller.scrollToPath('src/file700.ts');
+      expect(controller.getScrollRequest()?.visibleIndex).toBe(701);
+      controller.focusLastItem();
+      expect(controller.getFocusedPath()).toBe('src/file799.ts');
+      expect(project.mock.calls).toEqual([[512]]);
+      expect(list).not.toHaveBeenCalled();
+    } finally {
+      list.mockRestore();
+      project.mockRestore();
+      controller.destroy();
+    }
+  });
+
+  test('reset resolves a hidden child to its flattened ancestor beyond the initial window', async () => {
+    const FileTreeController = await loadFileTreeController();
+    const target = 'z/deep/target.ts';
+    const tree = new FileTreeController({
+      flattenEmptyDirectories: true,
+      initialExpandedPaths: ['z/', 'z/deep/'],
+      initialSelectedPaths: [target],
+      paths: [target],
+    });
+    tree.resetPaths(
+      [...Array.from({ length: 600 }, (_, i) => `dir${i}/`), target],
+      { initialExpandedPaths: [] }
+    );
+    expect(tree.getFocusedPath()).toBe('z/deep/');
+    expect(tree.resolveNearestVisiblePath(target)).toBe('z/deep/');
+    expect(tree.getSelectedPaths()).toEqual([target]);
+    tree.destroy();
   });
 
   test('resetPaths prunes stale selections and resets a hidden range anchor', async () => {
