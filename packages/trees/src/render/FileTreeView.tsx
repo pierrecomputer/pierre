@@ -3747,16 +3747,23 @@ export function FileTreeView({
       return;
     }
 
+    // Match the other menu triggers without reading the decorated aria-label.
+    // A sticky folder can be mounted outside the virtualized window.
+    const triggerItemPath = triggerItem.getPath();
+    const row =
+      stickyRows.find(
+        (entry) => getFileTreeRowPath(entry.row) === triggerItemPath
+      )?.row ??
+      controller
+        .getVisibleRows(range.start, range.end)
+        .find((item) => getFileTreeRowPath(item) === triggerItemPath);
+    if (row == null) return;
+
     updateTriggerPosition(triggerButton);
     shouldRestoreContextMenuFocusRef.current = true;
-    const triggerItemPath = triggerItem.getPath();
     setContextMenuState({
       anchorRect: null,
-      item: {
-        kind: triggerItem.isDirectory() ? 'directory' : 'file',
-        name: triggerButton.getAttribute('aria-label') ?? triggerPath,
-        path: triggerItemPath,
-      },
+      item: createContextMenuItem(row, triggerItemPath),
       path: triggerItemPath,
       source: 'button',
       token: nextContextMenuToken(triggerItemPath, 'button'),
