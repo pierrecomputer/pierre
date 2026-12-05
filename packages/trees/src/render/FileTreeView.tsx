@@ -553,19 +553,17 @@ function isSearchOpenSeedKey(event: KeyboardEvent): boolean {
   );
 }
 
-// Reads the live scroll element's border-box height when an exact viewport
-// height is required. `clientHeight` rounds fractional CSS pixels, which
-// misaligns sticky virtualization in layouts where a slotted header leaves a
-// half-pixel scrollport.
-
+// Keep the path inside the quoted CSS string and prevent </style> in SSR HTML.
+// The space terminates each hex escape even if the next character is a hex digit.
 function getFileTreeGuideStyleText(focusedParentPath: string | null): string {
   if (focusedParentPath == null) {
     return '';
   }
 
-  const escapedPath = focusedParentPath
-    .replaceAll('\\', '\\\\')
-    .replaceAll('"', '\\"');
+  const escapedPath = focusedParentPath.replace(
+    /["\\\n\r\f<]/g,
+    (character) => `\\${character.charCodeAt(0).toString(16)} `
+  );
   return `[data-item-section="spacing-item"][data-ancestor-path="${escapedPath}"] { opacity: 1; }`;
 }
 

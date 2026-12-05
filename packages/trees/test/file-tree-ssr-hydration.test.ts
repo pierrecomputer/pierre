@@ -250,6 +250,20 @@ describe('file-tree SSR and hydration', () => {
     }
   });
 
+  test('focused parent paths stay inside the guide selector and its style element', async () => {
+    const preloadFileTree = await loadPreloadFileTree();
+    const path = 'dir\n]{} :host{color:red}\rA\fB"\\</StYlE>/file.ts';
+    const payload = preloadFileTree({
+      initialExpansion: 'open',
+      initialSelectedPaths: [path],
+      paths: [path],
+    });
+
+    expect(payload.shadowHtml).toContain(
+      '[data-ancestor-path="dir\\a ]{} :host{color:red}\\d A\\c B\\22 \\5c \\3c /StYlE>/"] { opacity: 1; }'
+    );
+  });
+
   test('preloadFileTree escapes unsafeCSS before embedding SSR styles', async () => {
     const preloadFileTree = await loadPreloadFileTree();
     const payload = preloadFileTree({
