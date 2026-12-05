@@ -1031,9 +1031,7 @@ export function MainDemoClient({
                 handleEngineChange(engineMode === 'wasm' ? 'js' : 'wasm');
               }}
             >
-              {engineMode === 'wasm'
-                ? 'Engine: WebAssembly'
-                : 'Engine: JavaScript'}
+              {engineMode === 'wasm' ? 'Prefer WebAssembly' : 'JavaScript only'}
             </button>
           </div>
         </div>

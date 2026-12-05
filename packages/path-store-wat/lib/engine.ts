@@ -37,6 +37,7 @@ const DESC_SIZE = 16;
 const GENERATION_ADDRESS = 60;
 const RESULT_SLOTS = 16;
 const INPUT_CHUNK = 1024;
+const INPUT_CHARS = 256 * 1024;
 
 /** Node meta flags, mirroring `$F.*` in src/state.wat. */
 export const FLAG_EXPLICIT = 1;
@@ -326,17 +327,35 @@ export class Engine {
     paths: readonly string[],
     consume: (ptr: number, len: number) => void
   ): void {
+    // JSC copies ASCII faster than joining and encoding it. V8 and
+    // SpiderMonkey benefit from the native encoder even for ASCII.
+    const directAscii =
+      typeof navigator !== 'undefined' &&
+      'vendor' in navigator &&
+      navigator.vendor === 'Apple Computer, Inc.';
     const batch: string[] = [];
     for (let index = 0; index < paths.length; ) {
       batch.length = 0;
       let size = 0;
       while (index < paths.length && batch.length < INPUT_CHUNK) {
-        const path = escapePath(paths[index++]);
+        const path = paths[index++];
         batch.push(path);
         size += path.length;
-        if (size >= 256 * 1024) {
+        if (size >= INPUT_CHARS) {
           break;
         }
+      }
+      if (directAscii && size <= INPUT_CHARS) {
+        const len = size + batch.length;
+        const ptr = this.exports.inputBegin(len);
+        this.sync();
+        if (this.#copyAscii(batch, ptr)) {
+          consume(ptr, len);
+          continue;
+        }
+      }
+      for (let i = 0; i < batch.length; i++) {
+        batch[i] = escapePath(batch[i]);
       }
       const chunk = batch.join('\n');
       const capacity = utf8Capacity(chunk);
@@ -349,6 +368,23 @@ export class Engine {
       this.#u8[ptr + len] = 10;
       consume(ptr, len + 1);
     }
+  }
+
+  // Nothing is consumed until the entire batch succeeds. If a path needs
+  // escaping or UTF-8, the normal encoder overwrites this partial block.
+  #copyAscii(batch: readonly string[], ptr: number): boolean {
+    const bytes = this.#u8;
+    for (const path of batch) {
+      for (let i = 0; i < path.length; i++) {
+        const code = path.charCodeAt(i);
+        if (code > 127 || code === 10) {
+          return false;
+        }
+        bytes[ptr++] = code;
+      }
+      bytes[ptr++] = 10;
+    }
+    return true;
   }
 
   /**

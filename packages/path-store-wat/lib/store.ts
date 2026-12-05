@@ -110,7 +110,7 @@ function requireModule(
   const resolved = module ?? sharedModule;
   if (resolved == null) {
     throw new Error(
-      'No WebAssembly path store module registered: import the package entry or call init() first'
+      'Pass a compiled WebAssembly module or register one with init()'
     );
   }
   return resolved;

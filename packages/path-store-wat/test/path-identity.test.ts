@@ -108,6 +108,26 @@ describe('Wasm path identity', () => {
 });
 
 describe('batched Wasm ingestion', () => {
+  test('a mixed WebKit batch restarts after the previous ASCII batch', () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { vendor: 'Apple Computer, Inc.' },
+    });
+    try {
+      const paths = Array.from({ length: 1025 }, (_, i) => 'src/a' + i);
+      paths.push('src/b\n\ud800', 'src/é');
+      const preparedInput = PathStore.preparePresortedInput(paths);
+      expect(new PathStore({ preparedInput }).list()).toEqual(paths);
+    } finally {
+      if (original != null) {
+        Object.defineProperty(globalThis, 'navigator', original);
+      } else {
+        Reflect.deleteProperty(globalThis, 'navigator');
+      }
+    }
+  });
+
   test('keeps the shared directory across batches when the input block grows', () => {
     const paths = Array.from({ length: 1024 }, (_, i) => 'shared/a' + i);
     paths.push('shared/b' + 'b'.repeat(100_000));
