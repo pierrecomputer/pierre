@@ -166,6 +166,12 @@
 
   ;; --- mutations ----------------------------------------------------------------------------
 
+  (func (export "findInsertIndex") (param $d i32) (param $child i32) (param $high i32) (result i32)
+    (call $findInsertIndex (local.get $d) (local.get $child) (local.get $high)))
+
+  (func (export "reindexChildren") (param $d i32) (param $from i32)
+    (call $reindexChildren (local.get $d) (local.get $from)))
+
   (func (export "ensureDirChain") (param $ptr i32) (param $len i32) (result i32)
     (call $ensureDirChain (local.get $ptr) (local.get $len)))
 

@@ -160,6 +160,7 @@ export class PathStore {
   readonly #segmentSortKeys: (SegmentSortKey | undefined)[] = [];
   #pathCache = new Map<number, { path: string; version: number }>();
   #pathCacheVersion = 0;
+  #pendingChildOrder: Map<number, number> | undefined;
   readonly #loadInfoById = new Map<number, DirectoryLoadInfo>();
 
   public constructor(options: WasmPathStoreConstructorOptions = {}) {
@@ -173,6 +174,13 @@ export class PathStore {
       compareSegmentBytes: (aPtr, aLen, bPtr, bLen) =>
         this.#compareSegmentBytes(aPtr, aLen, bPtr, bLen),
       compareSegments: (a, b) => this.#compareSegments(a, b),
+      deferChildOrder: (directory, sortedCount) => {
+        if (this.#pendingChildOrder == null) {
+          return 0;
+        }
+        this.#pendingChildOrder.set(directory, sortedCount);
+        return 1;
+      },
     });
     this.#events = createEventState(() => this.#engine.exports.visibleCount());
     this.#pathCache.set(ROOT_ID, { path: '', version: 0 });
@@ -965,10 +973,65 @@ export class PathStore {
         operations(this);
         return;
       }
-      for (const operation of operations) {
-        this.#applyOperation(operation);
-      }
+      this.#forEachMutation(operations, (operation) =>
+        this.#applyOperation(operation)
+      );
     });
+  }
+
+  // Adds need sibling order only for single-child flattening. Let wide
+  // directories append in input order while collecting IDs, counts and
+  // events. Custom comparators and callback batches can read the live order.
+  #forEachMutation(
+    operations: readonly PathStoreOperation[],
+    apply: (operation: PathStoreOperation) => void
+  ): void {
+    const pending =
+      operations.length > 1 && this.#options.sort === 'default'
+        ? new Map<number, number>()
+        : undefined;
+    try {
+      for (const operation of operations) {
+        const adding = operation.type === 'add';
+        if (!adding && pending != null && pending.size > 0) {
+          this.#flushChildOrder(pending);
+        }
+        this.#pendingChildOrder = adding ? pending : undefined;
+        apply(operation);
+      }
+    } finally {
+      // Failed batches keep their earlier mutations, even without an event.
+      this.#pendingChildOrder = undefined;
+      if (pending != null && pending.size > 0) {
+        this.#flushChildOrder(pending);
+      }
+    }
+  }
+
+  // Sort just the appended IDs and merge backwards. Binary searching the
+  // prefix lets each displaced block move once, even for sparse inserts.
+  #flushChildOrder(pending: Map<number, number>): void {
+    const engine = this.#engine;
+    for (const [directory, sortedCount] of pending) {
+      const start = engine.i32(ArrayId.dChildBase)[directory];
+      const count = engine.i32(ArrayId.dChildCount)[directory];
+      const children = engine.i32(ArrayId.pool).subarray(start, start + count);
+      const added = Array.from(children.subarray(sortedCount));
+      added.sort(engine.exports.compareSiblings);
+      let end = sortedCount;
+      for (let i = added.length - 1; i >= 0; i--) {
+        const child = added[i];
+        const position = engine.exports.findInsertIndex(directory, child, end);
+        if (position < end) {
+          children.copyWithin(position + i + 1, position, end);
+        }
+        children[position + i] = child;
+        end = position;
+      }
+      engine.exports.reindexChildren(directory, end);
+      engine.sync();
+    }
+    pending.clear();
   }
 
   #applyOperation(operation: PathStoreOperation): void {
@@ -1381,7 +1444,7 @@ export class PathStore {
 
     const previousVisibleCount = this.getVisibleCount();
     const childEvents: PathStoreSemanticEvent[] = [];
-    for (const operation of patch.operations) {
+    this.#forEachMutation(patch.operations, (operation) => {
       assertOperationTargetsDirectory(directoryPath, operation);
       const operationVisibleCount = this.getVisibleCount();
       switch (operation.type) {
@@ -1417,7 +1480,7 @@ export class PathStore {
           break;
         }
       }
-    }
+    });
 
     const projectionChanged =
       childEvents.some((event) => event.projectionChanged) ||

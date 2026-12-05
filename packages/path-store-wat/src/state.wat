@@ -8,6 +8,7 @@
   (const $F.dir 8)
   (const $F.override 16)   ;; expansion differs from the default
   (const $F.expanded 32)   ;; the override value
+  (const $F.pendingOrder 64) ;; children appended out of order during a run of adds
   (const $F.depthShift 8)
   (const $F.dirRootRemoved 14)
 

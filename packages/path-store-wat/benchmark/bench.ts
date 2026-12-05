@@ -197,6 +197,27 @@ for (const workload of loadWorkloads()) {
   console.log('');
 }
 
+// Doubling the sibling count exposes repeated scans or splices during adds.
+for (const count of [10_000, 20_000]) {
+  const additions = Array.from({ length: count }, (_, i) => ({
+    path: `wide/dir${i}/`,
+    type: 'add' as const,
+  }));
+  for (const order of ['sorted', 'reverse']) {
+    const operations = order === 'sorted' ? additions : additions.toReversed();
+    for (const engine of ['js', 'wasm'] as const) {
+      bench(`wide/batch/${order}/${count}/${engine}`, () => {
+        const store = createStore(engine, {
+          initialExpansion: 'open',
+          paths: ['wide/'],
+        });
+        store.batch(operations);
+        return store.getVisibleCount();
+      });
+    }
+  }
+}
+
 console.log('summary (p50 ms, lower is better):');
 const byScenario = new Map<string, Map<string, number>>();
 for (const sample of samples) {

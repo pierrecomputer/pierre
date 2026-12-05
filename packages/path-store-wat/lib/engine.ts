@@ -66,6 +66,7 @@ export interface EngineExports {
   ensureDirChain(ptr: number, len: number): number;
   expandedDirCount(): number;
   findChild(parent: number, name: number): number;
+  findInsertIndex(directory: number, child: number, end: number): number;
   finishIngest(): void;
   flattenChain(id: number): void;
   flattenedChild(id: number): number;
@@ -86,6 +87,7 @@ export interface EngineExports {
   nodePath(id: number): void;
   openAll(): void;
   recomputeUpward(id: number): void;
+  reindexChildren(directory: number, from: number): void;
   removeNode(id: number): void;
   reset(): void;
   resolveExpandedPaths(ptr: number, len: number): number;
@@ -104,7 +106,7 @@ export interface EngineExports {
   trimTrailingRemoved(): void;
 }
 
-/** Host callbacks the module imports for sibling ordering. */
+/** Host callbacks for sibling comparison and deferred batch ordering. */
 export interface EngineHost {
   compareNodes(a: number, b: number): number;
   compareSegmentBytes(
@@ -114,6 +116,7 @@ export interface EngineHost {
     bLen: number
   ): number;
   compareSegments(a: number, b: number): number;
+  deferChildOrder(directory: number, sortedCount: number): number;
 }
 
 /** Only compilation and linking may signal an unavailable Wasm runtime. */
@@ -158,6 +161,7 @@ export class Engine {
             compareNodes: host.compareNodes,
             compareSegmentBytes: host.compareSegmentBytes,
             compareSegments: host.compareSegments,
+            deferChildOrder: host.deferChildOrder,
           },
         })
     );

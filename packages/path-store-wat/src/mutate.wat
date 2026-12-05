@@ -12,6 +12,10 @@
   (import "env" "compareSegments" (func $hostCompareSegments (param i32 i32) (result i32)))
   (import "env" "compareNodes" (func $hostCompareNodes (param i32 i32) (result i32)))
 
+  ;; On the first out-of-order insert, let a batch record the directory and
+  ;; its sorted prefix. Until reindexing, append subsequent children directly.
+  (import "env" "deferChildOrder" (func $deferChildOrder (param i32 i32) (result i32)))
+
   (global $hostSort (mut i32) (i32.const 0))
 
 
@@ -42,9 +46,15 @@
 
   ;; --- child list edits -------------------------------------------------------
 
-  (func $findInsertIndex (param $d i32) (param $child i32) (result i32)
-    (local $low i32) (local $high i32) (local $mid i32)
-    (local.set $high (call $dChildCount (local.get $d)))
+  ;; Search the sorted prefix. During a batch merge, $high excludes the
+  ;; already merged tail. Only default sort can skip comparisons on append.
+  (func $findInsertIndex (param $d i32) (param $child i32) (param $high i32) (result i32)
+    (local $low i32) (local $mid i32)
+    (if (i32.eqz (local.get $high)) (then (return (i32.const 0))))
+    (if (i32.eqz (global.get $hostSort))
+      (then
+        (if (i32.ge_s (call $compareSiblings (local.get $child) (call $childAt (local.get $d) (i32.sub (local.get $high) (i32.const 1)))) (i32.const 0))
+          (then (return (local.get $high))))))
     (block $done
       (loop $search
         (br_if $done (i32.ge_u (local.get $low) (local.get $high)))
@@ -86,13 +96,42 @@
         (local.set $from (i32.add (local.get $from) (i32.const 1)))
         (br $each))))
 
+  ;; An append touches only the last chunk unless the child pool grew or
+  ;; crossed the chunk threshold. A new chunk may still contain an old sum
+  ;; after a removal, so initialize it before adding the first contribution.
+  (func $appendChunk (param $d i32) (param $pos i32) (param $visible i32)
+    (local $slot i32)
+    (if (i32.lt_u (local.get $pos) (i32.const $CHUNK.threshold-1)) (then (return)))
+    (local.set $slot (call $get (i32.const $A.dChunk) (local.get $d)))
+    (if (i32.eq (local.get $slot) (i32.const -1))
+      (then (call $rebuildChunks (local.get $d)) (return)))
+    (local.set $slot (i32.add (local.get $slot) (i32.shr_u (local.get $pos) (i32.const $CHUNK.shift))))
+    (if (i32.and (local.get $pos) (i32.const $CHUNK.size-1))
+      (then (local.set $visible (i32.add (local.get $visible) (call $get (i32.const $A.pool) (local.get $slot))))))
+    (call $set (i32.const $A.pool) (local.get $slot) (local.get $visible)))
+
+  ;; Repair the shifted positions and sums after an insert, removal or merge.
+  (func $reindexChildren (param $d i32) (param $from i32)
+    (call $clearFlag (call $get (i32.const $A.dNode) (local.get $d)) (i32.const $F.pendingOrder))
+    (call $updatePositionsFrom (local.get $d) (local.get $from))
+    (call $rebuildChunks (local.get $d)))
+
   (func $insertChildRef (param $parent i32) (param $child i32)
     (local $d i32) (local $idx i32) (local $n i32) (local $kids i32)
     (local.set $d (call $dirOf (local.get $parent)))
     (call $chInsert (local.get $child))
     (call $applyAggregateDelta (local.get $d) (local.get $child) (call $subtreeOf (local.get $child)) (call $visibleOf (local.get $child)) (i32.const 0))
-    (local.set $idx (call $findInsertIndex (local.get $d) (local.get $child)))
     (local.set $n (call $dChildCount (local.get $d)))
+    (local.set $idx (local.get $n))
+    (if (i32.eqz (call $hasFlag (local.get $parent) (i32.const $F.pendingOrder)))
+      (then
+        (local.set $idx (call $findInsertIndex (local.get $d) (local.get $child) (local.get $n)))
+        (if (i32.and (i32.lt_u (local.get $idx) (local.get $n)) (i32.ge_u (local.get $n) (i32.const $CHUNK.threshold)))
+          (then
+            (if (call $deferChildOrder (local.get $d) (local.get $n))
+              (then
+                (call $addFlag (local.get $parent) (i32.const $F.pendingOrder))
+                (local.set $idx (local.get $n))))))))
     (call $childListGrow (local.get $d) (i32.add (local.get $n) (i32.const 1)))
     (local.set $kids (call $dChildren (local.get $d)))
     (memory.copy
@@ -101,8 +140,11 @@
       (i32.shl (i32.sub (local.get $n) (local.get $idx)) (i32.const 2)))
     (i32.store (i32.add (local.get $kids) (i32.shl (local.get $idx) (i32.const 2))) (local.get $child))
     (call $set (i32.const $A.dChildCount) (local.get $d) (i32.add (local.get $n) (i32.const 1)))
-    (call $updatePositionsFrom (local.get $d) (local.get $idx))
-    (call $rebuildChunks (local.get $d)))
+    (if (i32.eq (local.get $idx) (local.get $n))
+      (then
+        (call $set (i32.const $A.pos) (local.get $child) (local.get $idx))
+        (call $appendChunk (local.get $d) (local.get $idx) (call $visibleOf (local.get $child))))
+      (else (call $reindexChildren (local.get $d) (local.get $idx)))))
 
   ;; unlink $child from $parent's list; the child's parent/name are still current
   (func $removeChildRef (param $parent i32) (param $child i32)
@@ -121,8 +163,7 @@
       (i32.add (local.get $kids) (i32.shl (i32.add (local.get $idx) (i32.const 1)) (i32.const 2)))
       (i32.shl (i32.sub (i32.sub (local.get $n) (local.get $idx)) (i32.const 1)) (i32.const 2)))
     (call $set (i32.const $A.dChildCount) (local.get $d) (i32.sub (local.get $n) (i32.const 1)))
-    (call $updatePositionsFrom (local.get $d) (local.get $idx))
-    (call $rebuildChunks (local.get $d)))
+    (call $reindexChildren (local.get $d) (local.get $idx)))
 
   ;; --- node creation ------------------------------------------------------------
 
