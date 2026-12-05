@@ -1384,6 +1384,11 @@ export class PathStore {
     }
 
     const directoryPath = this.#materializePath(id);
+    // The validation store accepts new roots, so check the scope of every
+    // operation before making any edits to the live subtree.
+    for (const operation of patch.operations) {
+      assertOperationTargetsDirectory(directoryPath, operation);
+    }
     // Validate against a throwaway subtree store first so the live store
     // stays atomic when a later operation would fail.
     const validationStore = new PathStore({
@@ -1397,7 +1402,6 @@ export class PathStore {
     const previousVisibleCount = this.getVisibleCount();
     const childEvents: PathStoreSemanticEvent[] = [];
     this.#forEachMutation(patch.operations, (operation) => {
-      assertOperationTargetsDirectory(directoryPath, operation);
       const operationVisibleCount = this.getVisibleCount();
       switch (operation.type) {
         case 'add':

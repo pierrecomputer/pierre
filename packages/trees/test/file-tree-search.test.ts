@@ -65,12 +65,15 @@ function getVisiblePaths(
 }
 
 describe('file-tree search', () => {
-  test('reset during an active search still includes matches beyond the initial window', async () => {
+  test('resets and mutations during search include matches beyond the initial window', async () => {
     const FileTreeController = await loadFileTreeController();
     const tree = new FileTreeController({ paths: ['old.ts'] });
     tree.setSearch('0699');
     tree.resetPaths(LARGE_VISIBLE_FILES);
     expect(getVisiblePaths(tree)).toEqual(['file-0699.ts']);
+    expect(tree.getFocusedPath()).toBe('file-0699.ts');
+    tree.add('z-0699.ts');
+    expect(getVisiblePaths(tree)).toEqual(['file-0699.ts', 'z-0699.ts']);
     expect(tree.getFocusedPath()).toBe('file-0699.ts');
     tree.destroy();
   });

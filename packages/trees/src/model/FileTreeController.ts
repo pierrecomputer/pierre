@@ -2097,14 +2097,9 @@ export class FileTreeController
       const focusPathCandidate = isPathMutationEvent(event)
         ? this.#applyMutationState(event)
         : this.#focusedPath;
-      const searchFocusCandidate =
-        this.#refreshSearchAfterMutation(focusPathCandidate);
-      const shouldBuildFullProjection =
-        this.#searchValue != null ||
-        (event.operation !== 'expand' && event.operation !== 'collapse');
       this.#rebuildVisibleProjection(
-        searchFocusCandidate,
-        shouldBuildFullProjection
+        this.#refreshSearchAfterMutation(focusPathCandidate),
+        this.#searchValue != null
       );
       this.#emit();
       const mutationEvent = toTreesMutationEvent(event);
