@@ -739,7 +739,6 @@ export class PathStore {
           [];
 
         forEachMutation(this.#state, patch.operations, (operation, pending) => {
-          assertOperationTargetsDirectory(directoryPath, operation);
           const operationVisibleCount = getVisibleCount(this.#state);
 
           switch (operation.type) {
@@ -1210,6 +1209,11 @@ export class PathStore {
     directoryPath: string,
     patch: PathStoreChildPatch
   ): void {
+    // The validation store accepts paths outside the subtree as new roots.
+    for (const operation of patch.operations) {
+      assertOperationTargetsDirectory(directoryPath, operation);
+    }
+
     // Validate the whole child patch against a throwaway subtree store first so
     // the real store stays atomic if any later operation would fail. This is an
     // intentionally heavier O(n) preflight for large directories and a targeted
