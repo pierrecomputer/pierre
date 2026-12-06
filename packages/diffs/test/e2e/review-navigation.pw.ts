@@ -168,6 +168,35 @@ for (const initialScroll of [
   });
 }
 
+test('a pending restore follows a renamed item even if its old ID is reused', async ({
+  page,
+}) => {
+  const fixture = await setup(page);
+  const result = await fixture.evaluate(async ({ api, root, file, frames }) => {
+    const initialScroll = {
+      type: 'item' as const,
+      id: 'target',
+      viewportOffset: 0,
+    };
+    root.style.display = 'none';
+    const view = new api.CodeView({ initialScroll });
+    view.setup(root);
+    view.setItems([file('above'), file('target')]);
+    await frames();
+    view.updateItemId('target', 'renamed');
+    view.addItem(file('target'));
+    root.style.display = 'block';
+    await frames();
+    return { savedId: initialScroll.id, restored: view.captureScrollAnchor() };
+  });
+  expect(result.savedId).toBe('target');
+  expect(result.restored).toEqual({
+    type: 'item',
+    id: 'renamed',
+    viewportOffset: 0,
+  });
+});
+
 test('hiding a pane preserves the last rendered anchor', async ({ page }) => {
   const fixture = await setup(page);
   const captures = await fixture.evaluate(

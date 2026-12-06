@@ -2029,7 +2029,7 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
       }
     }
     this.renamePendingScrollTarget(oldId, newId);
-    this.renamePendingLayoutAnchor(oldId, newId);
+    this.renamePendingAnchors(oldId, newId);
     this.search.renameItem(oldId, newId);
     this.render();
     return true;
@@ -2918,9 +2918,14 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     this.pendingScrollTarget = { ...pendingScrollTarget, id: newId };
   }
 
-  private renamePendingLayoutAnchor(oldId: string, newId: string): void {
-    if (this.pendingLayoutAnchor?.id === oldId) {
-      this.pendingLayoutAnchor.id = newId;
+  private renamePendingAnchors(oldId: string, newId: string): void {
+    for (const anchor of [
+      this.pendingLayoutAnchor,
+      this.pendingInitialScroll,
+    ]) {
+      if (anchor != null && anchor.type !== 'position' && anchor.id === oldId) {
+        anchor.id = newId;
+      }
     }
   }
 
