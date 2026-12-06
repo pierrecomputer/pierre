@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Delayed language</title>
+    <style>
+      section {
+        height: 100px;
+        overflow: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <button id="resolve">Load language</button>
+    <button id="reject">Fail language</button>
+    <output>0</output>
+    <section id="standalone"></section>
+    <section id="react"></section>
+    <section id="virtual"></section>
+    <script type="module">
+      import { createElement } from 'react';
+      import { createRoot } from 'react-dom/client';
+
+      import {
+        File,
+        FileDiff,
+        VirtualizedFile,
+        VirtualizedFileDiff,
+        Virtualizer,
+        parseDiffFromFile,
+        registerCustomLanguage,
+      } from '/dist/index.js';
+      import * as ReactDiffs from '/dist/react/index.js';
+
+      const preferredHighlighter = location.search.slice(1);
+      const lang = 'json';
+      const gate = new Promise((resolve, reject) => {
+        document.querySelector('#resolve').onclick = resolve;
+        document.querySelector('#reject').onclick = () =>
+          reject(new Error('Language unavailable'));
+      });
+      registerCustomLanguage(
+        lang,
+        async () => {
+          document.querySelector('output').value++;
+          await gate;
+          return preferredHighlighter === 'highlights'
+            ? import('@pierre/highlights/langs/json')
+            : import('shiki/langs/json.mjs');
+        },
+        undefined,
+        preferredHighlighter === 'highlights' ? 'highlights' : 'textmate'
+      );
+
+      const options = {
+        preferredHighlighter,
+        theme: 'github-light',
+        diffStyle: 'unified',
+        lineDiffType: 'none',
+        enableLineSelection: true,
+      };
+      const file = { lang, name: 'value.json', contents: 'true' };
+      const fileDiff = parseDiffFromFile({ ...file, contents: 'false' }, file);
+      const selectedLines = { start: 1, end: 1 };
+      const virtualizer = new Virtualizer();
+      virtualizer.setup(document.querySelector('#virtual'));
+      for (const [id, view, diff] of [
+        ['standalone', new File(options), new FileDiff(options)],
+        [
+          'virtual',
+          new VirtualizedFile(options, virtualizer),
+          new VirtualizedFileDiff(options, virtualizer),
+        ],
+      ]) {
+        const root = document.getElementById(id);
+        view.render({
+          file,
+          fileContainer: root.appendChild(document.createElement('div')),
+        });
+        view.setSelectedLines(selectedLines);
+        diff.render({
+          fileDiff,
+          fileContainer: root.appendChild(document.createElement('div')),
+        });
+      }
+      createRoot(document.querySelector('#react')).render([
+        createElement(ReactDiffs.File, {
+          key: 'file',
+          file,
+          options,
+          selectedLines,
+        }),
+        createElement(ReactDiffs.FileDiff, { key: 'diff', fileDiff, options }),
+      ]);
+    </script>
+  </body>
+</html>
