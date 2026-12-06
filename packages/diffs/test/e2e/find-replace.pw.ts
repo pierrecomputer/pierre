@@ -760,3 +760,31 @@ test('find jumps inside a nested editor without scrolling the page', async ({
   await input.press('Shift+Enter');
   await expectJump(20);
 });
+
+test('backward selection opens Replace on the selected occurrence', async ({
+  page,
+}) => {
+  await openFixture(page);
+  await page.locator(CONTENT).focus();
+  await page.evaluate(() =>
+    window.__editor!.setSelections([
+      {
+        start: { line: 1, character: 18 },
+        end: { line: 1, character: 21 },
+        direction: 'backward',
+      },
+    ])
+  );
+  await page.keyboard.press('ControlOrMeta+Alt+f');
+  const input = page.locator(SEARCH_INPUT);
+  await expect(input).toHaveValue('foo');
+  await expect(page.locator(MATCHES)).toHaveText('3/4');
+  await input.press('Shift+Enter');
+  await expect(page.locator(MATCHES)).toHaveText('2/4');
+  await input.press('Enter');
+  await page.locator(REPLACE_INPUT).fill('other');
+  await page.getByRole('button', { name: 'Replace', exact: true }).click();
+  expect(await contents(page)).toBe(
+    'const foo = 1;\nconst bar = foo + other;\nconst baz = foo;\n'
+  );
+});

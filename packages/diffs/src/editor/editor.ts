@@ -6795,10 +6795,14 @@ export class Editor<
       preElement.ownerDocument
     );
 
-    const defaultQuery = getSearchQueryFromSelection(
+    const { text: defaultQuery, range } = getSearchQueryFromSelection(
       textDocument,
       selections?.at(-1)
     );
+    let openingMatch: MatchRange | undefined =
+      range != null
+        ? [textDocument.offsetAt(range.start), textDocument.offsetAt(range.end)]
+        : undefined;
     this.#currentSearchMatch = undefined;
 
     // Preserve the viewport until navigation first needs a scroll, then center
@@ -6832,10 +6836,19 @@ export class Editor<
       defaultQuery,
       mode,
       onQueryChange: () => {
+        openingMatch = undefined;
         centerSearchNavigation = false;
       },
-      search: (searchParams) =>
-        this.#searchWithNavigationTarget(textDocument, searchParams),
+      search: (searchParams) => {
+        const selected =
+          searchParams.text === defaultQuery ? openingMatch : undefined;
+        openingMatch = undefined;
+        return this.#searchWithNavigationTarget(
+          textDocument,
+          searchParams,
+          selected
+        );
+      },
       scrollToMatch,
       replace: {
         replaceMatch: (match, searchParams) =>
@@ -6910,11 +6923,12 @@ export class Editor<
     searchPanel.mount();
   }
 
-  // Searches the document and picks the match a new query starts on: the first
-  // fully visible one, else the first after the visible area, else the first.
+  // Prefer the exact opening selection, then the first fully visible match,
+  // the first after the visible area, or the first in the document.
   #searchWithNavigationTarget(
     textDocument: TextDocument<EType, LAnnotation>,
-    searchParams: SearchParams
+    searchParams: SearchParams,
+    selected?: MatchRange
   ): SearchResult<MatchRange> {
     const viewport = this.#getSearchViewportBounds();
     const { visible, anchorLine } = this.#getEditableLineRanges(viewport);
@@ -6935,6 +6949,7 @@ export class Editor<
       ]
     );
     let visibleRangeIndex = 0;
+    let selectedIndex: number | undefined;
     let firstVisible: number | undefined;
     let firstAfterVisible: number | undefined;
     const matches = textDocument.search(
@@ -6942,6 +6957,9 @@ export class Editor<
       undefined,
       (match, index) => {
         const [start] = match;
+        if (start === selected?.[0] && match[1] === selected[1]) {
+          selectedIndex = index;
+        }
         while (
           visibleRangeIndex < visibleOffsets.length &&
           start > visibleOffsets[visibleRangeIndex][1]
@@ -6966,7 +6984,8 @@ export class Editor<
     );
     return {
       matches,
-      preferredMatch: matches[firstVisible ?? firstAfterVisible ?? 0],
+      preferredMatch:
+        matches[selectedIndex ?? firstVisible ?? firstAfterVisible ?? 0],
     };
   }
 

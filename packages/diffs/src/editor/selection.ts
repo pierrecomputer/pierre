@@ -2119,22 +2119,31 @@ export function getSelectionAnchor(
   return [lineElement, 0];
 }
 
+interface EditorOpeningSearch {
+  text: string;
+  range?: Range;
+}
+
 /**
- * The query a find panel opens with: the selection when it stays on one line,
- * the word under a collapsed caret, or nothing.
+ * Only an explicit single-line selection identifies an opening match.
+ * A collapsed caret supplies the word as query text alone.
  */
 export function getSearchQueryFromSelection(
   textDocument: TextDocument,
   selection: EditorSelection | undefined
-): string {
+): EditorOpeningSearch {
   if (selection == null) {
-    return '';
+    return { text: '' };
   }
-  const queryRange = isCollapsedSelection(selection)
+  const collapsed = isCollapsedSelection(selection);
+  const range = collapsed
     ? expandCollapsedSelectionToWord(textDocument, selection)
     : selection;
-  const text = textDocument.getText(queryRange);
-  return text.includes('\n') ? '' : text;
+  const text = textDocument.getText(range);
+  if (text.includes('\n')) {
+    return { text: '' };
+  }
+  return { text, range: collapsed ? undefined : range };
 }
 
 /**
