@@ -2191,3 +2191,170 @@ test('two quick steps in split view leave the last match scrolled into view', as
   await expect(root.locator('[data-matches]')).toContainText('3/');
   await expectCurrentMatchHorizontallyVisible(page);
 });
+
+for (const kind of ['file', 'split', 'unified']) {
+  test(`Find and Replace start on the selected occurrence in editable ${kind}`, async ({
+    page,
+  }) => {
+    await page.goto(
+      `/test/e2e/fixtures/code-view-search.html?highlight&edit&kind=${kind}&diffStyle=${kind}`
+    );
+    await page.locator('[contenteditable="true"]').focus();
+    const select = () =>
+      page.evaluate(() =>
+        window.__codeView!.getEditor('item')!.setSelections([
+          {
+            start: { line: 0, character: 22 },
+            end: { line: 0, character: 28 },
+            direction: 'backward',
+          },
+        ])
+      );
+    await select();
+    await page.keyboard.press('ControlOrMeta+f');
+    const input = page.getByRole('textbox', { name: 'Search' });
+    const count = page.locator('[data-matches]');
+    await expect(input).toHaveValue('target');
+    await expect(count).toHaveText('2/3');
+    await input.press('Enter');
+    await expect(count).toHaveText('3/3');
+    await input.press('Shift+Enter');
+    await input.press('Shift+Enter');
+    await expect(count).toHaveText('1/3');
+    await input.press('Escape');
+    await select();
+    await page.keyboard.press('ControlOrMeta+Alt+f');
+    await expect(count).toHaveText('2/3');
+    await page.locator('input[data-replace]').fill('other');
+    await page.getByRole('button', { name: 'Replace', exact: true }).click();
+    expect(
+      await page.evaluate(() => window.__codeView!.getEditor('item')!.getText())
+    ).toBe('const value = "target other";\n// target updated\n');
+  });
+}
+
+for (const side of ['deletions', 'additions']) {
+  test(`browser selection opens on the selected occurrence on the ${side} side`, async ({
+    page,
+  }) => {
+    await page.goto(
+      '/test/e2e/fixtures/code-view-search.html?highlight&kind=split'
+    );
+    const root = page.locator('[data-code-view-root]');
+    // Both changed rows start with "// target".
+    await root.locator(`[data-${side}] [data-line="2"]`).dblclick({
+      position: { x: 50, y: 10 },
+    });
+    await page.keyboard.press('ControlOrMeta+f');
+    await expect(root.getByRole('textbox', { name: 'Search' })).toHaveValue(
+      'target'
+    );
+    await expect(root.locator('[data-matches]')).toHaveText(
+      side === 'deletions' ? '5/6' : '6/6'
+    );
+  });
+}
+
+for (const changeQuery of [false, true]) {
+  test(`a sliced scan ${changeQuery ? 'drops' : 'waits for'} the selected occurrence in a later file`, async ({
+    page,
+  }) => {
+    await page.goto(
+      '/test/e2e/fixtures/code-view-search.html?highlight&kind=file'
+    );
+    await page.waitForFunction(() => window.__codeView != null);
+    await page.evaluate((changeQuery) => {
+      const view = window.__codeView!;
+      view.setItems([
+        {
+          id: 'first',
+          type: 'file',
+          file: { name: 'first.txt', contents: 'target\n' },
+        },
+        {
+          id: 'second',
+          type: 'file',
+          file: {
+            name: 'second.txt',
+            contents: 'target\n' + 'padding\n'.repeat(100_000),
+          },
+        },
+      ]);
+      if (changeQuery) {
+        const report = view.options.onSearchStateChange;
+        view.setOptions({
+          ...view.options,
+          onSearchStateChange(state) {
+            report?.(state);
+            if (
+              state?.text === 'target' &&
+              state.searching &&
+              state.matchCount === 1
+            ) {
+              // Case-insensitive search still matches the exact old range.
+              queueMicrotask(() => view.openSearch({ query: 'TARGET' }));
+            }
+          },
+        });
+      }
+    }, changeQuery);
+    const root = page.locator('[data-code-view-root]');
+    await root
+      .locator('[data-line="1"]')
+      .nth(1)
+      .getByText('target', { exact: true })
+      .dblclick();
+    await page.keyboard.press('ControlOrMeta+f');
+    await expect(root.locator('[data-matches]')).toHaveText(
+      changeQuery ? '1/2' : '2/2'
+    );
+    await expect(root.getByRole('textbox', { name: 'Search' })).toHaveValue(
+      changeQuery ? 'TARGET' : 'target'
+    );
+    const partial = await page.evaluate(() =>
+      window.__searchStates!.find(
+        (state) =>
+          state.text === 'target' && state.searching && state.matchCount === 1
+      )
+    );
+    expect(partial).toBeDefined();
+    expect(partial?.currentMatchIndex).toBeUndefined();
+  });
+}
+
+test('a regex match starting at the selection must also end there', async ({
+  page,
+}) => {
+  await page.goto(
+    '/test/e2e/fixtures/code-view-search.html?highlight&edit&kind=file'
+  );
+  await page.locator('[contenteditable="true"]').focus();
+  await page.evaluate(() => {
+    const view = window.__codeView!;
+    view.setOptions({
+      ...view.options,
+      searchOptions: { defaults: { regex: true } },
+    });
+    view.setItems([
+      {
+        id: 'regex',
+        type: 'file',
+        edit: true,
+        file: { name: 'regex.txt', contents: 'aaa a+' },
+      },
+    ]);
+  });
+  await page.locator('[contenteditable="true"]').focus();
+  await page.evaluate(() =>
+    window.__codeView!.getEditor('regex')!.setSelections([
+      {
+        start: { line: 0, character: 4 },
+        end: { line: 0, character: 6 },
+        direction: 'forward',
+      },
+    ])
+  );
+  await page.keyboard.press('ControlOrMeta+f');
+  await expect(page.locator('input[data-search]')).toHaveValue('a+');
+  await expect(page.locator('[data-matches]')).toHaveText('1/2');
+});
