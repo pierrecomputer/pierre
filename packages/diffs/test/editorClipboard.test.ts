@@ -1012,6 +1012,80 @@ describe('Editor clipboard events', () => {
 });
 
 describe('Editor line break input', () => {
+  test.each(['\r\n', '\r'])(
+    'keeps %j when File.render echoes a single-line paste',
+    async (eol) => {
+      const { cleanup } = installDom();
+      const editor = new Editor('file');
+      const file: FileContents = {
+        name: 'example.txt',
+        lang: 'text',
+        contents: 'a' + eol + 'b',
+      };
+      const component = createTestFile(file);
+      try {
+        await attachEditor(editor, component);
+        editor.setSelections([
+          {
+            start: { line: 0, character: 0 },
+            end: { line: 1, character: 1 },
+            direction: 'forward',
+          },
+        ]);
+        dispatchPaste(getContentElement(component), 'one');
+        expect(editor.getText()).toBe('one');
+        component.render({ file: { ...file, contents: 'one' } });
+        dispatchBeforeInput(getContentElement(component), 'insertParagraph');
+        expect(editor.getText()).toBe('one' + eol);
+      } finally {
+        editor.cleanUp();
+        component.cleanUp();
+        cleanup();
+      }
+    }
+  );
+
+  test.each([
+    ['a\r\nb', '', '\r\n'],
+    ['a\rb', '', '\r'],
+    ['a\r\nb', 'a\nb', '\n'],
+    ['a\nb', 'a\r\nb', '\r\n'],
+    ['one', undefined, '\n'],
+  ] as const)(
+    'Enter after opening %j with replacement %j uses %j',
+    async (contents, replacement, eol) => {
+      const { cleanup } = installDom();
+      const editor = new Editor('file');
+      const file: FileContents = {
+        name: 'example.txt',
+        lang: 'text',
+        contents,
+      };
+      const component = createTestFile(file);
+      try {
+        await attachEditor(editor, component);
+        expect(editor.getText()).toBe(contents);
+        if (replacement !== undefined) {
+          component.render({ file: { ...file, contents: replacement } });
+        }
+        const expected = replacement ?? contents;
+        expect(editor.getText()).toBe(expected);
+        const lines = expected.split(eol);
+        const end = {
+          line: lines.length - 1,
+          character: lines[lines.length - 1].length,
+        };
+        editor.setSelections([{ start: end, end, direction: 'none' }]);
+        dispatchBeforeInput(getContentElement(component), 'insertParagraph');
+        expect(editor.getText()).toBe(expected + eol);
+      } finally {
+        editor.cleanUp();
+        component.cleanUp();
+        cleanup();
+      }
+    }
+  );
+
   for (const inputType of ['insertLineBreak', 'insertParagraph'] as const) {
     test(`${inputType} inserts the document EOL when the file uses CRLF`, async () => {
       const { cleanup } = installDom();
