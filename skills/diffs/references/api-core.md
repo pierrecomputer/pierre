@@ -190,6 +190,7 @@ derive a key from both loaded file keys and `disableLineMatching`. Omitted or
 | `hydratePartialDiff`         | Adds loaded file contents to partial diff metadata.   |
 | `cloneFileDiffMetadata`      | Creates a structural copy of diff metadata.           |
 | `cleanLastNewline`           | Normalizes the final newline for diff input.          |
+| `splitWithNewlines`          | Splits after LF. Empty input returns `['']`.          |
 | `getLineEndingType`          | Detects a file's line-ending sequence.                |
 | `getTotalLineCountFromHunks` | Counts rendered rows across hunks.                    |
 | `parseLineType`              | Parses one patch line marker and content.             |
