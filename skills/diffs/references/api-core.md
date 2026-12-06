@@ -118,6 +118,9 @@ hydration, placeholder, and cleanup members with diff data.
 | `updateItemId(oldId, newId)`             | Changes one item ID.                         |
 | `getEditor(id)`                          | Gets the active editor for an item.          |
 | `scrollTo(target)`                       | Scrolls to a position, item, line, or range. |
+| `captureScrollAnchor()`                  | Captures a detached viewport position.       |
+| `scrollToAnchor(anchor, behavior?)`      | Returns to a captured position.              |
+| `cancelScroll()`                         | Cancels a jump or pending restore.           |
 | `setSelectedLines(selection, options?)`  | Sets the selected item and range.            |
 | `getSelectedLines()`                     | Gets the selected item and range.            |
 | `clearSelectedLines(options?)`           | Clears the selected lines.                   |
@@ -137,6 +140,28 @@ hydration, placeholder, and cleanup members with diff data.
 | `instanceChanged(instance, layoutDirty)` | Reports a render instance change.            |
 | `reset()`                                | Clears items and render state.               |
 | `cleanUp()`                              | Releases list resources.                     |
+
+To reopen a review, pass the result of `captureScrollAnchor()` as
+`options.initialScroll`. CodeView returns a `ScrollAnchor` for the last rendered
+viewport, even while the pane is hidden. Item and line anchors record the item
+ID and viewport offset. Line anchors also record the line number and diff side.
+At the top or when no row can be identified, capture returns
+`{ type: 'position', position }` with the rendered scroll offset in CSS pixels.
+Use stable item IDs and restore expanded gaps separately.
+
+Prefer item or line anchors for reopening a review. `initialScroll` waits for
+the matching item ID. `scrollToAnchor()` does nothing if the item is missing.
+Absolute CSS pixel offsets such as
+`initialScroll: { type: 'position', position: 400 }` are best effort. CodeView
+waits until the estimated scroll range includes the offset, then applies it
+once. If the measured range is shorter, the position clamps without retrying.
+User scrolling, another jump or `cancelScroll()` cancels either wait.
+
+For line anchors, a short file uses its last line, folded context uses its
+separator, and a missing diff line or collapsed item uses the header. Item and
+line offsets clamp to the scrollable range. The React handle also exposes
+`captureScrollAnchor()`, `scrollToAnchor()` and `cancelScroll()`. Its
+`captureScrollAnchor()` returns `undefined` if there is no CodeView instance.
 
 ## Parsing and patch APIs
 
