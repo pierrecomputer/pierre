@@ -1,4 +1,4 @@
-import { SPLIT_WITH_NEWLINES } from '../constants';
+import { splitWithNewlines } from './splitWithNewlines';
 
 /**
  * Splits file contents into lines using the same logic as diff parsing.
@@ -8,5 +8,5 @@ import { SPLIT_WITH_NEWLINES } from '../constants';
  * @returns Array of lines with newlines preserved
  */
 export function splitFileContents(contents: string): string[] {
-  return contents !== '' ? contents.split(SPLIT_WITH_NEWLINES) : [];
+  return contents !== '' ? splitWithNewlines(contents) : [];
 }

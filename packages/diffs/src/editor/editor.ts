@@ -443,6 +443,12 @@ export interface EditorOptions<EType extends EditorType, LAnnotation, Caret> {
   __debug?: boolean;
 }
 
+export interface EditorSelectionOptions {
+  /** Keep keyboard focus on the currently focused element. Defaults to false. */
+  preserveFocus?: boolean;
+  align?: 'nearest' | 'center';
+}
+
 export interface EditorFocusOptions extends FocusOptions {
   /** One-based document line number or first editable line with a visible top. */
   lineNumber?: number | 'first-visible';
@@ -1152,7 +1158,21 @@ export class Editor<
     return toManagedEditState<EType, LAnnotation>(editSession);
   }
 
-  setViewState({ selections, view }: EditorViewState): void {
+  setViewState(state: EditorViewState): void {
+    this.#cancelSelectionReveal();
+    // A preview may be cancelled before the recycled host mounts again.
+    if (
+      this.#editSession?.document != null &&
+      (!this.#isRendering || this.#restoreEditorStateOnSync)
+    ) {
+      this.#editSession.editor = cloneEditorViewState(state);
+      this.#updateSelections(state.selections ?? []);
+      return;
+    }
+    this.#applyViewState(state);
+  }
+
+  #applyViewState({ selections, view }: EditorViewState): void {
     if (
       !this.#isRendering ||
       this.#fileInstance === undefined ||
@@ -1185,7 +1205,8 @@ export class Editor<
   }
 
   setSelections(
-    selections: (Range & { direction: 'none' | 'backward' | 'forward' })[]
+    selections: (Range & { direction: 'none' | 'backward' | 'forward' })[],
+    { preserveFocus = false, align = 'nearest' }: EditorSelectionOptions = {}
   ): void {
     const editSession = this.#editSession;
     if (editSession?.document == null) {
@@ -1214,10 +1235,15 @@ export class Editor<
       return { direction, start, end };
     });
     this.#canMountSelectionAction = false;
+    this.#cancelSelectionReveal();
+    if (preserveFocus) {
+      this.#cancelFocusRequest();
+      this.#contentHasFocus = this.#contentElement?.matches(':focus') === true;
+    }
     this.#updateSelections(resolvedSelections);
     // A recycled editor restores selections from the retained session on
     // remount, so navigation while offscreen must update that state too.
-    if (!this.#isRendering) {
+    if (!this.#isRendering || this.#restoreEditorStateOnSync) {
       editSession.editor = cloneEditorViewState({
         ...editSession.editor,
         selections: this.#selections,
@@ -1227,7 +1253,15 @@ export class Editor<
     if (primarySelection !== undefined) {
       this.#revealLineIfCollapsed(getCaretPosition(primarySelection).line);
     }
-    this.#scrollToPrimaryCaret();
+    this.#scrollToPrimaryCaret(preserveFocus, align);
+  }
+
+  // A newer selection or restored view supersedes even a row still awaiting DOM.
+  #cancelSelectionReveal(): void {
+    this.#initSelections = undefined;
+    this.#scrollingToLine = undefined;
+    this.#scrollingToLineFixed = false;
+    this.#virtualizedInstance?.cancelScroll(this.#handleCaretRevealDone);
   }
 
   setMarkers(markers: Marker[]): void {
@@ -1859,7 +1893,7 @@ export class Editor<
       if (restoreEditorStateOnSync) {
         this.#restoreEditorStateOnSync = false;
         if (retainedEditorState !== undefined) {
-          this.setViewState(retainedEditorState);
+          this.#applyViewState(retainedEditorState);
         }
       }
 

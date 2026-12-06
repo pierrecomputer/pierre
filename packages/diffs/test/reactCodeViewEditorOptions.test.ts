@@ -342,6 +342,54 @@ function withProvider(
 }
 
 describe('React CodeView options', () => {
+  test('the handle can cancel startup restoration before controlled items arrive', async () => {
+    const { cleanup } = installCodeViewDom();
+    const cleanupActEnvironment = installReactActEnvironment();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const ref = createRef<CodeViewHandle<undefined, undefined>>();
+    const root = createReactRoot(container);
+    const initialScroll = {
+      type: 'item' as const,
+      id: 'late',
+      viewportOffset: 40,
+    };
+    const render = (items: CodeViewItem<undefined>[]) =>
+      renderRoot(
+        root,
+        createCodeViewElement({
+          ref,
+          items,
+          options: { ...CODE_VIEW_OPTIONS, initialScroll },
+        })
+      );
+    try {
+      await render([]);
+      expect(ref.current?.getInstance()?.options.initialScroll).toEqual(
+        initialScroll
+      );
+      ref.current?.cancelScroll();
+      await render([
+        makeFileItem('first', { lineCount: 200 }),
+        makeFileItem('late'),
+      ]);
+      expect(ref.current?.captureScrollAnchor()).toEqual({
+        type: 'position',
+        position: 0,
+      });
+      act(() =>
+        ref.current?.scrollToAnchor(
+          { type: 'position', position: 0 },
+          'instant'
+        )
+      );
+    } finally {
+      await unmountRoot(root);
+      cleanupActEnvironment();
+      cleanup();
+    }
+  });
+
   test('forwards searchOptions changes to the instance without re-applying equal values', async () => {
     const { cleanup } = installCodeViewDom();
     const cleanupActEnvironment = installReactActEnvironment();

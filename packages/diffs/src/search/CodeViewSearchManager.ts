@@ -63,15 +63,11 @@ interface OpeningSearch {
   selection?: OpeningSelection;
 }
 
-// Where the view was scrolled to: the item or line at its top and how far
-// down the viewport it sat, or the very top of the view.
-export type CodeViewSearchViewport = ScrollAnchor | 'top';
-
 export interface CodeViewSearchState {
   // Where to go back to: the view's place before find's automatic jumps.
-  originalViewport: CodeViewSearchViewport | undefined;
+  originalViewport: ScrollAnchor | undefined;
   // Where find's own scroll last left the view.
-  matchViewport: CodeViewSearchViewport | undefined;
+  matchViewport: ScrollAnchor | undefined;
   scope: { itemId: string } | undefined;
   matches: CodeViewSearchMatch[];
   scan: CodeViewSearchScan | undefined;
@@ -666,15 +662,8 @@ export class CodeViewSearchManager<LAnnotation, Caret> {
   private rememberViewport(): void {
     const { state } = this;
     if (state.originalViewport != null && this.isAtMatchViewport()) return;
-    state.originalViewport = this.getViewport();
+    state.originalViewport = this.view.captureScrollAnchor();
     state.matchViewport = undefined;
-  }
-
-  // Takes the item or line at the top of the view, or the top itself.
-  private getViewport(): CodeViewSearchViewport | undefined {
-    const { view } = this;
-    const scrollTop = view.getScrollTop();
-    return scrollTop > 0 ? view.getScrollAnchor(scrollTop) : 'top';
   }
 
   // Drops both places when find no longer has a return to make.
@@ -689,16 +678,8 @@ export class CodeViewSearchManager<LAnnotation, Caret> {
   private recordMatchViewport(): void {
     const { state } = this;
     if (state.originalViewport != null) {
-      state.matchViewport = this.getViewport();
+      state.matchViewport = this.view.captureScrollAnchor();
     }
-  }
-
-  // Whether the view is at a remembered place.
-  private isAtViewport(viewport: CodeViewSearchViewport | undefined): boolean {
-    const { view } = this;
-    return viewport === 'top'
-      ? view.getScrollTop() <= 0
-      : viewport != null && view.isAtScrollAnchor(viewport);
   }
 
   // Whether find is scrolling to a match or the view is still where it stopped.
@@ -708,7 +689,8 @@ export class CodeViewSearchManager<LAnnotation, Caret> {
     return (
       (pendingScrollTarget?.type === 'line' &&
         pendingScrollTarget.searchMatch === true) ||
-      this.isAtViewport(state.matchViewport)
+      (state.matchViewport != null &&
+        view.isAtScrollAnchor(state.matchViewport))
     );
   }
 
@@ -722,11 +704,7 @@ export class CodeViewSearchManager<LAnnotation, Caret> {
       return;
     }
     const behavior = view.options.searchOptions?.scrollBehavior ?? 'instant';
-    if (originalViewport === 'top') {
-      view.requestScroll({ type: 'position', position: 0, behavior });
-    } else {
-      view.scrollToAnchor(originalViewport, behavior);
-    }
+    view.scrollToAnchor(originalViewport, behavior);
   }
 
   // Check whether the match's line is visible in the viewport below the sticky
@@ -1506,11 +1484,13 @@ export class CodeViewSearchManager<LAnnotation, Caret> {
 
 // Keeps a remembered place attached to its item when its id changes.
 function renameViewport(
-  viewport: CodeViewSearchViewport | undefined,
+  viewport: ScrollAnchor | undefined,
   oldId: string,
   newId: string
-): CodeViewSearchViewport | undefined {
-  return viewport != null && viewport !== 'top' && viewport.id === oldId
+): ScrollAnchor | undefined {
+  return viewport != null &&
+    viewport.type !== 'position' &&
+    viewport.id === oldId
     ? { ...viewport, id: newId }
     : viewport;
 }
