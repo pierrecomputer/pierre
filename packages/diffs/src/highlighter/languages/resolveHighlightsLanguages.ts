@@ -2,6 +2,7 @@ import type { ResolvedLanguage } from '../../worker';
 import {
   RegisteredHighlightsLanguages,
   ResolvedHighlightsLanguages,
+  ResolvingHighlightsLanguages,
 } from './constants';
 
 /**
@@ -22,14 +23,28 @@ export function resolveHighlightsLanguages(
       result.push(resolved);
       continue;
     }
+    // Several views can request the same lexer before any has attached it.
+    let request = ResolvingHighlightsLanguages.get(name);
+    if (request == null) {
+      request = loader()
+        .then(({ default: highlights }) => {
+          const lang = { name, data: [], highlights };
+          // Disposal may have cleared this request or started a newer one.
+          if (ResolvingHighlightsLanguages.get(name) === request) {
+            ResolvedHighlightsLanguages.set(name, lang);
+          }
+          return lang;
+        })
+        .finally(() => {
+          if (ResolvingHighlightsLanguages.get(name) === request) {
+            ResolvingHighlightsLanguages.delete(name);
+          }
+        });
+      ResolvingHighlightsLanguages.set(name, request);
+    }
     const index = result.push({ name, data: [] }) - 1;
     pending.push(
-      loader().then(({ default: highlights }) => {
-        let lang = ResolvedHighlightsLanguages.get(name);
-        if (lang == null) {
-          lang = { name, data: [], highlights };
-          ResolvedHighlightsLanguages.set(name, lang);
-        }
+      request.then((lang) => {
         result[index] = lang;
       })
     );

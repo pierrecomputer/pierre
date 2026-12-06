@@ -41,6 +41,7 @@ import { addMissingRows } from '../utils/addMissingRows';
 import { areFileRenderOptionsEqual } from '../utils/areFileRenderOptionsEqual';
 import { areFileTargetsEqual } from '../utils/areFileTargetsEqual';
 import { areRenderRangesEqual } from '../utils/areRenderRangesEqual';
+import { areThemesEqual } from '../utils/areThemesEqual';
 import { countLineBreaks } from '../utils/computeFileOffsets';
 import { createContentColumn } from '../utils/createContentColumn';
 import { createFileHeaderElement } from '../utils/createFileHeaderElement';
@@ -57,6 +58,7 @@ import { renderFileWithHighlighter } from '../utils/renderFileWithHighlighter';
 import { reportEditWithoutTokenTransformer } from '../utils/reportEditWithoutTokenTransformer';
 import { resolvePreferredHighlighter } from '../utils/resolvePreferredHighlighter';
 import type { WorkerPoolManager } from '../worker';
+import { LocalHighlight } from './LocalHighlight';
 
 type AnnotationLineMap<LAnnotation> = Record<
   number,
@@ -148,6 +150,7 @@ export class FileRenderer<LAnnotation = undefined> {
 
   public readonly lineCuts: LineCuts = new LineCuts();
   private editSessionActive = false;
+  private localHighlight?: LocalHighlight;
   // The model of the file that renders: the session's, created when the
   // session starts and updated in place by every change, or a read-only one
   // kept while the same file keeps rendering.
@@ -211,6 +214,7 @@ export class FileRenderer<LAnnotation = undefined> {
   }
 
   public recycle(): void {
+    this.localHighlight?.cancel();
     this.file = undefined;
     if (this.editSessionActive) {
       this.workerManager?.cancelLocalThemeRender(this);
@@ -425,16 +429,37 @@ export class FileRenderer<LAnnotation = undefined> {
     );
   }
 
-  private waitForLocalTheme(langs?: SupportedLanguages[]): boolean {
-    const { workerManager, onRenderUpdate } = this;
-    return (
-      onRenderUpdate != null &&
-      workerManager?.renderWhenLocalThemeLoads(this, onRenderUpdate, langs) ===
-        true
+  private waitForLocalTheme(langs: SupportedLanguages[] = []): boolean {
+    const { workerManager, onRenderUpdate, file } = this;
+    if (onRenderUpdate == null) {
+      return false;
+    }
+    if (workerManager != null) {
+      return workerManager.renderWhenLocalThemeLoads(
+        this,
+        onRenderUpdate,
+        langs
+      );
+    }
+    if (langs.length === 0 || this.renderCache?.hydrated === true) {
+      return false;
+    }
+
+    const { theme } = this.options;
+    this.localHighlight ??= new LocalHighlight();
+    this.localHighlight.start(
+      getHighlighterOptions(langs, this.options),
+      this,
+      () =>
+        !this.editSessionActive &&
+        areFileTargetsEqual(this.file, file) &&
+        areThemesEqual(this.options.theme, theme)
     );
+    return true;
   }
 
   public clearRenderCache(): void {
+    this.localHighlight?.cancel();
     this.workerManager?.cancelLocalThemeRender(this);
     this.renderCache = undefined;
     this.pendingHighlightResult = undefined;
@@ -703,6 +728,7 @@ export class FileRenderer<LAnnotation = undefined> {
   public renderCollapsed(
     file: FileContents
   ): CollapsedFileRenderResult | undefined {
+    this.localHighlight?.cancel();
     this.workerManager?.cancelLocalThemeRender(this);
     this.file = file;
     // Two kinds of cached state do not outlast a collapse. Rows of another
@@ -884,7 +910,9 @@ export class FileRenderer<LAnnotation = undefined> {
         }
       }
 
-      if (!hasThemes || (!forcePlainText && !hasLangs)) {
+      if (hasThemes && (forcePlainText || hasLangs)) {
+        this.localHighlight?.cancel();
+      } else if (this.localHighlight?.handlesRender(hasThemes) !== true) {
         // A blank view can show plain text as soon as the theme is ready.
         // Hydrated syntax and editor rows keep their usual highlight request.
         if (

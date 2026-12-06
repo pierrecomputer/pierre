@@ -16,6 +16,7 @@ import {
   RegisteredHighlightsLanguages,
 } from '../src/highlighter/languages/constants';
 import { resolveHighlightsLanguages } from '../src/highlighter/languages/resolveHighlightsLanguages';
+import { createDeferred } from './testUtils';
 
 beforeEach(async () => {
   await disposeHighlighter();
@@ -32,6 +33,33 @@ afterEach(async () => {
   }
   for (const name of ['my-json', 'bad-json']) {
     RegisteredHighlightsLanguages.delete(name);
+  }
+});
+
+test('disposing during a lexer load isolates the next request from stale completions', async () => {
+  const { default: json } = await import('@pierre/highlights/langs/json');
+  const first = createDeferred<{ default: typeof json }>();
+  const second = createDeferred<{ default: typeof json }>();
+  let loads = 0;
+  registerCustomLanguage(
+    'my-json',
+    () => (++loads === 1 ? first.promise : second.promise),
+    [],
+    'highlights'
+  );
+  const load = () => resolveHighlightsLanguages(['my-json']);
+  const old = load();
+  await disposeHighlighter();
+  const fresh = load();
+  expect(loads).toBe(2);
+  first.resolve({ default: json });
+  await old;
+  const joined = load();
+  expect(loads).toBe(2);
+  const replacement = { ...json };
+  second.resolve({ default: replacement });
+  for (const result of [fresh, joined, load()]) {
+    expect((await result)[0].highlights).toBe(replacement);
   }
 });
 
