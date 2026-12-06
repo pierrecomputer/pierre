@@ -60,9 +60,7 @@ function createVirtualizer(visible = true): {
     type: 'simple',
     connect() {},
     disconnect() {},
-    getOffsetInScrollContainer() {
-      return 0;
-    },
+    measureFile: () => ({ top: 0, scale: 1 }),
     getWindowSpecs() {
       return { top: 0, bottom: 1000 };
     },

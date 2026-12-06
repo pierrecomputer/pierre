@@ -1,7 +1,7 @@
 let _isMacLike: boolean | undefined = undefined;
 let _isLinux: boolean | undefined = undefined;
 let _isSafari: boolean | undefined = undefined;
-let _isFirefox: boolean | undefined = undefined;
+let _firefoxVersion: number | undefined = undefined;
 
 /**
  * Clears the cached platform/browser detection. Detection is memoized on first
@@ -13,7 +13,7 @@ export function resetPlatformDetection(): void {
   _isMacLike = undefined;
   _isLinux = undefined;
   _isSafari = undefined;
-  _isFirefox = undefined;
+  _firefoxVersion = undefined;
 }
 
 export function isMacLike(): boolean {
@@ -35,8 +35,14 @@ export function isSafari(): boolean {
 
 // Gecko-based Firefox builds (desktop and Android). Firefox on iOS (FxiOS)
 // renders with WebKit and is intentionally excluded.
+export function getFirefoxVersion(): number {
+  return (_firefoxVersion ??= Number(
+    /\bFirefox\/(\d+)/.exec(navigator.userAgent)?.[1] ?? 0
+  ));
+}
+
 export function isFirefox(): boolean {
-  return (_isFirefox ??= /\bFirefox\//.test(navigator.userAgent));
+  return getFirefoxVersion() !== 0;
 }
 
 function getPlatform(): string {

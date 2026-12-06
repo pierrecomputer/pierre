@@ -25,6 +25,7 @@ import {
 } from '../managers/UniversalRenderingManager';
 import type { FileDiffMetadata } from '../types';
 import { wrapThemeCSS } from '../utils/cssWrappers';
+import { getCSSZoom } from '../utils/cssZoom';
 import { getComposedSelectionRange } from '../utils/getComposedSelectionRange';
 import { getHighlighterThemeStyles } from '../utils/getHighlighterThemeStyles';
 import { getLineIndexForDiff } from '../utils/getLineIndexForDiff';
@@ -802,8 +803,8 @@ export class CodeViewSearchManager<LAnnotation, Caret> {
       return stickyHeaderOffset;
     }
     const panelBottom =
-      panel.getBounds().bottom -
-      root.getBoundingClientRect().top -
+      (panel.getBounds().bottom - root.getBoundingClientRect().top) /
+        getCSSZoom(root) -
       root.clientTop;
     return Math.max(stickyHeaderOffset, panelBottom);
   }
@@ -833,16 +834,17 @@ export class CodeViewSearchManager<LAnnotation, Caret> {
     if (rect == null) {
       return undefined;
     }
-    const viewportTop = root.getBoundingClientRect().top + root.clientTop;
+    const zoom = getCSSZoom(root);
+    const viewportTop =
+      root.getBoundingClientRect().top + root.clientTop * zoom;
     this.state.currentPosition = {
       top:
-        rect.top -
-        viewportTop +
+        (rect.top - viewportTop) / zoom +
         root.scrollTop +
         view.scrollPageOffset -
         view.getItemTopOffset() -
         item.top,
-      height: rect.height,
+      height: rect.height / zoom,
     };
     return rect;
   }
@@ -855,10 +857,12 @@ export class CodeViewSearchManager<LAnnotation, Caret> {
     if (root == null || panel == null) {
       return false;
     }
-    const viewportTop = root.getBoundingClientRect().top + root.clientTop;
+    const zoom = getCSSZoom(root);
+    const viewportTop =
+      root.getBoundingClientRect().top + root.clientTop * zoom;
     if (
-      rect.top < viewportTop + view.getStickyHeaderOffset() ||
-      rect.bottom > viewportTop + root.clientHeight
+      rect.top < viewportTop + view.getStickyHeaderOffset() * zoom ||
+      rect.bottom > viewportTop + root.clientHeight * zoom
     ) {
       return false;
     }

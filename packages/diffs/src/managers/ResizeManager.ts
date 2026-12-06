@@ -1,4 +1,5 @@
 import type { ObservedAnnotationNodes, ObservedGridNodes } from '../types';
+import { layoutHeight, observedLayoutSize } from '../utils/cssZoom';
 
 interface CodeColumnUpdate {
   codeInlineSize?: number;
@@ -209,8 +210,8 @@ export class ResizeManager {
           // A row patched in place keeps its elements, so a height the render
           // changed is measured now, in this frame, rather than when the
           // observer reports it a frame later.
-          const child1Height = child1.getBoundingClientRect().height;
-          const child2Height = child2.getBoundingClientRect().height;
+          const child1Height = layoutHeight(child1);
+          const child2Height = layoutHeight(child2);
           if (
             child1Height !== item.column1.childHeight ||
             child2Height !== item.column2.childHeight
@@ -227,8 +228,8 @@ export class ResizeManager {
           continue;
         }
 
-        const child1Height = child1.getBoundingClientRect().height;
-        const child2Height = child2.getBoundingClientRect().height;
+        const child1Height = layoutHeight(child1);
+        const child2Height = layoutHeight(child2);
         item = {
           type: 'annotations',
           column1: {
@@ -368,11 +369,17 @@ export class ResizeManager {
           continue;
         }
 
-        column.childHeight = borderBoxSize[0].blockSize;
+        column.childHeight = observedLayoutSize(
+          target,
+          borderBoxSize[0].blockSize
+        );
         annotationUpdates.add(item);
       } else if (item.type === 'code') {
         const update = codeUpdates.get(item) ?? {};
-        const inlineSize = contentBoxSize[0].inlineSize;
+        const inlineSize = observedLayoutSize(
+          target,
+          contentBoxSize[0].inlineSize
+        );
         if (target === item.codeElement) {
           update.codeInlineSize = inlineSize;
         } else if (target === item.numberElement) {

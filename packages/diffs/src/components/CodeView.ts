@@ -64,6 +64,7 @@ import { areSelectionsEqual } from '../utils/areSelectionsEqual';
 import { areThemesEqual } from '../utils/areThemesEqual';
 import { createCodeViewHeaderFooterHostElement } from '../utils/createCodeViewHeaderFooterHostElement';
 import { createWindowFromScrollPosition } from '../utils/createWindowFromScrollPosition';
+import { layoutHeight, observedLayoutSize } from '../utils/cssZoom';
 import { getCodeViewItemRenderData } from '../utils/getCodeViewItemRenderData';
 import { getThemes } from '../utils/getThemes';
 import { isStyleNode } from '../utils/isStyleNode';
@@ -1079,7 +1080,7 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     }
 
     const expectedHeight = stickySpecs.height;
-    const actualHeight = item.element.getBoundingClientRect().height;
+    const actualHeight = layoutHeight(item.element);
 
     if (expectedHeight === actualHeight) {
       return;
@@ -1128,7 +1129,7 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
       return;
     }
 
-    const actualHeight = this.stickyContainer.getBoundingClientRect().height;
+    const actualHeight = layoutHeight(this.stickyContainer);
     if (Math.abs(actualHeight - stickyHeight) < SUB_PIXEL_TOLERANCE) {
       return;
     }
@@ -1302,16 +1303,10 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
   // height reads instead of forcing a separate reflow during the write phase.
   private measureMountedHosts(): void {
     if (this.header.element != null) {
-      this.setHostHeight(
-        this.header,
-        this.header.element.getBoundingClientRect().height
-      );
+      this.setHostHeight(this.header, layoutHeight(this.header.element));
     }
     if (this.footer.element != null) {
-      this.setHostHeight(
-        this.footer,
-        this.footer.element.getBoundingClientRect().height
-      );
+      this.setHostHeight(this.footer, layoutHeight(this.footer.element));
     }
   }
 
@@ -1829,6 +1824,8 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
       return;
     }
     this.setRootHasBox(true);
+    // Zoom or a pending scroll event can leave the cached position stale.
+    this.refreshScrollTop();
     // Install the replacement before telling the replaced request it was
     // cancelled, so a callback that requests again supersedes it in turn.
     const { pendingScrollDone: replaced } = this;
@@ -4431,7 +4428,10 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
       // If the sticky container resizes (could be from a render, which it will
       // probably ignore) or if an annotation or line wrap triggers a resize
       if (entry.target === this.stickyContainer) {
-        const blockSize = entry.borderBoxSize[0].blockSize;
+        const blockSize = observedLayoutSize(
+          entry.target,
+          entry.borderBoxSize[0].blockSize
+        );
         if (
           Math.abs(blockSize - this.renderState.stickyHeight) >=
           SUB_PIXEL_TOLERANCE
@@ -4483,7 +4483,10 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
       ) {
         const host =
           entry.target === this.header.element ? this.header : this.footer;
-        const blockSize = entry.borderBoxSize[0].blockSize;
+        const blockSize = observedLayoutSize(
+          entry.target,
+          entry.borderBoxSize[0].blockSize
+        );
         if (blockSize !== host.height) {
           // Capture the anchor with the OLD offset, apply the new height, then
           // resolve with the NEW offset so the delta cancels the layout shift. A
@@ -4790,13 +4793,16 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
   }
 
   public getScrollTop(): number {
-    if (!this.scrollDirty) {
-      return this.scrollTop;
+    if (this.scrollDirty) {
+      this.refreshScrollTop();
     }
+    return this.scrollTop;
+  }
+
+  private refreshScrollTop(): void {
     this.scrollDirty = false;
     const rootScrollTop = this.root?.scrollTop ?? 0;
     this.scrollTop = this.clampScrollTop(rootScrollTop + this.scrollPageOffset);
-    return this.scrollTop;
   }
 
   public getHeight(): number {
@@ -4804,7 +4810,7 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
       return this.height;
     }
     this.heightDirty = false;
-    this.height = this.root?.getBoundingClientRect().height ?? 0;
+    this.height = this.root?.clientHeight ?? 0;
     return this.height;
   }
 

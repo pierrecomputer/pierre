@@ -415,6 +415,11 @@ export function createRoot(options: CreateRootOptions = {}): HTMLDivElement {
         ? (y ?? 0)
         : (scrollOptions?.top ?? root.scrollTop);
   };
+  Object.defineProperty(root, 'clientHeight', {
+    configurable: true,
+    value: height,
+  });
+
   Object.defineProperty(root, 'getBoundingClientRect', {
     value: () => ({
       bottom: height,

@@ -28,6 +28,7 @@ import {
   getVirtualFileHeaderRegion,
   getVirtualFilePaddingBottom,
 } from '../utils/computeVirtualFileMetrics';
+import { getCSSZoom, layoutHeight, rowHeightDelta } from '../utils/cssZoom';
 import {
   FILE_ANNOTATION_DOM_KEY,
   FILE_ANNOTATION_LINE_NUMBER,
@@ -101,6 +102,7 @@ export class VirtualizedFile<
   override readonly __id: string = `virtualized-file:${++instanceId}`;
   public readonly renderType = 'virtualized';
 
+  public scale = 1;
   public top: number | undefined;
   public height: number = 0;
   // `true` if we attempted to reconcile a row's height but it returned 0. This
@@ -320,7 +322,7 @@ export class VirtualizedFile<
       return hasHeightChange;
     }
     const { overflow = 'scroll' } = this.options;
-    this.top = this.getVirtualizedTop();
+    this.syncVirtualizedTop();
     const ghostTextRows = this.currentGhostTextRows();
     if (!areGhostTextRowsEqual(ghostTextRows, this.cache.ghostTextRows)) {
       hasHeightChange = true;
@@ -359,6 +361,8 @@ export class VirtualizedFile<
       return hasHeightChange;
     }
 
+    const zoom = getCSSZoom(this.fileContainer);
+
     for (const line of content.children) {
       if (!(line instanceof HTMLElement)) continue;
 
@@ -372,7 +376,7 @@ export class VirtualizedFile<
       if (!measureAllRows && cachedHeight == null) {
         continue;
       }
-      let measuredHeight = line.getBoundingClientRect().height;
+      let measuredHeight = layoutHeight(line, zoom);
       if (measuredHeight === 0) {
         this.unmeasured = true;
         break;
@@ -388,19 +392,21 @@ export class VirtualizedFile<
         if ('noNewline' in line.nextElementSibling.dataset) {
           hasMetadata = true;
         }
-        measuredHeight +=
-          line.nextElementSibling.getBoundingClientRect().height;
+        measuredHeight += layoutHeight(line.nextElementSibling, zoom);
       }
 
-      const expectedHeight = cachedHeight ?? lineHeight * (hasMetadata ? 2 : 1);
-      if (measuredHeight === expectedHeight) {
+      const standard = lineHeight * (hasMetadata ? 2 : 1);
+      if (rowHeightDelta(measuredHeight, standard) === 0) {
+        measuredHeight = standard;
+      }
+      if (measuredHeight === (cachedHeight ?? standard)) {
         continue;
       }
 
       hasHeightChange = true;
       // Line is back to standard height (e.g., after window resize)
       // Remove from cache
-      if (measuredHeight === this.metrics.lineHeight * (hasMetadata ? 2 : 1)) {
+      if (measuredHeight === standard) {
         this.cache.heights.delete(lineIndex);
       }
       // Non-standard height, cache it
@@ -414,7 +420,7 @@ export class VirtualizedFile<
       this.renderRange != null &&
       shouldRenderFileAnnotations(this.renderRange)
     ) {
-      const fileAnnotationHeight = measureFileAnnotationHeight(content);
+      const fileAnnotationHeight = measureFileAnnotationHeight(content, zoom);
       const nextFileAnnotationHeight = fileAnnotationHeight ?? 0;
       if (nextFileAnnotationHeight !== this.cache.fileAnnotationHeight) {
         this.cache.fileAnnotationHeight = nextFileAnnotationHeight;
@@ -439,7 +445,7 @@ export class VirtualizedFile<
       return false;
     }
     if (dirty) {
-      this.top = this.getVirtualizedTop();
+      this.syncVirtualizedTop();
     }
     return this.render({ file });
   };
@@ -582,12 +588,14 @@ export class VirtualizedFile<
       onDone,
       resolveSpan: () => {
         const position = this.getLinePosition(lineNumber);
-        return position != null
-          ? {
-              top: this.getVirtualizedTop() + position.top,
-              height: position.height,
-            }
-          : undefined;
+        if (position == null || this.fileContainer == null) {
+          return undefined;
+        }
+        this.syncVirtualizedTop();
+        return {
+          top: (this.top ?? 0) + position.top * this.scale,
+          height: position.height * this.scale,
+        };
       },
     });
   }
@@ -845,15 +853,11 @@ export class VirtualizedFile<
       this.fileContainer != null &&
       !isFirstCompute
     ) {
-      const rect = this.fileContainer.getBoundingClientRect();
-      if (rect.height !== this.height) {
+      const elementHeight = layoutHeight(this.fileContainer);
+      if (elementHeight !== this.height) {
         console.log(
           'VirtualizedFile.computeApproximateSize: computed height doesnt match',
-          {
-            name: file.name,
-            elementHeight: rect.height,
-            computedHeight: this.height,
-          }
+          { name: file.name, elementHeight, computedHeight: this.height }
         );
       } else {
         console.log(
@@ -870,7 +874,7 @@ export class VirtualizedFile<
     }
     this.renderRange = undefined;
     if (visible && !this.isVisible) {
-      this.top = this.getVirtualizedTop();
+      this.syncVirtualizedTop();
       this.isVisible = true;
     } else if (!visible && this.isVisible) {
       this.isVisible = false;
@@ -995,7 +999,9 @@ export class VirtualizedFile<
     if (!isSetup) {
       this.computeApproximateSize(false, pendingRenderFile);
       const virtualizer = this.getSimpleVirtualizer();
-      this.top ??= this.getVirtualizedTop();
+      if (this.top == null) {
+        this.syncVirtualizedTop();
+      }
       if (this.isAdvancedMode()) {
         this.isVisible = true;
       } else {
@@ -1007,12 +1013,14 @@ export class VirtualizedFile<
         virtualizer.connect(fileContainer, this);
         this.isVisible = virtualizer.isInstanceVisible(
           this.top ?? 0,
-          this.height
+          this.height * this.scale
         );
       }
       this.isSetup = true;
     } else {
-      this.top ??= this.getVirtualizedTop();
+      if (this.top == null) {
+        this.syncVirtualizedTop();
+      }
       if (this.layoutDirty && this.isSimpleMode()) {
         this.getSimpleVirtualizer()?.markDOMDirty();
         this.computeApproximateSize(false, pendingRenderFile);
@@ -1030,8 +1038,11 @@ export class VirtualizedFile<
       return this.renderPlaceholder(this.height);
     }
 
-    const windowSpecs = this.virtualizer.getWindowSpecs();
     const fileTop = this.top ?? 0;
+    const windowSpecs =
+      this.virtualizer.type === 'simple'
+        ? this.virtualizer.getWindowSpecs(fileTop, this.scale)
+        : this.virtualizer.getWindowSpecs();
     const renderRange = this.computeRenderRangeFromWindow(
       pendingRenderFile,
       fileTop,
@@ -1093,8 +1104,19 @@ export class VirtualizedFile<
     };
   }
 
+  // CodeView owns item positions. In simple mode refresh the origin and
+  // relative scale together so rendering uses the same measurement for both.
   public syncVirtualizedTop(): void {
-    this.top = this.getVirtualizedTop();
+    if (this.virtualizer.type === 'advanced') {
+      this.top = this.virtualizer.getLocalTopForInstance(this);
+      return;
+    }
+    const { top, scale } =
+      this.fileContainer != null
+        ? this.virtualizer.measureFile(this.fileContainer, this.scale)
+        : { top: 0, scale: 1 };
+    this.top = top;
+    this.scale = scale;
   }
 
   protected override shouldDisableVirtualizationBuffers(): boolean {
@@ -1196,15 +1218,6 @@ export class VirtualizedFile<
     }
 
     return undefined;
-  }
-
-  private getVirtualizedTop(): number {
-    if (this.virtualizer.type === 'advanced') {
-      return this.virtualizer.getLocalTopForInstance(this);
-    }
-    return this.fileContainer != null
-      ? this.virtualizer.getOffsetInScrollContainer(this.fileContainer)
-      : 0;
   }
 
   private getSimpleVirtualizer(): Virtualizer | undefined {
@@ -1428,7 +1441,10 @@ export class VirtualizedFile<
   }
 }
 
-function measureFileAnnotationHeight(content: HTMLElement): number | undefined {
+function measureFileAnnotationHeight(
+  content: HTMLElement,
+  zoom: number
+): number | undefined {
   let height: number | undefined;
   for (const child of content.children) {
     if (!(child instanceof HTMLElement)) {
@@ -1437,7 +1453,7 @@ function measureFileAnnotationHeight(content: HTMLElement): number | undefined {
     if (child.dataset.lineAnnotation !== FILE_ANNOTATION_DOM_KEY) {
       continue;
     }
-    height = Math.max(height ?? 0, child.getBoundingClientRect().height);
+    height = Math.max(height ?? 0, layoutHeight(child, zoom));
   }
   return height;
 }
