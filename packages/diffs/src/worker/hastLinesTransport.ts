@@ -1,3 +1,4 @@
+/// <reference lib="es2024.arraybuffer" />
 import type { ElementContent, Properties } from 'hast';
 
 import { setDeferredArrayItem } from '../utils/setDeferredArrayItem';
@@ -14,17 +15,61 @@ const STRING = 4;
 const INTEGER = 5;
 const EXTRA = 6;
 const PRIMITIVES = [undefined, null, true, false];
+const MAX_CHUNK_LENGTH = 65536;
+const WIDE_GROWTH_BYTES = 1024 * 1024;
+const WIDE_BYTES_PER_LINE = 1024;
+const MAX_WIDE_BYTES = 256 * WIDE_GROWTH_BYTES;
+
+type InstructionChunk = Uint16Array<ArrayBuffer> | Int32Array<ArrayBuffer>;
 
 export interface EncodedHastLines {
-  ops: Int32Array<ArrayBuffer>;
+  ops: Uint8Array<ArrayBuffer> | InstructionChunk;
   offsets: Uint32Array<ArrayBuffer>;
   strings: string[];
   text: string;
   extras: unknown[];
 }
 
+// File and diff rows carry source line numbers. If the last one needs
+// 32 bits, write directly into a resizable transfer buffer. The reservation
+// bounds address space, not input size: denser results continue in chunks.
+function createWideBuffer(
+  lines: ElementContent[],
+  capacity: number
+): ArrayBuffer | undefined {
+  const last = lines[lines.length - 1];
+  const lineNumber =
+    last?.type === 'element' ? last.properties?.['data-line'] : undefined;
+  if (
+    typeof lineNumber !== 'number' ||
+    lineNumber < 65536 ||
+    (lineNumber | 0) !== lineNumber ||
+    typeof ArrayBuffer.prototype.resize !== 'function'
+  ) {
+    return undefined;
+  }
+  try {
+    return new ArrayBuffer(capacity * 4, {
+      maxByteLength: Math.min(
+        MAX_WIDE_BYTES,
+        lines.length * WIDE_BYTES_PER_LINE
+      ),
+    });
+  } catch (error) {
+    // A runtime may support resizing but lack room for this reservation.
+    if (!(error instanceof RangeError)) throw error;
+    return undefined;
+  }
+}
+
 export function encodeHastLines(lines: ElementContent[]): EncodedHastLines {
-  let ops = new Int32Array(Math.max(32, Math.min(65536, lines.length * 32)));
+  let capacity = Math.max(32, Math.min(MAX_CHUNK_LENGTH, lines.length * 32));
+  const wide = createWideBuffer(lines, capacity);
+  let ops: InstructionChunk =
+    wide != null ? new Int32Array(wide) : new Uint16Array(capacity);
+  const chunks: InstructionChunk[] = [];
+  let completed = 0;
+  let usedBits = 0;
   let length = 0;
   const offsets = new Uint32Array(lines.length * 2);
   const strings: string[] = [];
@@ -32,11 +77,28 @@ export function encodeHastLines(lines: ElementContent[]): EncodedHastLines {
   const extras: unknown[] = [];
   let text = '';
 
+  // Keep earlier chunks narrow even if a late signed or large operand
+  // requires 32 bits. Copy each chunk only once, into the transfer buffer.
   function push(value: number): void {
-    if (length === ops.length) {
-      const next = new Int32Array(ops.length * 2);
-      next.set(ops);
-      ops = next;
+    usedBits |= value;
+    if (
+      length === capacity ||
+      (value >>> 16 !== 0 && ops instanceof Uint16Array)
+    ) {
+      if (wide != null && wide.byteLength < wide.maxByteLength) {
+        const growth = Math.min(wide.byteLength, WIDE_GROWTH_BYTES);
+        wide.resize(Math.min(wide.maxByteLength, wide.byteLength + growth));
+        capacity = ops.length;
+      } else {
+        chunks.push(ops.subarray(0, length));
+        completed += length;
+        length = 0;
+        capacity = Math.min(MAX_CHUNK_LENGTH, capacity * 2);
+        ops =
+          usedBits >>> 16 === 0
+            ? new Uint16Array(capacity)
+            : new Int32Array(capacity);
+      }
     }
     ops[length++] = value;
   }
@@ -105,12 +167,30 @@ export function encodeHastLines(lines: ElementContent[]): EncodedHastLines {
   }
 
   for (let index = 0; index < lines.length; index++) {
-    offsets[index * 2] = length;
+    offsets[index * 2] = completed + length;
     offsets[index * 2 + 1] = text.length;
     if (index in lines) encodeNode(lines[index]);
     else push(HOLE);
   }
-  return { ops: ops.subarray(0, length), offsets, strings, text, extras };
+  // Deferred rows retain the entire backing store, including any unused space.
+  const Words =
+    usedBits >>> 8 === 0
+      ? Uint8Array
+      : usedBits >>> 16 === 0
+        ? Uint16Array
+        : Int32Array;
+  if (chunks.length === 0 && ops instanceof Words) {
+    if (wide != null && length !== capacity) wide.resize(length * 4);
+    if (ops.length === length) return { ops, offsets, strings, text, extras };
+  }
+  const packed = new Words(completed + length);
+  let start = 0;
+  for (const chunk of chunks) {
+    packed.set(chunk, start);
+    start += chunk.length;
+  }
+  packed.set(ops.subarray(0, length), completed);
+  return { ops: packed, offsets, strings, text, extras };
 }
 
 export function decodeHastLines(
