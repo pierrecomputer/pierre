@@ -201,10 +201,13 @@ export class TextDocument<
   }
 
   /**
-   * Takes the line ending of `text` as the file's. The document's own line
-   * breaks stay `\n`; only what leaves the document changes.
+   * Adopts the first line break in replacement text, keeping the current
+   * ending if there are no breaks. Internal line breaks stay as `\n`.
    */
   adoptLineEnding(text: string): void {
+    if (!/[\r\n]/.test(text)) {
+      return;
+    }
     this.#eol = lineEndingOf(text);
     this.#text = undefined;
   }
