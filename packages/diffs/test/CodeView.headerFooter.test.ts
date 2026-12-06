@@ -153,6 +153,31 @@ describe('CodeView header/footer', () => {
     }
   });
 
+  test.each([
+    { userAgent: 'Firefox/140.0', observed: 300 },
+    { userAgent: 'Firefox/141.0', observed: 200 },
+    { userAgent: 'Chrome/134.0', observed: 200 },
+  ])(
+    'keeps zoomed header resizes in layout pixels on $userAgent',
+    async ({ userAgent, observed }) => {
+      const { cleanup } = installDom({ navigator: { userAgent } });
+      const viewer = new CodeView(headerOption());
+      try {
+        viewer.setup(createRoot());
+        await renderItems(viewer, makeItems());
+        const host = mustGetHost(viewer.getHeaderElement());
+        Object.defineProperty(host, 'currentCSSZoom', { value: 1.5 });
+        const before = viewer.getTopForItem('file:5')!;
+        resizeHost(viewer, host, observed);
+        expect(viewer.getTopForItem('file:5')! - before).toBe(200);
+      } finally {
+        viewer.cleanUp();
+        await wait(0);
+        cleanup();
+      }
+    }
+  );
+
   test('header + footer heights extend the max scroll range', async () => {
     const { cleanup } = installDom();
     const viewer = new CodeView({

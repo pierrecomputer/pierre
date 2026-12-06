@@ -1,3 +1,4 @@
+import { getCSSZoom } from '../utils/cssZoom';
 import { getGraphemeSegmenter, h, round } from './utils';
 
 // Upper bound on cached DOM text-width measurements. The cache only holds
@@ -237,7 +238,9 @@ export class Metrics {
       // round() to match canvasMeasureTextWidth and ch; otherwise the DOM path
       // returns raw sub-pixel widths and caret/selection offsets drift between
       // ASCII and non-ASCII runs on the same line.
-      width = round(measureEl.getBoundingClientRect().width);
+      width = round(
+        measureEl.getBoundingClientRect().width / getCSSZoom(measureEl)
+      );
     } finally {
       measureEl.remove();
     }

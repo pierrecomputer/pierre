@@ -5,9 +5,13 @@ import {
 import type { ScrollRequestResult, VirtualWindowSpecs } from '../types';
 import { areVirtualWindowSpecsEqual } from '../utils/areVirtualWindowSpecsEqual';
 import { createWindowFromScrollPosition } from '../utils/createWindowFromScrollPosition';
+import { getCSSZoom } from '../utils/cssZoom';
 import { isUserScrollInput } from '../utils/isUserScrollInput';
+import { isFirefox, isSafari } from '../utils/platform';
+import { roundToDevicePixel } from '../utils/roundToDevicePixel';
 
 interface SubscribedInstance {
+  readonly scale?: number;
   onRender(dirty: boolean): boolean;
   reconcileHeights(): boolean;
   setVisibility(visible: boolean): void;
@@ -30,6 +34,7 @@ const USER_SCROLL_EVENTS = [
 ] as const;
 
 interface ScrollAnchor {
+  rectScale: number;
   fileElement: HTMLElement;
   fileTypeOffset: 'top' | 'bottom';
   fileOffset: number;
@@ -177,7 +182,8 @@ export class Virtualizer {
     queueRender(this.computeRenderRangeAndEmit);
   }
 
-  getWindowSpecs(): VirtualWindowSpecs {
+  // Keep the file origin fixed and express distances from it in file pixels.
+  getWindowSpecs(fileTop = 0, scale = 1): VirtualWindowSpecs {
     if (this.windowSpecs.top === 0 && this.windowSpecs.bottom === 0) {
       this.windowSpecs = createWindowFromScrollPosition({
         scrollTop: this.getScrollTop(),
@@ -186,7 +192,13 @@ export class Virtualizer {
         overscrollSize: this.config.overscrollSize,
       });
     }
-    return this.windowSpecs;
+    if (scale === 1) {
+      return this.windowSpecs;
+    }
+    return {
+      top: fileTop + (this.windowSpecs.top - fileTop) / scale,
+      bottom: fileTop + (this.windowSpecs.bottom - fileTop) / scale,
+    };
   }
 
   getRoot(): HTMLElement | Document | undefined {
@@ -225,7 +237,10 @@ export class Virtualizer {
         }
       } else {
         if (entry.target === this.root) {
-          if (blockSize !== this.height) {
+          // Compare the same viewport size getHeight caches. Borders and
+          // fractional observer sizes must not turn width changes into
+          // height changes that schedule every subscribed file.
+          if (this.root.clientHeight !== this.height) {
             this.heightDirty = true;
             shouldQueueUpdate = true;
           }
@@ -312,10 +327,33 @@ export class Virtualizer {
   }
 
   getOffsetInScrollContainer(element: HTMLElement): number {
-    return (
+    return this.measureFile(element).top;
+  }
+
+  /** @internal Measure the file origin and relative zoom in scroll container pixels. */
+  measureFile(
+    element: HTMLElement,
+    previousScale?: number
+  ): { top: number; scale: number } {
+    const root = this.getScrollContainerElement();
+    const zoom = root == null ? 1 : getCSSZoom(root);
+    const fileZoom = element.currentCSSZoom;
+    const scale =
+      fileZoom == null ? legacyFileZoom(element, root) : fileZoom / zoom;
+    // A line request can precede resize delivery. Do not clamp the
+    // current or requested position to the old scroll extent.
+    if (
+      this.spanScrollRequest != null &&
+      previousScale != null &&
+      previousScale !== scale
+    ) {
+      this.scrollDirty = true;
+      this.scrollHeightDirty = true;
+    }
+    const top =
       this.getScrollTop() +
-      getRelativeBoundingTop(element, this.getScrollContainerElement())
-    );
+      getRelativeOffset(element, root, zoom, fileZoom == null ? scale : 1);
+    return { top, scale };
   }
 
   connect(container: HTMLElement, instance: SubscribedInstance): () => void {
@@ -403,7 +441,7 @@ export class Virtualizer {
     ) {
       return;
     }
-    const wrapperDirty = this.heightDirty || this.scrollHeightDirty;
+    let wrapperDirty = this.heightDirty || this.scrollHeightDirty;
     let instancesHaveChanged = this.instancesChanged.size > 0;
 
     // If we got an emitted update from a bunch of instances, we should skip
@@ -436,6 +474,8 @@ export class Virtualizer {
       this.spanScrollRequest == null
         ? this.getScrollAnchor(this.height)
         : undefined;
+    // The anchor scan can detect a zoom change before resize delivery.
+    wrapperDirty ||= this.scrollHeightDirty;
     const updatedInstances = new Set<SubscribedInstance>();
     // NOTE(amadeus): If the wrapper is dirty, we need to force every component
     // to re-render
@@ -491,12 +531,19 @@ export class Virtualizer {
     const scrollContainer = this.getScrollContainerElement();
     const { lineIndex, lineOffset, fileElement, fileOffset, fileTypeOffset } =
       anchor;
+    const zoom = scrollContainer == null ? 1 : getCSSZoom(scrollContainer);
+    const { rectScale } = anchor;
     if (lineIndex != null && lineOffset != null) {
       const element = fileElement.shadowRoot?.querySelector(
         `[data-line][data-line-index="${lineIndex}"]`
       );
       if (element instanceof HTMLElement) {
-        const top = getRelativeBoundingTop(element, scrollContainer);
+        const top = getRelativeOffset(
+          element,
+          scrollContainer,
+          zoom,
+          rectScale
+        );
         if (top !== lineOffset) {
           const scrollOffset = top - lineOffset;
           this.applyScrollFix(scrollOffset);
@@ -504,16 +551,15 @@ export class Virtualizer {
         return;
       }
     }
-    const top = getRelativeBoundingTop(fileElement, scrollContainer);
-    if (fileTypeOffset === 'top') {
-      if (top !== fileOffset) {
-        this.applyScrollFix(top - fileOffset);
-      }
-    } else {
-      const bottom = top + fileElement.getBoundingClientRect().height;
-      if (bottom !== fileOffset) {
-        this.applyScrollFix(bottom - fileOffset);
-      }
+    const offset = getRelativeOffset(
+      fileElement,
+      scrollContainer,
+      zoom,
+      rectScale,
+      fileTypeOffset
+    );
+    if (offset !== fileOffset) {
+      this.applyScrollFix(offset - fileOffset);
     }
   }
 
@@ -523,16 +569,18 @@ export class Virtualizer {
         top: window.scrollY + scrollOffset,
         behavior: 'instant',
       });
+    } else if (isFirefox()) {
+      // Older Firefox truncates scrollTop, losing fractions on every fix.
+      this.root.scrollBy({ top: scrollOffset, behavior: 'instant' });
     } else {
       this.root.scrollTo({
-        top: this.root.scrollTop + scrollOffset,
+        top: roundToDevicePixel(this.root.scrollTop + scrollOffset),
         behavior: 'instant',
       });
     }
     // Because we fixed our scroll positions, it means something resized or
     // moved around, so we should mark everything as dirty so the
-    // reconciliation call will get the latest data when figuring calling
-    // .getOffsetInScrollContainer
+    // next file measurement reads the updated scroll position.
     this.markDOMDirty();
   }
 
@@ -540,12 +588,36 @@ export class Virtualizer {
   // top that's visible to use as a relative marker for how to fix scroll
   // position after issuing dom updates
   private getScrollAnchor(viewportHeight: number): ScrollAnchor | undefined {
+    if (this.visibleInstances.size === 0) {
+      return undefined;
+    }
     const scrollContainer = this.getScrollContainerElement();
+    const zoom = scrollContainer != null ? getCSSZoom(scrollContainer) : 1;
+    const portTop = getScrollportTop(scrollContainer, zoom);
     let bestAnchor: ScrollAnchor | undefined;
+    // Share ancestor style reads only within this scan, before any DOM writes.
+    let ancestorZooms: Map<Element, number> | undefined;
 
-    for (const [fileElement] of this.visibleInstances.entries()) {
-      const fileTop = getRelativeBoundingTop(fileElement, scrollContainer);
-      const fileBottom = fileTop + fileElement.offsetHeight;
+    for (const [fileElement, instance] of this.visibleInstances.entries()) {
+      // Scroll can precede resize delivery. Use the same live rectangle
+      // scale before and after rendering, even if cached file offsets lag.
+      const fileZoom = fileElement.currentCSSZoom;
+      let rectScale = 1;
+      if (fileZoom == null) {
+        if (this.visibleInstances.size > 1) {
+          ancestorZooms ??= new Map();
+        }
+        rectScale = legacyFileZoom(fileElement, scrollContainer, ancestorZooms);
+      }
+      const scale = fileZoom == null ? rectScale : fileZoom / zoom;
+      // A fixed-size wrapper can change zoom without a resize notification.
+      if (instance.scale != null && instance.scale !== scale) {
+        this.markDOMDirty();
+      }
+      const origin = rectOrigin(portTop, rectScale);
+      const rect = fileElement.getBoundingClientRect();
+      const fileTop = (rect.top * rectScale - origin) / zoom;
+      const fileBottom = (rect.bottom * rectScale - origin) / zoom;
 
       // Determine file offset and type based on position
       // Only use bottom anchor when entire file is above viewport
@@ -574,7 +646,8 @@ export class Virtualizer {
           const lineIndex = line.dataset.lineIndex;
           if (lineIndex == null) continue;
 
-          const lineOffset = getRelativeBoundingTop(line, scrollContainer);
+          const lineOffset =
+            (line.getBoundingClientRect().top * rectScale - origin) / zoom;
 
           // Ignore lines with negative offsets (above viewport top)
           if (lineOffset < 0) continue;
@@ -628,6 +701,7 @@ export class Virtualizer {
 
       if (shouldReplace) {
         bestAnchor = {
+          rectScale,
           fileElement,
           fileTypeOffset,
           fileOffset,
@@ -743,6 +817,8 @@ export class Virtualizer {
     // cancelled, so a callback that requests again supersedes it in turn.
     const { spanScrollRequest: replaced } = this;
     this.spanScrollRequest = request;
+    // Read the current position during render even if no scroll event fired.
+    this.scrollDirty = true;
     queueRender(this.computeRenderRangeAndEmit);
     replaced?.onDone('cancelled');
   }
@@ -847,7 +923,7 @@ export class Virtualizer {
       if (this.root instanceof Document) {
         return globalThis.innerHeight;
       }
-      return this.root.getBoundingClientRect().height;
+      return this.root.clientHeight;
     })();
     return this.height;
   }
@@ -865,13 +941,63 @@ export class Virtualizer {
   }
 }
 
-// This function is like a generalized getBoundingClientRect for it's relative
-// scroll container
-function getRelativeBoundingTop(
+// Read the viewport once per anchor scan. Document scrolling already uses
+// viewport coordinates, so its origin is zero and its scale is one.
+function getScrollportTop(
+  container: HTMLElement | undefined,
+  zoom: number
+): number {
+  return container == null
+    ? 0
+    : container.getBoundingClientRect().top + container.clientTop * zoom;
+}
+
+function getRelativeOffset(
   element: HTMLElement,
-  scrollContainer: HTMLElement | undefined
-) {
-  const rect = element.getBoundingClientRect();
-  const scrollContainerTop = scrollContainer?.getBoundingClientRect().top ?? 0;
-  return rect.top - scrollContainerTop;
+  container: HTMLElement | undefined,
+  zoom: number,
+  rectScale: number,
+  edge: 'top' | 'bottom' = 'top'
+): number {
+  return (
+    (element.getBoundingClientRect()[edge] * rectScale -
+      rectOrigin(getScrollportTop(container, zoom), rectScale)) /
+    zoom
+  );
+}
+
+// Legacy WebKit subtracts the document scroll after unzooming rectangles.
+// Undo that translation before scaling a file relative to its scrollport.
+function rectOrigin(portTop: number, scale: number): number {
+  return scale !== 1 && isSafari()
+    ? portTop + window.scrollY * (1 - scale)
+    : portTop;
+}
+
+// Without currentCSSZoom only the zoom below the scroll root matters.
+function legacyFileZoom(
+  file: HTMLElement,
+  root: HTMLElement | undefined,
+  ancestorZooms?: Map<Element, number>
+): number {
+  let scale = 1;
+  let node: Element | null = file;
+  while (node != null && node !== root) {
+    let zoom = ancestorZooms?.get(node);
+    if (zoom == null) {
+      zoom = Number(getComputedStyle(node).zoom);
+      if (node !== file) {
+        ancestorZooms?.set(node, zoom);
+      }
+    }
+    if (zoom > 0) scale *= zoom;
+    const parent: Node | null = node.assignedSlot ?? node.parentNode;
+    node =
+      parent instanceof ShadowRoot
+        ? parent.host
+        : parent instanceof Element
+          ? parent
+          : null;
+  }
+  return scale;
 }

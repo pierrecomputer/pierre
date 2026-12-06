@@ -34,6 +34,7 @@ import type {
   SelectionSide,
 } from '../types';
 import { computeLineOffsets } from '../utils/computeFileOffsets';
+import { getCSSZoom } from '../utils/cssZoom';
 import { getComposedSelectionRange } from '../utils/getComposedSelectionRange';
 import { getFiletypeFromFileName } from '../utils/getFiletypeFromFileName';
 import { isGutterUtilityPath } from '../utils/isGutterUtilityPath';
@@ -220,6 +221,7 @@ const SEARCH_SCROLL_MARGIN = 48;
 interface ViewportBounds {
   top: number;
   bottom: number;
+  zoom?: number;
 }
 
 interface EditableLineRanges {
@@ -4220,7 +4222,9 @@ export class Editor<
       );
     }
     if (Number.isFinite(offset)) {
-      viewportTop += Math.max(0, offset);
+      viewportTop +=
+        Math.max(0, offset) *
+        (viewport instanceof HTMLElement ? getCSSZoom(viewport) : 1);
     }
     if (viewportBottom <= viewportTop) {
       return undefined;
@@ -4496,10 +4500,17 @@ export class Editor<
 
     const row = caret.getBoundingClientRect();
     if (row.height === 0) return;
-    const top = viewport.getBoundingClientRect().top + viewport.clientTop;
+    const zoom = getCSSZoom(viewport);
+    const top =
+      viewport.getBoundingClientRect().top + viewport.clientTop * zoom;
+    const header = this.#fileContainer?.shadowRoot?.querySelector(
+      '[data-diffs-header][data-sticky]'
+    );
+    const inset =
+      header == null ? 0 : header.getBoundingClientRect().height / zoom;
     const margin = this.#searchPanel != null ? SEARCH_SCROLL_MARGIN : 0;
-    const fromTop = row.top - margin - top;
-    const fromBottom = row.bottom - (top + viewport.clientHeight);
+    const fromTop = (row.top - top) / zoom - Math.max(margin, inset);
+    const fromBottom = (row.bottom - top) / zoom - viewport.clientHeight;
     let delta = 0;
     if (block === 'center') {
       delta = (fromTop + fromBottom) / 2;
@@ -6756,8 +6767,10 @@ export class Editor<
     const startRect = startRow.getBoundingClientRect();
     const lastRect = lastRow.getBoundingClientRect();
     if (startRect.height === 0 || lastRect.height === 0) return false;
-    const top = startRect.top + startWrap * this.#metrics.lineHeight;
-    const bottom = lastRect.top + (lastWrap + 1) * this.#metrics.lineHeight;
+    const lineHeight =
+      this.#metrics.lineHeight * (viewport.zoom ??= getCSSZoom(startRow));
+    const top = startRect.top + startWrap * lineHeight;
+    const bottom = lastRect.top + (lastWrap + 1) * lineHeight;
     return bottom > top && top >= viewport.top && bottom <= viewport.bottom;
   }
 
@@ -7720,7 +7733,10 @@ export class Editor<
         return undefined;
       }
       const unicodeOffsets = getUnicodeMeasurementOffsets(lineText);
-      const wrapLineStartLeft = divRect.left + this.#metrics.ch;
+      const ch = isSafari()
+        ? this.#metrics.ch * getCSSZoom(div)
+        : this.#metrics.ch;
+      const wrapLineStartLeft = divRect.left + ch;
 
       // Measurement steps through grapheme clusters when the text needs
       // Unicode-aware boundaries, single UTF-16 units otherwise. Grapheme
@@ -7771,7 +7787,7 @@ export class Editor<
         // starting one character past the visual line start. Use the previous
         // grapheme so segment-local caret math begins at the actual wrap point.
         const startsPastLineStart =
-          isSafari() && left - wrapLineStartLeft > this.#metrics.ch / 2;
+          isSafari() && left - wrapLineStartLeft > ch / 2;
         starts.push(graphemeStart(startsPastLineStart ? low - 1 : low));
         lastTop = top;
         searchStart = low + 1;

@@ -303,6 +303,12 @@ function installReactActEnvironment(): () => void {
 
 function installCodeViewDom() {
   const dom = installDom();
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get: function (this: HTMLElement) {
+      return this.style.height === '800px' ? 800 : 0;
+    },
+  });
   const getBoundingClientRect = HTMLElement.prototype.getBoundingClientRect;
   Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
     configurable: true,
