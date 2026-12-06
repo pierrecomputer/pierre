@@ -80,6 +80,13 @@ const annotationsB: DiffLineAnnotation<string>[] = [
   { side: 'additions', lineNumber: 2, metadata: 'annotation B' },
 ];
 
+// jsdom has no layout. Give just the CodeView scroll root a visible viewport.
+function mockViewport(root: HTMLDivElement | null) {
+  if (root != null) {
+    root.getBoundingClientRect = () => new window.DOMRect(0, 0, 1000, 800);
+  }
+}
+
 // Worker responses drive React updates without another parent render.
 async function createFixture() {
   const dom = installDom();
@@ -360,6 +367,7 @@ for (const type of ['file', 'diff'] as const) {
       const element = (input: CodeViewItem<string>) =>
         createElement(CodeView<string>, {
           ref,
+          containerRef: mockViewport,
           ...(controlled ? { items: [input] } : { initialItems: [input] }),
           options: { ...options, stickyHeaders: false },
           renderAnnotation(annotation, fileOrDiff, context) {
@@ -466,6 +474,7 @@ for (const type of ['file', 'diff'] as const) {
           EditProvider<string>,
           { createEditor },
           createElement(CodeView<string>, {
+            containerRef: mockViewport,
             disableWorkerPool: true,
             items: [item],
             options: { ...options, diffStyle: 'unified', stickyHeaders: false },
@@ -560,6 +569,7 @@ for (const type of ['file', 'diff'] as const) {
           { createEditor },
           createElement(CodeView<string>, {
             ref,
+            containerRef: mockViewport,
             disableWorkerPool: true,
             items: [item('editing', 'A', true), item('sibling', 'B', false)],
             options: { ...options, diffStyle: 'unified', stickyHeaders: false },
