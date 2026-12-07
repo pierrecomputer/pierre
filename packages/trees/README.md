@@ -98,6 +98,48 @@ For React Server Components, pass the prepared data across the boundary and
 import `wasmEngine` where the tree is created. The engine handle contains a
 function and cannot be serialized.
 
+### Transferable presorted input
+
+When the source and the tree run in different contexts, encode once at the
+source and transfer the payload. For paths already in memory on the main thread,
+keep using `preparePresortedFileTreeInput(paths)`.
+
+```ts
+import {
+  encodePresortedFileTreePaths,
+  FileTree,
+  preparePresortedFileTreeBytes,
+} from '@pierre/trees';
+import { wasmEngine } from '@pierre/trees/wasm';
+
+const payload = encodePresortedFileTreePaths(['src/index.ts', 'README.md']);
+// postMessage(payload, [payload.data]) uses the same transfer semantics.
+const received = structuredClone(payload, { transfer: [payload.data] });
+const preparedInput = preparePresortedFileTreeBytes(received, {
+  transfer: true,
+});
+const tree = new FileTree({ engine: wasmEngine, preparedInput });
+```
+
+The receiver validates the format and copies the buffer by default.
+`{ transfer: true }` takes ownership after validation and detaches the source
+buffer. Reuse the prepared handle for synchronous resets. With eligible input,
+Wasm copies whole records into its input buffer without materializing the path
+list. JavaScript fallback, reading `.paths`, serializing the handle, or also
+supplying raw `paths` decodes the list. Transfer the payload before preparing it
+to keep the data in byte form.
+
+`FileTreePathBytes` version 1 contains `version`, `pathCount`, and a fixed
+`ArrayBuffer` called `data`. Every path ends with one LF byte, including the
+final path. Zero paths use an empty buffer. A trailing slash in a path marks an
+explicit directory. In UTF-8, encode LF, U+E000 and lone UTF-16 surrogates as
+U+E000 followed by four lowercase hexadecimal digits for the original code unit.
+Preserve all other characters, including U+FEFF.
+
+The source must provide paths in default tree order, just as for presorted
+strings. Preparation checks encoding, framing and count. It does not sort or
+verify ordering. The store rejects duplicate paths during construction.
+
 ## React usage
 
 ```tsx

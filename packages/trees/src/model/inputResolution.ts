@@ -1,4 +1,4 @@
-import { PathStore } from '@pierre/path-store';
+import { getPreparedPathBytes, PathStore } from '@pierre/path-store';
 
 import type { FileTreePreparedInput } from '../preparedInput';
 import type { FileTreeControllerOptions } from './publicTypes';
@@ -31,7 +31,8 @@ export function resolveFileTreeInput(
   context: 'constructor' | 'resetPaths',
   sort: FileTreeControllerOptions['sort']
 ): {
-  paths: readonly string[];
+  paths: readonly string[] | undefined;
+  pathCount: number;
   preparedInput: FileTreePreparedInput | undefined;
 } {
   const { paths, preparedInput } = options;
@@ -42,18 +43,24 @@ export function resolveFileTreeInput(
 
     return {
       paths,
+      pathCount: paths.length,
       preparedInput: undefined,
     };
   }
 
-  const preparedPaths = preparedInput.paths;
   if (paths == null) {
+    // Reading .paths on a byte-backed handle decodes the entire list.
+    // The selected engine can decide whether it needs those strings.
     return {
-      paths: preparedPaths,
+      paths: undefined,
+      pathCount:
+        getPreparedPathBytes(preparedInput)?.pathCount ??
+        preparedInput.paths.length,
       preparedInput,
     };
   }
 
+  const preparedPaths = preparedInput.paths;
   const comparablePaths = PathStore.preparePaths(
     paths,
     sort == null ? {} : { sort }
@@ -66,6 +73,7 @@ export function resolveFileTreeInput(
 
   return {
     paths: preparedPaths,
+    pathCount: preparedPaths.length,
     preparedInput,
   };
 }

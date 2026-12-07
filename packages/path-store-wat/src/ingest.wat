@@ -259,7 +259,8 @@
         (if (local.get $isDir)
           (then
             (local.set $isDir (i32.const 0))
-            (if (i32.lt_u (local.get $segStart) (local.get $contentEnd))
+            ;; A remaining slash terminates a segment even if its name is empty.
+            (if (i32.lt_u (local.get $segStart) (local.get $lineEnd))
               (then
                 (local.set $segId (call $internBytes (local.get $segStart) (i32.sub (local.get $contentEnd) (local.get $segStart))))
                 (local.set $parentId (i32.load (i32.add (local.get $stack) (i32.shl (local.get $depth) (i32.const 2)))))

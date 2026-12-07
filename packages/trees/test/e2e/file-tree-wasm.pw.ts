@@ -27,7 +27,7 @@ for (const mode of ['allowed', 'blocked', 'missing'] as const) {
               construct(target, args) { instances++; return new target(...args); }
             });
           }
-          const { FileTree, preparePresortedFileTreeInput } = await import('/dist/index.js');
+          const { FileTree, preparePresortedFileTreeBytes, preparePresortedFileTreeInput } = await import('/dist/index.js');
           const { wasmEngine } = await import('/dist/wasm.js');
           const tree = new FileTree({ engine: wasmEngine, paths: ['seed'] });
           tree.render({ containerWrapper: document.getElementById('mount') });
@@ -35,6 +35,12 @@ for (const mode of ['allowed', 'blocked', 'missing'] as const) {
           for (const path of ['first', 'second']) {
             tree.resetPaths({ preparedInput: preparePresortedFileTreeInput([path]) });
           }
+          // A pre-encoded payload still works if all encoding APIs are missing.
+          const data = Uint8Array.of(0xc3, 0xa9, 10).buffer;
+          const preparedInput = preparePresortedFileTreeBytes(
+            { version: 1, pathCount: 1, data }, { transfer: true }
+          );
+          tree.resetPaths({ preparedInput });
           tree.add('after');
           document.body.dataset.attempts = attempts;
           document.body.dataset.instances = instances;
@@ -50,9 +56,9 @@ for (const mode of ['allowed', 'blocked', 'missing'] as const) {
     );
     await expect(body).toHaveAttribute(
       'data-instances',
-      mode === 'allowed' ? '2' : '0'
+      mode === 'allowed' ? '3' : '0'
     );
-    await expect(page.locator('[data-item-path="second"]')).toBeVisible();
+    await expect(page.locator('[data-item-path="é"]')).toBeVisible();
     await expect(page.locator('[data-item-path="after"]')).toBeVisible();
   });
 }

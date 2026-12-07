@@ -7,6 +7,7 @@ import {
   createSegmentSortKey,
   getPreparedInputEntries,
   getPreparedInputPresortedPaths,
+  getPreparedPathBytes,
   prepareInput,
   preparePathEntries,
   preparePaths,
@@ -45,6 +46,7 @@ import type {
   PathStoreVisibleTreeProjection,
   PathStoreVisibleTreeProjectionData,
   PathStoreVisibleTreeProjectionRow,
+  PresortedPathBytes,
   SegmentSortKey,
 } from '@pierre/path-store';
 
@@ -217,7 +219,8 @@ export class PathStore {
     const prepared = options.preparedInput;
     if (prepared != null) {
       this.#ingest(
-        getPreparedInputPresortedPaths(prepared) ??
+        getPreparedPathBytes(prepared) ??
+          getPreparedInputPresortedPaths(prepared) ??
           getPreparedInputEntries(prepared).map((entry) => entry.path)
       );
     } else if (options.presorted === true) {
@@ -259,16 +262,25 @@ export class PathStore {
 
   // Keep the directory stack and last path alive between batches. The
   // module can validate order and duplicates across batch boundaries too.
-  #ingest(paths: readonly string[], validate = false): void {
+  #ingest(
+    input: readonly string[] | PresortedPathBytes,
+    validate = false
+  ): void {
     const exports = this.#engine.exports;
-    exports.storeInit(paths.length);
-    this.#engine.writeInputPaths(paths, (ptr, len) => {
+    const consume = (ptr: number, len: number) => {
       const error = exports.ingest(ptr, len, validate ? 1 : 0);
       if (error !== 0) {
         this.#engine.sync();
         this.#throwIngestError(error, ptr);
       }
-    });
+    };
+    if ('pathCount' in input) {
+      exports.storeInit(input.pathCount);
+      this.#engine.writeInputBytes(input.data, consume);
+    } else {
+      exports.storeInit(input.length);
+      this.#engine.writeInputPaths(input, consume);
+    }
     exports.finishIngest();
     this.#engine.sync();
   }
