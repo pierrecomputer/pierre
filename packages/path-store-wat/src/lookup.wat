@@ -55,6 +55,7 @@
   ;; Like the JS directory Map, keep both rows but resolve only the last
   ;; sibling. Removing it must not resurrect the first on the next rehash.
   (const $F.shadowed 128)
+  (global $hasShadowedNames (mut i32) (i32.const 0))
 
   (func $chInsertRaw (param $table i32) (param $mask i32) (param $id i32)
     (local $slot i32) (local $v i32) (local $parent i32) (local $name i32) (local $other i32)
@@ -68,7 +69,9 @@
           (local.set $other (i32.sub (local.get $v) (i32.const 1)))
           (if (i32.and (i32.eq (call $parentOf (local.get $other)) (local.get $parent))
                        (i32.eq (call $nameOf (local.get $other)) (local.get $name)))
-            (then (call $addFlag (local.get $other) (i32.const $F.shadowed)))
+            (then
+              (global.set $hasShadowedNames (i32.const 1))
+              (call $addFlag (local.get $other) (i32.const $F.shadowed)))
             (else
               (local.set $slot (i32.and (i32.add (local.get $slot) (i32.const 1)) (local.get $mask)))
               (br $probe))))))
@@ -214,6 +217,7 @@
     (local $end i32) (local $p i32) (local $lineStart i32) (local $lineEnd i32) (local $prevStart i32) (local $prevEnd i32)
     (local $depth i32) (local $segStart i32) (local $c i32) (local $i i32) (local $cmpLen i32) (local $cur i32)
     (local $segId i32) (local $count i32) (local $stack i32) (local $ok i32) (local $prevDepth i32)
+    (local $sharedDepth i32) (local $nextLine i32)
     (local.set $end (i32.add (local.get $ptr) (local.get $len)))
     (local.set $p (local.get $ptr))
     (local.set $prevStart (i32.const -1))
@@ -233,11 +237,11 @@
             (br $scanEnd)))
         (local.set $lineEnd (local.get $p))
         (local.set $p (i32.add (local.get $p) (i32.const 1)))
-        (if (i32.and (i32.gt_u (local.get $lineEnd) (local.get $lineStart))
-                     (i32.eq (i32.load8_u (i32.sub (local.get $lineEnd) (i32.const 1))) (i32.const 47)))
+        (local.set $nextLine (local.get $p))
+        ;; Ignore empty hints. A lone slash names an empty directory segment.
+        (br_if $line (i32.eq (local.get $lineEnd) (local.get $lineStart)))
+        (if (i32.eq (i32.load8_u (i32.sub (local.get $lineEnd) (i32.const 1))) (i32.const 47))
           (then (local.set $lineEnd (i32.sub (local.get $lineEnd) (i32.const 1)))))
-        (if (i32.eq (local.get $lineEnd) (local.get $lineStart))
-          (then (local.set $prevStart (i32.const -1)) (br $line)))
         ;; shared prefix with the previous resolved line, whole segments only
         (local.set $depth (i32.const 0))
         (local.set $segStart (local.get $lineStart))
@@ -268,10 +272,11 @@
                 (local.set $segStart (i32.add (i32.add (local.get $lineStart) (local.get $cmpLen)) (i32.const 1)))))
             (if (i32.gt_u (local.get $depth) (local.get $prevDepth)) (then
               (local.set $depth (local.get $prevDepth))))))
-        ;; the shared prefix may end exactly at this line's end (line is an ancestor of the previous)
+        ;; A separator at the end of the shared prefix can leave an empty segment.
+        (local.set $sharedDepth (local.get $depth))
         (local.set $cur (i32.load (i32.add (local.get $stack) (i32.shl (local.get $depth) (i32.const 2)))))
         (local.set $ok (i32.const 1))
-        (if (i32.lt_u (local.get $segStart) (local.get $lineEnd))
+        (if (i32.le_u (local.get $segStart) (local.get $lineEnd))
           (then
             (local.set $p (local.get $segStart))
             (block $eol
@@ -279,32 +284,56 @@
                 (if (i32.or (i32.ge_u (local.get $p) (local.get $lineEnd)) (i32.eq (i32.load8_u (local.get $p)) (i32.const 47)))
                   (then
                     (local.set $segId (call $findSegment (local.get $segStart) (i32.sub (local.get $p) (local.get $segStart))))
-                    (local.set $cur (select (i32.const -1) (call $chFind (local.get $cur) (local.get $segId)) (i32.eq (local.get $segId) (i32.const -1))))
-                    (if (i32.or (i32.eq (local.get $cur) (i32.const -1)) (i32.eqz (call $isDir (local.get $cur))))
+                    (local.set $cur (call $initialDirectory (local.get $cur) (local.get $segId)))
+                    (if (i32.eq (local.get $cur) (i32.const -1))
                       (then (local.set $ok (i32.const 0)) (br $eol)))
                     (local.set $depth (i32.add (local.get $depth) (i32.const 1)))
                     (call $arrReserve (i32.const $A.stack) (i32.add (local.get $depth) (i32.const 2)))
                     (local.set $stack (call $base (i32.const $A.stack)))
                     (i32.store (i32.add (local.get $stack) (i32.shl (local.get $depth) (i32.const 2))) (local.get $cur))
-                    (if (i32.eqz (call $isExpanded (local.get $cur)))
-                      (then
-                        (call $setExpanded (local.get $cur) (i32.const 1))
-                        (local.set $count (i32.add (local.get $count) (i32.const 1)))))
                     (local.set $segStart (i32.add (local.get $p) (i32.const 1)))))
                 (local.set $p (i32.add (local.get $p) (i32.const 1)))
                 (br_if $scan (i32.le_u (local.get $p) (local.get $lineEnd)))))))
         (if (local.get $ok)
           (then
+            ;; Commit only a fully resolved directory path. A stale or file
+            ;; target must leave its ancestors closed. Shared ancestors are open.
+            (local.set $i (local.get $sharedDepth))
+            (block $expanded
+              (loop $expand
+                (br_if $expanded (i32.ge_u (local.get $i) (local.get $depth)))
+                (local.set $i (i32.add (local.get $i) (i32.const 1)))
+                (local.set $cur (i32.load (i32.add (local.get $stack) (i32.shl (local.get $i) (i32.const 2)))))
+                (if (i32.eqz (call $isExpanded (local.get $cur)))
+                  (then
+                    (call $setExpanded (local.get $cur) (i32.const 1))
+                    (local.set $count (i32.add (local.get $count) (i32.const 1)))))
+                (br $expand)))
             (local.set $prevStart (local.get $lineStart))
             (local.set $prevEnd (local.get $lineEnd))
             (local.set $prevDepth (local.get $depth)))
           (else (local.set $prevStart (i32.const -1))))
-        (local.set $p (i32.add (local.get $lineEnd) (i32.const 1)))
-        ;; skip the dropped trailing '/' when present
-        (if (i32.and (i32.lt_u (local.get $p) (local.get $end)) (i32.eq (i32.load8_u (local.get $p)) (i32.const 10)))
-          (then (local.set $p (i32.add (local.get $p) (i32.const 1)))))
+        (local.set $p (local.get $nextLine))
         (br $line)))
     (local.get $count))
+
+  ;; Startup expansion in JS searches directories first. Ordinary hash
+  ;; lookups return the last sibling, which can be a file of the same name.
+  (func $initialDirectory (param $parent i32) (param $name i32) (result i32)
+    (local $child i32) (local $d i32) (local $i i32)
+    (if (i32.eq (local.get $name) (i32.const -1)) (then (return (i32.const -1))))
+    (local.set $child (call $chFind (local.get $parent) (local.get $name)))
+    (if (i32.eq (local.get $child) (i32.const -1)) (then (return (i32.const -1))))
+    (if (call $isDir (local.get $child)) (then (return (local.get $child))))
+    (if (i32.eqz (global.get $hasShadowedNames)) (then (return (i32.const -1))))
+    (local.set $d (call $dirOf (local.get $parent)))
+    (loop $directories
+      (local.set $child (call $childAt (local.get $d) (local.get $i)))
+      (if (i32.eqz (call $isDir (local.get $child))) (then (return (i32.const -1))))
+      (if (i32.eq (call $nameOf (local.get $child)) (local.get $name)) (then (return (local.get $child))))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br_if $directories (i32.lt_u (local.get $i) (call $dChildCount (local.get $d)))))
+    (i32.const -1))
 
   ;; Append the canonical entries under $id (files and explicit empty
   ;; directories, preorder) to out, newline-delimited, like listPaths.

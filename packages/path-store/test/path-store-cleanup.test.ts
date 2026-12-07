@@ -12,6 +12,18 @@ import {
 } from './helpers/storeHarness';
 
 describe('path-store cleanup', () => {
+  test('stable cleanup rebuilds name lookups from surviving siblings', () => {
+    const store = new PathStore({
+      preparedInput: PathStore.preparePresortedInput(['same/file', 'same']),
+    });
+    expect(store.getPathInfo('same')?.kind).toBe('file');
+    store.remove('same');
+    expect(store.getPathInfo('same/file')).toBeNull();
+    store.cleanup();
+    expect(store.getPathInfo('same')?.kind).toBe('directory');
+    expect(store.getPathInfo('same/file')?.kind).toBe('file');
+  });
+
   test('stable cleanup preserves visible identities and reports reclaimed caches', () => {
     const store = createDemoSmallStore();
     const events = collectWildcardEvents(store);

@@ -95,6 +95,26 @@ describe('Wasm path identity', () => {
     expect(wasm.getPathInfo('a//b')).toEqual(js.getPathInfo('a//b'));
   });
 
+  test('distinguishes absolute and relative paths when adding and moving files', () => {
+    const options = {
+      initialExpansion: 'open' as const,
+      preparedInput: JsPathStore.preparePresortedInput(['file']),
+    };
+    const js = new JsPathStore(options);
+    const wasm = new PathStore(options);
+    for (const store of [js, wasm]) {
+      store.add('/file');
+      expect(store.list()).toEqual(['/file', 'file']);
+      store.add('/');
+      store.add('//nested');
+      store.move('file', '/other');
+      store.move('/file', 'relative');
+    }
+    expect(wasm.list()).toEqual(js.list());
+    expect(wasm.getVisibleSlice(0, 10)).toEqual(js.getVisibleSlice(0, 10));
+    expect(wasm.getPathInfo('/other')?.path).toBe('/other');
+  });
+
   test('distinguishes a final empty record from no input', () => {
     for (const paths of [[], [''], ['dir/file', '']]) {
       const preparedInput = PathStore.preparePresortedInput(paths);

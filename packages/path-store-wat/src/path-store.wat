@@ -15,6 +15,7 @@
 
   (func (export "reset")
     (call $resetHeap)
+    (global.set $hasShadowedNames (i32.const 0))
     (global.set $flatten (i32.const 0))
     (global.set $defaultExpansion (i32.const 0))
     (global.set $collapsedOverrides (i32.const 0))

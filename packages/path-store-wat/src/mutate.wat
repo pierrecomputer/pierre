@@ -178,8 +178,8 @@
       (then (call $setExpanded (local.get $id) (i32.const 0))))
     (local.get $id))
 
-  ;; Resolve or create the directory chain for the '/'-separated segments in
-  ;; [$ptr, $ptr+$len) (no trailing slash). Created ids are appended to out.
+  ;; Resolve or create the directory chain. Each slash terminates a segment,
+  ;; including an empty one. Created ids are appended to out.
   ;; Returns the directory id, or -1 when a segment collides with a file
   ;; ($R.errAt gets that file's id).
   (func $ensureDirChain (param $ptr i32) (param $len i32) (result i32)
@@ -190,7 +190,7 @@
     (local.set $segStart (local.get $ptr))
     (local.set $p (local.get $ptr))
     (loop $scan
-      (if (i32.or (i32.ge_u (local.get $p) (local.get $end)) (i32.eq (i32.load8_u (local.get $p)) (i32.const 47)))
+      (if (i32.eq (i32.load8_u (local.get $p)) (i32.const 47))
         (then
           (local.set $segId (call $internBytes (local.get $segStart) (i32.sub (local.get $p) (local.get $segStart))))
           (local.set $child (call $chFind (local.get $cur) (local.get $segId)))
@@ -206,10 +206,10 @@
           (local.set $cur (local.get $child))
           (local.set $segStart (i32.add (local.get $p) (i32.const 1)))))
       (local.set $p (i32.add (local.get $p) (i32.const 1)))
-      (br_if $scan (i32.le_u (local.get $p) (local.get $end))))
+      (br_if $scan (i32.lt_u (local.get $p) (local.get $end))))
     (local.get $cur))
 
-  ;; deepest existing directory along the segments in [$ptr, $ptr+$len)
+  ;; Deepest existing directory along the same slash-terminated segments.
   (func $deepestExistingDir (param $ptr i32) (param $len i32) (result i32)
     (local $end i32) (local $segStart i32) (local $p i32) (local $segId i32) (local $cur i32) (local $child i32)
     (if (i32.eqz (local.get $len)) (then (return (i32.const 0))))
@@ -217,7 +217,7 @@
     (local.set $segStart (local.get $ptr))
     (local.set $p (local.get $ptr))
     (loop $scan
-      (if (i32.or (i32.ge_u (local.get $p) (local.get $end)) (i32.eq (i32.load8_u (local.get $p)) (i32.const 47)))
+      (if (i32.eq (i32.load8_u (local.get $p)) (i32.const 47))
         (then
           (local.set $segId (call $findSegment (local.get $segStart) (i32.sub (local.get $p) (local.get $segStart))))
           (if (i32.eq (local.get $segId) (i32.const -1)) (then (return (local.get $cur))))
@@ -227,7 +227,7 @@
           (local.set $cur (local.get $child))
           (local.set $segStart (i32.add (local.get $p) (i32.const 1)))))
       (local.set $p (i32.add (local.get $p) (i32.const 1)))
-      (br_if $scan (i32.le_u (local.get $p) (local.get $end))))
+      (br_if $scan (i32.lt_u (local.get $p) (local.get $end))))
     (local.get $cur))
 
   ;; create a file named by [$ptr, $ptr+$len) under $parent; -1 when the name exists
@@ -274,7 +274,7 @@
   (func $removeOne (param $id i32)
     (local $m i32)
     (local.set $m (call $meta (local.get $id)))
-    (if (i32.and (i32.and (local.get $m) (i32.const $F.override)) (i32.eqz (i32.and (local.get $m) (i32.const $F.expanded))))
+    (if (i32.and (call $hasFlag (local.get $id) (i32.const $F.override)) (i32.eqz (i32.and (local.get $m) (i32.const $F.expanded))))
       (then (global.set $collapsedOverrides (i32.sub (global.get $collapsedOverrides) (i32.const 1)))))
     (call $set (i32.const $A.meta) (local.get $id)
       (i32.or (i32.and (local.get $m) (i32.xor (i32.const $F.override+32) (i32.const -1))) (i32.const $F.removed)))
@@ -446,6 +446,9 @@
         (br_if $done (i32.ge_u (local.get $i) (local.get $n)))
         (if (i32.eqz (call $hasFlag (local.get $i) (i32.const $F.removed)))
           (then
+            ;; Stable cleanup rebuilds lookups from all live siblings. The
+            ;; new hash will mark any remaining duplicate names as shadowed.
+            (call $clearFlag (local.get $i) (i32.const $F.shadowed))
             (local.set $name (call $nameOf (local.get $i)))
             (call $set (i32.const $A.name) (local.get $i)
               (call $internBytes

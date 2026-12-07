@@ -306,10 +306,10 @@ export class PathStoreBuilder {
       for (let index = 0; index < hintCount; index += 1) {
         const path = initialExpandedPaths[index];
         const length = path.length;
+        // Only '/' can name the empty first segment of an absolute path.
+        if (length === 0) continue;
         normalizedPaths.add(
-          length > 0 && path.charCodeAt(length - 1) === 47
-            ? path.slice(0, length - 1)
-            : path
+          path.charCodeAt(length - 1) === 47 ? path.slice(0, length - 1) : path
         );
       }
       this.initialExpandedPathSet = normalizedPaths;

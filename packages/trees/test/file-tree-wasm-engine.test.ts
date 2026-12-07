@@ -156,6 +156,34 @@ describe('file-tree wasm engine', () => {
     }
   });
 
+  test('resets during search and navigates after an offscreen move in both engines', async () => {
+    const Controller = await loadFileTreeController();
+    const preparedInput = preparePresortedFileTreeInput([
+      'src/live.ts',
+      ...Array.from({ length: 700 }, (_, i) => `file${i}.ts`),
+    ]);
+    for (const engine of [undefined, wasmEngine]) {
+      const tree = new Controller({ engine, paths: ['old.ts'] });
+      try {
+        tree.setSearch('file640');
+        tree.resetPaths({
+          preparedInput,
+          initialExpandedPaths: ['src/gone/'],
+        });
+        expect(tree.getSearchMatchingPaths()).toEqual(['file640.ts']);
+        tree.closeSearch();
+        expect(tree.getVisibleCount()).toBe(701);
+        tree.focusPath('file640.ts');
+        tree.move('file640.ts', 'file640b.ts');
+        expect(tree.getVisibleRows(641, 642)[0]?.path).toBe('file640b.ts');
+        tree.focusNextItem();
+        expect(tree.getFocusedPath()).toBe('file641.ts');
+      } finally {
+        tree.destroy();
+      }
+    }
+  });
+
   test('renders and resets a FileTree through the wasm engine', async () => {
     const { cleanup, dom } = installDom();
     try {
