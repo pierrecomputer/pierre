@@ -56,6 +56,7 @@ Common read methods are:
 - `getVisibleCount()`
 - `getVisibleRows(start, end)`
 - `getSelectedPaths()`
+- `getExpandedPaths()`
 - `getComposition()`
 - `isSearchOpen()`
 - `getSearchValue()`
@@ -63,6 +64,24 @@ Common read methods are:
 
 These reads stay path-oriented and model-oriented. They do not ask you to infer
 the tree state from DOM order.
+
+#### Saving folder expansion
+
+Pass `onExpandedChange(path, expanded)` to `new FileTree()` or `useFileTree()`
+to observe individual folder changes. Paths end in `/`. Expanding a nested
+directory can also report ancestors opened along the way. Initial state, resets
+and bulk restores do not emit individual callbacks.
+
+Use `model.getExpandedPaths()` to save the full set, including expanded
+descendants of closed folders. `model.setExpandedPaths(paths)` replaces that set
+in one update. It accepts directory paths with or without a trailing slash and
+ignores files and unknown paths. Include ancestors to make a nested folder
+visible. Full snapshots and restores can visit all known directories. For
+frequent updates, track the individual changes in the callback.
+
+While a search query is non-empty, folder toggles are temporary. The callback
+stays silent and both methods operate on the expansion to restore when the query
+clears. Closing search also reveals ancestors of selected items.
 
 #### Item handles
 

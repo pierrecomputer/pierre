@@ -65,6 +65,27 @@ function getVisiblePaths(
 }
 
 describe('file-tree search', () => {
+  test('saved expansion survives temporary search toggles, restore and directory moves', async () => {
+    const FileTreeController = await loadFileTreeController();
+    const changes: [string, boolean][] = [];
+    const tree = new FileTreeController({
+      paths: ['docs/a.md', 'src/main.ts', 'tmp/'],
+      onExpandedChange: (path, open) => changes.push([path, open]),
+    });
+    tree.openSearch();
+    tree.toggleMountedDirectoryFromInput('docs/');
+    tree.setSearch('main');
+    tree.toggleMountedDirectoryFromInput('src/');
+    expect(tree.getExpandedPaths()).toEqual(['docs/']);
+    tree.setExpandedPaths(['tmp']);
+    tree.move('tmp/', 'backup/');
+    expect(tree.getExpandedPaths()).toEqual(['backup/']);
+    tree.closeSearch();
+    expect(tree.getExpandedPaths()).toEqual(['backup/']);
+    expect(changes).toEqual([['docs/', true]]);
+    tree.destroy();
+  });
+
   test('resets and mutations during search include matches beyond the initial window', async () => {
     const FileTreeController = await loadFileTreeController();
     const tree = new FileTreeController({ paths: ['old.ts'] });

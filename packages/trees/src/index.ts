@@ -51,6 +51,7 @@ export type {
   FileTreeDropContext,
   FileTreeDropResult,
   FileTreeDropTarget,
+  FileTreeExpandedChangeListener,
   FileTreeFileHandle,
   FileTreeGitStatusPatch,
   FileTreeHeaderCompositionOptions,
