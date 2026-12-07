@@ -39,11 +39,16 @@ export class ExpandLoader {
       const info = store.getPathInfo(path);
       if (info == null) {
         this.#pending.add(path.endsWith('/') ? path : path + '/');
-      } else if (
-        info.kind === 'directory' &&
-        store.getDirectoryLoadState(info.path) === 'unloaded'
-      ) {
-        this.#pending.add(info.path);
+      } else if (info.kind === 'directory') {
+        const state = store.getDirectoryLoadState(info.path);
+        // A reopened nested path may represent a failed parent even when
+        // its own listing is complete. Check the row after expansion settles.
+        const reopeningNested =
+          info.path.indexOf('/') < info.path.length - 1 &&
+          !store.isExpanded(info.path);
+        if (state === 'unloaded' || state === 'error' || reopeningNested) {
+          this.#pending.add(info.path);
+        }
       }
     }
     this.wake();
@@ -99,7 +104,8 @@ export class ExpandLoader {
       const store = this.host.store();
       for (const path of this.#pending) {
         if (this.host.filtering() || this.host.store() !== store) break;
-        if (store.getVisibleIndex(path) == null) continue;
+        const index = store.getVisibleIndex(path, true);
+        if (index == null) continue;
         this.#pending.delete(path);
         if (!store.isExpanded(path)) {
           this.#restoring = path;
@@ -107,6 +113,15 @@ export class ExpandLoader {
             store.expand(path);
           } finally {
             this.#restoring = null;
+          }
+        }
+        // A row can display an error from any of its flattened ancestors.
+        // Retry only those segments, never a parent with its own row.
+        if (path.indexOf('/') < path.length - 1) {
+          const row = store.getVisibleSlice(index, index)[0];
+          for (const segment of row.flattenedSegments ?? []) {
+            if (segment.path === path) break;
+            this.retry(segment.path);
           }
         }
         const state = store.getDirectoryLoadState(path);

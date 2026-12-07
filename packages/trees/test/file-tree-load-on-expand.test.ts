@@ -79,6 +79,61 @@ for (const engine of [undefined, wasmEngine]) {
       model.cleanUp();
     });
 
+    for (const reopen of [
+      'restore',
+      'flattened row',
+      'flattened ancestor',
+      'restored flattened row',
+    ]) {
+      test(`retries a partial listing via ${reopen}`, async () => {
+        const FileTree = await loadFileTree();
+        const flattened = reopen !== 'restore';
+        const model = new FileTree({
+          ...options,
+          flattenEmptyDirectories: flattened,
+          initialExpandedPaths: ['src/'],
+        });
+        const failed = Promise.withResolvers<void>();
+        const calls: [string, string | undefined][] = [];
+        model.loadOnExpand(async (path, { cursor }) => {
+          calls.push([path, cursor]);
+          if (cursor == null)
+            return { paths: ['src/lib/'], nextCursor: 'second' };
+          if (calls.length === 2) {
+            failed.resolve();
+            throw new Error('offline');
+          }
+          return { paths: ['src/b.ts'] };
+        });
+        await failed.promise;
+        await Bun.sleep(0);
+        expect(model.getVisibleRows(0, 0)[0]).toMatchObject({
+          path: flattened ? 'src/lib/' : 'src/',
+          loadState: 'error',
+        });
+
+        if (reopen === 'restore' || reopen === 'restored flattened row') {
+          model.setExpandedPaths([]);
+          model.setExpandedPaths([flattened ? 'src/lib/' : 'src/']);
+        } else {
+          const path = reopen === 'flattened row' ? 'src/lib/' : 'src/';
+          const folder = model.getItem(path);
+          if (folder == null || !('expand' in folder)) throw new Error(path);
+          folder.collapse();
+          folder.expand();
+        }
+        await Bun.sleep(0);
+        expect(calls).toEqual([
+          ['src/', undefined],
+          ['src/', 'second'],
+          ['src/', 'second'],
+        ]);
+        expect(model.getDirectoryLoadState('src/')).toBe('loaded');
+        expect(model.getItem('src/b.ts')).not.toBeNull();
+        model.cleanUp();
+      });
+    }
+
     test('restores missing descendants as pages arrive, without search fetches or callback echoes', async () => {
       const FileTree = await loadFileTree();
       const changes: string[] = [];

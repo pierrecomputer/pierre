@@ -564,12 +564,18 @@ export class PathStore {
     return this.#engine.exports.isExpanded(id) !== 0;
   }
 
-  public getVisibleIndex(path: string): number | null {
+  public getVisibleIndex(
+    path: string,
+    includeFlattened = false
+  ): number | null {
     const id = this.#lookup(path);
     if (id === -1 || id === ROOT_ID) {
       return null;
     }
-    const index = this.#engine.exports.visibleIndexOf(id);
+    const exports = this.#engine.exports;
+    const index = exports.visibleIndexOf(
+      includeFlattened ? exports.flattenTerminal(id) : id
+    );
     return index === -1 ? null : index;
   }
 
