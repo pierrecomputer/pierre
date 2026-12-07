@@ -1147,12 +1147,17 @@ function findNearestCollapsedAncestor(
   return null;
 }
 
+// A depth limit can change expansion anywhere in the moved subtree.
+// Refresh counts bottom-up before attaching it to the destination parent.
 function recomputeDepths(state: PathStoreState, nodeId: NodeId): void {
   const node = requireNode(state, nodeId);
   const parentDepth =
     nodeId === state.snapshot.rootId
       ? -1
       : getNodeDepth(requireNode(state, node.parentId));
+  if (getNodeDepth(node) === parentDepth + 1) {
+    return;
+  }
   setNodeDepth(node, parentDepth + 1);
 
   if (!isDirectoryNode(node)) {
@@ -1162,6 +1167,9 @@ function recomputeDepths(state: PathStoreState, nodeId: NodeId): void {
   const directoryIndex = getDirectoryIndex(state, nodeId);
   for (const childId of directoryIndex.childIds) {
     recomputeDepths(state, childId);
+  }
+  if (typeof state.defaultExpansion === 'number') {
+    recomputeNodeCounts(state, nodeId, node, true);
   }
 }
 

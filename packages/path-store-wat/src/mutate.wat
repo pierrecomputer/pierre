@@ -309,10 +309,14 @@
       (br $up))
     (unreachable))
 
-  ;; reassign depths below $id after a re-parent
+  ;; A move can change expansion under a depth limit (encoded as n + 2).
+  ;; Refresh counts bottom-up before linking the subtree into its new parent.
   (func $recomputeDepths (param $id i32)
     (local $sp i32) (local $f i32) (local $d i32) (local $pos i32) (local $c i32)
-    (call $setDepth (local.get $id) (i32.add (call $depth (call $parentOf (local.get $id))) (i32.const 1)))
+    (local $newDepth i32)
+    (local.set $newDepth (i32.add (call $depth (call $parentOf (local.get $id))) (i32.const 1)))
+    (if (i32.eq (call $depth (local.get $id)) (local.get $newDepth)) (then (return)))
+    (call $setDepth (local.get $id) (local.get $newDepth))
     (if (i32.eqz (call $isDir (local.get $id))) (then (return)))
     (call $pushFrame (i32.const 0) (call $dirOf (local.get $id)) (i32.const 0) (local.get $id) (i32.const 0))
     (local.set $sp (i32.const 1))
@@ -323,7 +327,13 @@
         (local.set $d (i32.load offset=0 (local.get $f)))
         (local.set $pos (i32.load offset=4 (local.get $f)))
         (if (i32.ge_u (local.get $pos) (call $dChildCount (local.get $d)))
-          (then (local.set $sp (i32.sub (local.get $sp) (i32.const 1))) (br $walk)))
+          (then
+            (if (i32.ge_u (global.get $defaultExpansion) (i32.const 2))
+              (then
+                (call $rebuildAggregates (local.get $d))
+                (call $recomputeNodeCounts (i32.load offset=8 (local.get $f)))))
+            (local.set $sp (i32.sub (local.get $sp) (i32.const 1)))
+            (br $walk)))
         (i32.store offset=4 (local.get $f) (i32.add (local.get $pos) (i32.const 1)))
         (local.set $c (call $childAt (local.get $d) (local.get $pos)))
         (call $setDepth (local.get $c) (i32.add (call $depth (i32.load offset=8 (local.get $f))) (i32.const 1)))

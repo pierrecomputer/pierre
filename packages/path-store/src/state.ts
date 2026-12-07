@@ -150,25 +150,25 @@ export function setDirectoryExpanded(
   }
 
   const expandedByDefault = isDirectoryExpandedByDefault(state, node);
+  // A move can flip the depth-based default while retaining an explicit
+  // override. Clear the opposite override even if the new one is also needed.
   if (expanded) {
-    if (expandedByDefault) {
+    if (state.hasCollapsedDirectoryOverrides) {
       state.collapsedDirectoryIds.delete(nodeId);
       state.hasCollapsedDirectoryOverrides =
         state.collapsedDirectoryIds.size > 0;
-      return;
     }
-
-    state.expandedDirectoryIds.add(nodeId);
-    return;
-  }
-
-  if (expandedByDefault) {
-    state.collapsedDirectoryIds.add(nodeId);
-    state.hasCollapsedDirectoryOverrides = true;
+    if (!expandedByDefault) {
+      state.expandedDirectoryIds.add(nodeId);
+    }
     return;
   }
 
   state.expandedDirectoryIds.delete(nodeId);
+  if (expandedByDefault) {
+    state.collapsedDirectoryIds.add(nodeId);
+    state.hasCollapsedDirectoryOverrides = true;
+  }
 }
 
 function getOrCreateDirectoryLoadInfo(
