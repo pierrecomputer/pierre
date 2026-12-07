@@ -12,6 +12,7 @@ export {
   preparePaths,
   preparePresortedInput,
 } from './builder';
+export { validateChildPage } from './child-page';
 export { compareSegmentSortKeys, createSegmentSortKey } from './sort';
 export type { SegmentSortKey } from './internal-types';
 export type {

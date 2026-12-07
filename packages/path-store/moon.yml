@@ -58,6 +58,12 @@ tasks:
       cache: false
       runInCI: 'always'
 
+  benchmark-child-pages:
+    command: 'bun scripts/benchmarkChildPages.ts'
+    options:
+      cache: false
+      runInCI: 'always'
+
   benchmark-visible-tree-projection:
     command: 'bun scripts/benchmarkVisibleTreeProjection.ts'
     options:
