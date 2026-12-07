@@ -22,6 +22,11 @@ export const RegisteredHighlightsLanguages: Map<
   () => Promise<{ default: HighlightsLanguage }>
 > = new Map();
 
+export const ResolvingHighlightsLanguages: Map<
+  string,
+  Promise<ResolvedLanguage>
+> = new Map();
+
 export const ResolvedHighlightsLanguages: Map<string, ResolvedLanguage> =
   new Map();
 

@@ -177,4 +177,3 @@ exports from `@pierre/diffs`.
 | `MERGE_CONFLICT_BASE_MARKER_REGEX`         | Matches a conflict base marker.                     |
 | `MERGE_CONFLICT_SEPARATOR_MARKER_REGEX`    | Matches a conflict separator marker.                |
 | `MERGE_CONFLICT_END_MARKER_REGEX`          | Matches a conflict end marker.                      |
-| `SPLIT_WITH_NEWLINES`                      | Splits text while it preserves newline tokens.      |

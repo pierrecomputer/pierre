@@ -105,6 +105,13 @@ undo/redo history, selections, horizontal code scroll, eligible vertical scroll,
 and FileDiff resume metadata without an application synchronization loop. It is
 bounded in-memory state and does not survive a reload.
 
+To preview a zero-based caret position without moving keyboard focus, pass
+`{ preserveFocus: true, align: 'center' }` to `setSelections`. The defaults are
+`preserveFocus: false` and `align: 'nearest'`. In CodeView, a recycled editor
+can request the scroll itself. Confirm with
+`editor.focus({ preventScroll: true })` or cancel with
+`editor.setViewState(savedState)` and restore the pane’s scroll position.
+
 Use `getViewState()` and `setViewState()` for an isolated selection/view copy or
 durable application persistence. An attached surface reports horizontal
 `scrollLeft`. It reports `scrollTop` only when `ownsVerticalViewport: true` was
@@ -138,7 +145,7 @@ borrowed editor-owned state rather than a serialization format.
 | `getViewState()`                                         | Gets selections and editor-owned view state.            |
 | `setViewState(state)`                                    | Sets selections and editor-owned view state.            |
 | `getEditState()`                                         | Gets the latest edit-lifecycle state checkpoint.        |
-| `setSelections(selections)`                              | Sets directed selection ranges.                         |
+| `setSelections(selections, options?)`                    | Sets directed selection ranges.                         |
 | `setCarets(carets)`                                      | Replaces the externally owned caret and highlight list. |
 | `setMarkers(markers)`                                    | Sets diagnostic markers.                                |
 | `focus(options?)`                                        | Focuses the editor.                                     |

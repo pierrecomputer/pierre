@@ -3,7 +3,10 @@ import type { LanguageRegistration, ThemeRegistration } from 'shiki';
 
 import { File } from '../src/components/File';
 import { FileDiff } from '../src/components/FileDiff';
-import { RegisteredCustomLanguages } from '../src/highlighter/languages/constants';
+import {
+  RegisteredCustomLanguages,
+  RegisteredHighlightsLanguages,
+} from '../src/highlighter/languages/constants';
 import { registerCustomLanguage } from '../src/highlighter/languages/registerCustomLanguage';
 import {
   disposeHighlighter,
@@ -39,6 +42,159 @@ afterEach(disposeHighlighter);
 const original = { name: 'answer.ts', contents: 'const answer = 0;\n' };
 const updated = { ...original, contents: 'const answer = 42;\n' };
 const updatedDiff = parseDiffFromFile(original, updated);
+
+test('a mounted file retries a stuck lexer after highlighter disposal', async () => {
+  const json = await import('@pierre/highlights/langs/json');
+  const gate = createDeferred<typeof json>();
+  const loader = mock(() => Promise.resolve(json));
+  loader.mockReturnValueOnce(gate.promise);
+  registerCustomLanguage('json', loader, [], 'highlights');
+  const dom = installDom();
+  const view = new File({
+    theme: 'github-light',
+    preferredHighlighter: 'highlights',
+  });
+  const fileContainer = document.createElement('div');
+  const row = () => fileContainer.shadowRoot?.querySelector('[data-line]');
+  try {
+    view.render({
+      file: { name: 'a.json', contents: '[true]' },
+      fileContainer,
+    });
+    await waitFor(() => row() != null);
+    expect(row()?.childElementCount).toBe(1);
+    await disposeHighlighter();
+    view.rerender();
+    await waitFor(() => (row()?.childElementCount ?? 0) > 1);
+    expect(loader).toHaveBeenCalledTimes(2);
+    expect(row()?.childElementCount).toBeGreaterThan(1);
+    expect(row()?.textContent).toBe('[true]');
+  } finally {
+    view.cleanUp();
+    gate.resolve(json);
+    RegisteredHighlightsLanguages.delete('json');
+    dom.cleanup();
+  }
+});
+
+test('without a pool an early grammar failure still paints once and skips obsolete requests', async () => {
+  const lang = 'early-failure';
+  const theme = 'held-local-theme';
+  const gate = createDeferred<ThemeRegistration>();
+  const loader = mock(() =>
+    Promise.resolve({
+      default: [
+        { name: lang, scopeName: 'source.retry', patterns: [], repository: {} },
+      ],
+    })
+  );
+  loader.mockRejectedValueOnce(new Error('No grammar'));
+  registerCustomLanguage(lang, loader);
+  const loadTheme = mock(() => gate.promise);
+  registerCustomTheme(theme, loadTheme);
+  const update = mock(() => {});
+  const renderer = new FileRenderer({ theme }, undefined, update);
+  const recycled = new FileRenderer({ theme }, undefined, update);
+  const replacementUpdate = mock(() => {});
+  const switched = new FileRenderer({ theme }, undefined, replacementUpdate);
+  const errors = mock(() => {});
+  renderer.onHighlightError =
+    recycled.onHighlightError =
+    switched.onHighlightError =
+      errors;
+  const file = { name: 'file', lang, contents: 'new' };
+  try {
+    recycled.renderFile(file);
+    recycled.recycle();
+    switched.renderFile(file);
+    switched.renderFile({ name: 'plain.txt', contents: 'replacement' });
+    renderer.renderFile(file);
+    renderer.renderFile(file);
+    await waitFor(() => errors.mock.calls.length === 1);
+    expect(update).not.toHaveBeenCalled();
+    gate.resolve({ name: theme, type: 'light', colors: {}, tokenColors: [] });
+    await waitFor(() => update.mock.calls.length === 1);
+    expect(renderer.renderFile(file)?.file).toBe(file);
+    await Bun.sleep(0);
+    expect(replacementUpdate).toHaveBeenCalledTimes(1);
+    expect(loadTheme).toHaveBeenCalledTimes(1);
+    expect(loader).toHaveBeenCalledTimes(1);
+    expect(errors).toHaveBeenCalledTimes(1);
+
+    renderer.renderFile(file);
+    await waitFor(() => update.mock.calls.length === 2);
+    expect(loader).toHaveBeenCalledTimes(2);
+    expect(update).toHaveBeenCalledTimes(2);
+  } finally {
+    renderer.cleanUp();
+    recycled.cleanUp();
+    switched.cleanUp();
+    customThemes.delete(theme);
+    RegisteredCustomLanguages.delete(lang);
+  }
+});
+
+test('a grammar recovered by another request before the theme arrives still triggers a redraw', async () => {
+  const theme = 'late-local-theme';
+  const gate = createDeferred<ThemeRegistration>();
+  registerCustomTheme(theme, () => gate.promise);
+  const loader = mock(() => import('shiki/langs/json.mjs'));
+  loader.mockRejectedValueOnce(new Error('No grammar'));
+  registerCustomLanguage('json', loader);
+  const update = mock(() => {});
+  const renderer = new DiffHunksRenderer({ theme }, undefined, update);
+  const errors = mock(() => {});
+  renderer.onHighlightError = errors;
+  const diff = parseDiffFromFile(
+    { name: 'a.json', contents: 'false' },
+    { name: 'a.json', contents: 'true' }
+  );
+  try {
+    renderer.renderDiff(diff);
+    await waitFor(() => errors.mock.calls.length === 1);
+    expect(errors).toHaveBeenCalledTimes(1);
+    await getSharedHighlighter({ themes: [], langs: ['json'] });
+    gate.resolve({ name: theme, type: 'light', colors: {}, tokenColors: [] });
+    await waitFor(() => update.mock.calls.length === 1);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(renderer.renderDiff(diff)?.fileDiff).toBe(diff);
+  } finally {
+    renderer.cleanUp();
+    RegisteredCustomLanguages.delete('json');
+    customThemes.delete(theme);
+  }
+});
+
+test('without a pool a failed theme retries only on the next render', async () => {
+  const theme = 'retry-local-theme';
+  let attempts = 0;
+  registerCustomTheme(theme, () => {
+    if (++attempts === 1) return Promise.reject(new Error('No theme'));
+    return Promise.resolve({
+      name: theme,
+      type: 'light',
+      colors: {},
+      tokenColors: [],
+    });
+  });
+  const update = mock(() => {});
+  const renderer = new DiffHunksRenderer({ theme }, undefined, update);
+  const errors = mock(() => {});
+  renderer.onHighlightError = errors;
+  try {
+    renderer.renderDiff(updatedDiff);
+    await waitFor(() => errors.mock.calls.length === 1);
+    expect(update).not.toHaveBeenCalled();
+    expect(attempts).toBe(1);
+    renderer.renderDiff(updatedDiff);
+    await waitFor(() => update.mock.calls.length > 0);
+    expect(renderer.renderDiff(updatedDiff)?.fileDiff).toBe(updatedDiff);
+    expect(attempts).toBe(2);
+  } finally {
+    renderer.cleanUp();
+    customThemes.delete(theme);
+  }
+});
 
 test('cold standalone rows paint during a pending grammar preload and gain worker tokens automatically', async () => {
   const dom = installDom();

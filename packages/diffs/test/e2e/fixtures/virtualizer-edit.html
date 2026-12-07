@@ -39,13 +39,14 @@
       const ids = ['first', 'second', 'third', 'fourth'];
       const hosts = {};
       const editors = {};
+      const wrap = new URLSearchParams(location.search).has('wrap');
       for (const id of ids) {
-        const host = document.createElement('div');
+        const host = document.createElement('diffs-container');
         host.dataset.host = id;
         root.appendChild(host);
         hosts[id] = host;
         const file = new VirtualizedFile(
-          { disableFileHeader: true },
+          { disableFileHeader: true, overflow: wrap ? 'wrap' : 'scroll' },
           virtualizer
         );
         if (id === 'first') {

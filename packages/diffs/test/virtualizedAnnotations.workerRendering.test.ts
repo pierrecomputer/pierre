@@ -63,7 +63,7 @@ async function createFixture(
     connect() {},
     disconnect() {},
     getWindowSpecs: () => window,
-    getOffsetInScrollContainer: () => 0,
+    measureFile: () => ({ top: 0, scale: 1 }),
     getLocalTopForInstance: () => 0,
     isInstanceVisible: () => true,
     markDOMDirty() {},

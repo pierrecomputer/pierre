@@ -17,7 +17,6 @@ export const UNIFIED_DIFF_FILE_BREAK_REGEX: RegExp = /(?=^---\s+\S)/gm;
 export const FILE_CONTEXT_BLOB: RegExp = /(?=^@@ )/gm;
 export const HUNK_HEADER: RegExp =
   /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?: (.*))?/m;
-export const SPLIT_WITH_NEWLINES: RegExp = /(?<=\n)/;
 export const FILENAME_HEADER_REGEX: RegExp = /^(---|\+\+\+)\s+([^\t\r\n]+)/;
 export const INDEX_LINE_METADATA: RegExp =
   /^index ([0-9a-f]+)\.\.([0-9a-f]+)(?: (\d+))?$/i;

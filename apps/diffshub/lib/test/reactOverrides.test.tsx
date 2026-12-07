@@ -213,6 +213,12 @@ describe('React themed component overrides', () => {
         root.render(
           <ThemedCodeView
             ref={ref}
+            containerRef={(root) => {
+              if (root != null) {
+                root.getBoundingClientRect = () =>
+                  new window.DOMRect(0, 0, 1000, 800);
+              }
+            }}
             items={items}
             theme={{ light: 'pierre-light', dark: 'pierre-dark' }}
             options={{ themeType: 'light' }}

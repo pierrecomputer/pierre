@@ -129,6 +129,7 @@ export * from './utils/resolveConflict';
 export * from './utils/resolveRegion';
 export * from './utils/setLanguageOverride';
 export * from './utils/setWrapperNodeProps';
+export * from './utils/splitWithNewlines';
 export * from './utils/tokenStyle';
 export * from './utils/tokensToHtml';
 export * from './utils/trimPatchContext';

@@ -34,6 +34,7 @@ import type {
   SelectionSide,
 } from '../types';
 import { computeLineOffsets } from '../utils/computeFileOffsets';
+import { getCSSZoom } from '../utils/cssZoom';
 import { getComposedSelectionRange } from '../utils/getComposedSelectionRange';
 import { getFiletypeFromFileName } from '../utils/getFiletypeFromFileName';
 import { isGutterUtilityPath } from '../utils/isGutterUtilityPath';
@@ -220,6 +221,7 @@ const SEARCH_SCROLL_MARGIN = 48;
 interface ViewportBounds {
   top: number;
   bottom: number;
+  zoom?: number;
 }
 
 interface EditableLineRanges {
@@ -439,6 +441,12 @@ export interface EditorOptions<EType extends EditorType, LAnnotation, Caret> {
   onRender?: () => void;
   // debug flag
   __debug?: boolean;
+}
+
+export interface EditorSelectionOptions {
+  /** Keep keyboard focus on the currently focused element. Defaults to false. */
+  preserveFocus?: boolean;
+  align?: 'nearest' | 'center';
 }
 
 export interface EditorFocusOptions extends FocusOptions {
@@ -1150,7 +1158,21 @@ export class Editor<
     return toManagedEditState<EType, LAnnotation>(editSession);
   }
 
-  setViewState({ selections, view }: EditorViewState): void {
+  setViewState(state: EditorViewState): void {
+    this.#cancelSelectionReveal();
+    // A preview may be cancelled before the recycled host mounts again.
+    if (
+      this.#editSession?.document != null &&
+      (!this.#isRendering || this.#restoreEditorStateOnSync)
+    ) {
+      this.#editSession.editor = cloneEditorViewState(state);
+      this.#updateSelections(state.selections ?? []);
+      return;
+    }
+    this.#applyViewState(state);
+  }
+
+  #applyViewState({ selections, view }: EditorViewState): void {
     if (
       !this.#isRendering ||
       this.#fileInstance === undefined ||
@@ -1183,7 +1205,8 @@ export class Editor<
   }
 
   setSelections(
-    selections: (Range & { direction: 'none' | 'backward' | 'forward' })[]
+    selections: (Range & { direction: 'none' | 'backward' | 'forward' })[],
+    { preserveFocus = false, align = 'nearest' }: EditorSelectionOptions = {}
   ): void {
     const editSession = this.#editSession;
     if (editSession?.document == null) {
@@ -1212,10 +1235,15 @@ export class Editor<
       return { direction, start, end };
     });
     this.#canMountSelectionAction = false;
+    this.#cancelSelectionReveal();
+    if (preserveFocus) {
+      this.#cancelFocusRequest();
+      this.#contentHasFocus = this.#contentElement?.matches(':focus') === true;
+    }
     this.#updateSelections(resolvedSelections);
     // A recycled editor restores selections from the retained session on
     // remount, so navigation while offscreen must update that state too.
-    if (!this.#isRendering) {
+    if (!this.#isRendering || this.#restoreEditorStateOnSync) {
       editSession.editor = cloneEditorViewState({
         ...editSession.editor,
         selections: this.#selections,
@@ -1225,7 +1253,15 @@ export class Editor<
     if (primarySelection !== undefined) {
       this.#revealLineIfCollapsed(getCaretPosition(primarySelection).line);
     }
-    this.#scrollToPrimaryCaret();
+    this.#scrollToPrimaryCaret(preserveFocus, align);
+  }
+
+  // A newer selection or restored view supersedes even a row still awaiting DOM.
+  #cancelSelectionReveal(): void {
+    this.#initSelections = undefined;
+    this.#scrollingToLine = undefined;
+    this.#scrollingToLineFixed = false;
+    this.#virtualizedInstance?.cancelScroll(this.#handleCaretRevealDone);
   }
 
   setMarkers(markers: Marker[]): void {
@@ -1857,7 +1893,7 @@ export class Editor<
       if (restoreEditorStateOnSync) {
         this.#restoreEditorStateOnSync = false;
         if (retainedEditorState !== undefined) {
-          this.setViewState(retainedEditorState);
+          this.#applyViewState(retainedEditorState);
         }
       }
 
@@ -4220,7 +4256,9 @@ export class Editor<
       );
     }
     if (Number.isFinite(offset)) {
-      viewportTop += Math.max(0, offset);
+      viewportTop +=
+        Math.max(0, offset) *
+        (viewport instanceof HTMLElement ? getCSSZoom(viewport) : 1);
     }
     if (viewportBottom <= viewportTop) {
       return undefined;
@@ -4496,10 +4534,17 @@ export class Editor<
 
     const row = caret.getBoundingClientRect();
     if (row.height === 0) return;
-    const top = viewport.getBoundingClientRect().top + viewport.clientTop;
+    const zoom = getCSSZoom(viewport);
+    const top =
+      viewport.getBoundingClientRect().top + viewport.clientTop * zoom;
+    const header = this.#fileContainer?.shadowRoot?.querySelector(
+      '[data-diffs-header][data-sticky]'
+    );
+    const inset =
+      header == null ? 0 : header.getBoundingClientRect().height / zoom;
     const margin = this.#searchPanel != null ? SEARCH_SCROLL_MARGIN : 0;
-    const fromTop = row.top - margin - top;
-    const fromBottom = row.bottom - (top + viewport.clientHeight);
+    const fromTop = (row.top - top) / zoom - Math.max(margin, inset);
+    const fromBottom = (row.bottom - top) / zoom - viewport.clientHeight;
     let delta = 0;
     if (block === 'center') {
       delta = (fromTop + fromBottom) / 2;
@@ -6756,8 +6801,10 @@ export class Editor<
     const startRect = startRow.getBoundingClientRect();
     const lastRect = lastRow.getBoundingClientRect();
     if (startRect.height === 0 || lastRect.height === 0) return false;
-    const top = startRect.top + startWrap * this.#metrics.lineHeight;
-    const bottom = lastRect.top + (lastWrap + 1) * this.#metrics.lineHeight;
+    const lineHeight =
+      this.#metrics.lineHeight * (viewport.zoom ??= getCSSZoom(startRow));
+    const top = startRect.top + startWrap * lineHeight;
+    const bottom = lastRect.top + (lastWrap + 1) * lineHeight;
     return bottom > top && top >= viewport.top && bottom <= viewport.bottom;
   }
 
@@ -6782,10 +6829,14 @@ export class Editor<
       preElement.ownerDocument
     );
 
-    const defaultQuery = getSearchQueryFromSelection(
+    const { text: defaultQuery, range } = getSearchQueryFromSelection(
       textDocument,
       selections?.at(-1)
     );
+    let openingMatch: MatchRange | undefined =
+      range != null
+        ? [textDocument.offsetAt(range.start), textDocument.offsetAt(range.end)]
+        : undefined;
     this.#currentSearchMatch = undefined;
 
     // Preserve the viewport until navigation first needs a scroll, then center
@@ -6819,10 +6870,19 @@ export class Editor<
       defaultQuery,
       mode,
       onQueryChange: () => {
+        openingMatch = undefined;
         centerSearchNavigation = false;
       },
-      search: (searchParams) =>
-        this.#searchWithNavigationTarget(textDocument, searchParams),
+      search: (searchParams) => {
+        const selected =
+          searchParams.text === defaultQuery ? openingMatch : undefined;
+        openingMatch = undefined;
+        return this.#searchWithNavigationTarget(
+          textDocument,
+          searchParams,
+          selected
+        );
+      },
       scrollToMatch,
       replace: {
         replaceMatch: (match, searchParams) =>
@@ -6865,10 +6925,11 @@ export class Editor<
           return kept ? index : undefined;
         }
 
-        // Replacement leaves a collapsed marker at its end; advance past it.
+        // Advance from the replacement end, wrapping if matches remain.
         const index =
           previous != null && previous[0] === previous[1]
-            ? indexAtOrAfter(previous[1])
+            ? (indexAtOrAfter(previous[1]) ??
+              (allMatches.length > 0 ? 0 : undefined))
             : preferredMatch != null
               ? indexAtOrAfter(preferredMatch[0])
               : undefined;
@@ -6897,11 +6958,12 @@ export class Editor<
     searchPanel.mount();
   }
 
-  // Searches the document and picks the match a new query starts on: the first
-  // fully visible one, else the first after the visible area, else the first.
+  // Prefer the exact opening selection, then the first fully visible match,
+  // the first after the visible area, or the first in the document.
   #searchWithNavigationTarget(
     textDocument: TextDocument<EType, LAnnotation>,
-    searchParams: SearchParams
+    searchParams: SearchParams,
+    selected?: MatchRange
   ): SearchResult<MatchRange> {
     const viewport = this.#getSearchViewportBounds();
     const { visible, anchorLine } = this.#getEditableLineRanges(viewport);
@@ -6922,6 +6984,7 @@ export class Editor<
       ]
     );
     let visibleRangeIndex = 0;
+    let selectedIndex: number | undefined;
     let firstVisible: number | undefined;
     let firstAfterVisible: number | undefined;
     const matches = textDocument.search(
@@ -6929,6 +6992,9 @@ export class Editor<
       undefined,
       (match, index) => {
         const [start] = match;
+        if (start === selected?.[0] && match[1] === selected[1]) {
+          selectedIndex = index;
+        }
         while (
           visibleRangeIndex < visibleOffsets.length &&
           start > visibleOffsets[visibleRangeIndex][1]
@@ -6953,7 +7019,8 @@ export class Editor<
     );
     return {
       matches,
-      preferredMatch: matches[firstVisible ?? firstAfterVisible ?? 0],
+      preferredMatch:
+        matches[selectedIndex ?? firstVisible ?? firstAfterVisible ?? 0],
     };
   }
 
@@ -7720,7 +7787,10 @@ export class Editor<
         return undefined;
       }
       const unicodeOffsets = getUnicodeMeasurementOffsets(lineText);
-      const wrapLineStartLeft = divRect.left + this.#metrics.ch;
+      const ch = isSafari()
+        ? this.#metrics.ch * getCSSZoom(div)
+        : this.#metrics.ch;
+      const wrapLineStartLeft = divRect.left + ch;
 
       // Measurement steps through grapheme clusters when the text needs
       // Unicode-aware boundaries, single UTF-16 units otherwise. Grapheme
@@ -7771,7 +7841,7 @@ export class Editor<
         // starting one character past the visual line start. Use the previous
         // grapheme so segment-local caret math begins at the actual wrap point.
         const startsPastLineStart =
-          isSafari() && left - wrapLineStartLeft > this.#metrics.ch / 2;
+          isSafari() && left - wrapLineStartLeft > ch / 2;
         starts.push(graphemeStart(startsPastLineStart ? low - 1 : low));
         lastTop = top;
         searchStart = low + 1;

@@ -45,9 +45,10 @@
       const heights = params.get('multiple') === 'true' ? [40, 80] : [80];
       const file = {
         name: 'annotations.ts',
-        contents: Array.from(
-          { length: 200 },
-          (_, index) => `const line${index + 1} = ${index + 1};`
+        contents: Array.from({ length: 200 }, (_, index) =>
+          params.has('wrap') && index === 191
+            ? 'const ' + 'word '.repeat(200) + 'needle'
+            : `const line${index + 1} = ${index + 1};`
         ).join('\n'),
       };
       let item = {
@@ -79,7 +80,10 @@
       }
 
       const options = {
-        diffStyle: 'split',
+        diffStyle: params.get('diffStyle') ?? 'split',
+        ...(params.has('wrap')
+          ? { overflow: 'wrap', stickyHeaders: true }
+          : {}),
         __devOnlyValidateItemHeights: true,
       };
       let viewer;
@@ -142,6 +146,7 @@
           },
         };
         viewer = new CodeView(viewerOptions);
+        window.__codeView = viewer;
         viewer.setup(root);
         viewer.setItems([item]);
       }

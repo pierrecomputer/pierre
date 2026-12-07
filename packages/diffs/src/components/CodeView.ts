@@ -64,6 +64,7 @@ import { areSelectionsEqual } from '../utils/areSelectionsEqual';
 import { areThemesEqual } from '../utils/areThemesEqual';
 import { createCodeViewHeaderFooterHostElement } from '../utils/createCodeViewHeaderFooterHostElement';
 import { createWindowFromScrollPosition } from '../utils/createWindowFromScrollPosition';
+import { layoutHeight, observedLayoutSize } from '../utils/cssZoom';
 import { getCodeViewItemRenderData } from '../utils/getCodeViewItemRenderData';
 import { getThemes } from '../utils/getThemes';
 import { isStyleNode } from '../utils/isStyleNode';
@@ -158,7 +159,12 @@ export interface LineAnchor {
   viewportOffset: number;
 }
 
-export type ScrollAnchor = ItemAnchor | LineAnchor;
+export interface PositionAnchor {
+  type: 'position';
+  position: number;
+}
+
+export type ScrollAnchor = ItemAnchor | LineAnchor | PositionAnchor;
 
 export interface LineScrollPosition {
   top: number;
@@ -631,6 +637,7 @@ export interface CodeViewOptions<LAnnotation, Caret>
     CodeViewSelectionCallbackOptions<LAnnotation, Caret> {
   hunkSeparators?: Exclude<HunkSeparators, 'custom'>;
   itemMetrics?: Partial<VirtualFileMetrics>;
+  initialScroll?: ScrollAnchor;
   pointerEventsOnScroll?: boolean;
   smoothScrollSettings?: SmoothScrollSettings;
   stickyHeaders?: boolean;
@@ -837,7 +844,14 @@ interface PendingItemTarget extends Omit<CodeViewItemScrollTarget, 'align'> {
   align?: PendingAlignTypes;
 }
 
+interface PendingAnchorTarget {
+  type: 'anchor';
+  anchor: ScrollAnchor;
+  behavior?: CodeViewScrollBehavior;
+}
+
 type PendingScrollTarget =
+  | PendingAnchorTarget
   | CodeViewPositionScrollTarget
   | PendingLineTarget
   | PendingRangeTarget
@@ -903,14 +917,13 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
   private codeOverflowFix = false;
   private height: number = 0;
   private heightDirty = true;
-  // Whether the root is laid out and visible in the DOM, per its last
-  // ResizeObserver entry. A hidden or detached root is observed as 0x0.
-  // `undefined` assumes initial render.
+  // ResizeObserver keeps the last known layout state up to date.
   private rootHasBox: boolean | undefined;
   private windowSpecs: VirtualWindowSpecs = { top: 0, bottom: 0 };
   /** @internal Public for internal classes to utilize. */
   public renderState = {
     scrollTop: -1,
+    viewportHeight: 0,
     firstIndex: -1,
     lastIndex: -1,
     stickyHeight: 0,
@@ -938,7 +951,8 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
   private pendingScrollDone:
     | ((result: ScrollRequestResult) => void)
     | undefined;
-  private pendingLayoutAnchor: ScrollAnchor | undefined;
+  private pendingInitialScroll: ScrollAnchor | undefined;
+  private pendingLayoutAnchor: ItemAnchor | LineAnchor | undefined;
   private shouldFixContainerFocus = false;
   private focusedItemId: string | undefined;
 
@@ -1005,6 +1019,10 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     isComponentManaged = false
   ) {
     this.options = options;
+    const { initialScroll } = options;
+    if (initialScroll != null) {
+      this.pendingInitialScroll = { ...initialScroll };
+    }
     this.computeMetricsCache(options.itemMetrics);
     this.fileOptionsPrototype = this.createFileOptionsPrototype();
     this.diffOptionsPrototype = this.createDiffOptionsPrototype();
@@ -1079,7 +1097,7 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     }
 
     const expectedHeight = stickySpecs.height;
-    const actualHeight = item.element.getBoundingClientRect().height;
+    const actualHeight = layoutHeight(item.element);
 
     if (expectedHeight === actualHeight) {
       return;
@@ -1128,7 +1146,7 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
       return;
     }
 
-    const actualHeight = this.stickyContainer.getBoundingClientRect().height;
+    const actualHeight = layoutHeight(this.stickyContainer);
     if (Math.abs(actualHeight - stickyHeight) < SUB_PIXEL_TOLERANCE) {
       return;
     }
@@ -1302,16 +1320,10 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
   // height reads instead of forcing a separate reflow during the write phase.
   private measureMountedHosts(): void {
     if (this.header.element != null) {
-      this.setHostHeight(
-        this.header,
-        this.header.element.getBoundingClientRect().height
-      );
+      this.setHostHeight(this.header, layoutHeight(this.header.element));
     }
     if (this.footer.element != null) {
-      this.setHostHeight(
-        this.footer,
-        this.footer.element.getBoundingClientRect().height
-      );
+      this.setHostHeight(this.footer, layoutHeight(this.footer.element));
     }
   }
 
@@ -1531,7 +1543,8 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     }
   }
 
-  private primeScrollTarget(target: PendingScrollTarget): void {
+  private primeScrollTarget(pending: PendingScrollTarget): void {
+    const target = pending.type === 'anchor' ? pending.anchor : pending;
     if (target.type === 'position') return;
 
     const item = this.idToItem.get(target.id);
@@ -1789,7 +1802,7 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
   }
 
   private resolveEffectiveScrollBehavior(
-    target: CodeViewScrollTarget,
+    target: PendingScrollTarget,
     destination: number
   ): Exclude<CodeViewScrollBehavior, 'smooth-auto'> {
     if (prefersReducedMotion()) {
@@ -1812,12 +1825,13 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
 
   /** @internal Public for internal classes to utilize */
   public requestScroll(
-    target: CodeViewScrollTarget,
+    target: CodeViewScrollTarget | PendingAnchorTarget,
     onDone?: (result: ScrollRequestResult) => void
   ): void {
     if (this.root == null) {
       return;
     }
+    this.pendingInitialScroll = undefined;
     // Read the box rather than trusting the observer's last report, which can
     // be a frame behind a root that was just shown.
     const { width, height } = this.root.getBoundingClientRect();
@@ -1829,6 +1843,8 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
       return;
     }
     this.setRootHasBox(true);
+    // Zoom or a pending scroll event can leave the cached position stale.
+    this.refreshScrollTop();
     // Install the replacement before telling the replaced request it was
     // cancelled, so a callback that requests again supersedes it in turn.
     const { pendingScrollDone: replaced } = this;
@@ -1840,10 +1856,11 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
   // The newest request replaces any scroll still in flight, even when it needs
   // no scroll of its own.
   private installScrollRequest(
-    target: CodeViewScrollTarget,
+    target: CodeViewScrollTarget | PendingAnchorTarget,
     onDone: ((result: ScrollRequestResult) => void) | undefined
   ): void {
-    const pendingTarget = this.normalizeScrollTarget(target);
+    const pendingTarget =
+      target.type === 'anchor' ? target : this.normalizeScrollTarget(target);
     const destination =
       pendingTarget != null
         ? this.resolveScrollTargetTop(pendingTarget)
@@ -2012,7 +2029,7 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
       }
     }
     this.renamePendingScrollTarget(oldId, newId);
-    this.renamePendingLayoutAnchor(oldId, newId);
+    this.renamePendingAnchors(oldId, newId);
     this.search.renameItem(oldId, newId);
     this.render();
     return true;
@@ -2118,10 +2135,23 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     }
   }
 
+  // Pixel positions wait until reachable. Row anchors wait for their own item.
+  private getReadyInitialScroll(): ScrollAnchor | undefined {
+    const initial = this.pendingInitialScroll;
+    if (initial == null) {
+      return undefined;
+    }
+    if (initial.type === 'position') {
+      return initial.position <= this.getMaxScrollTop() ? initial : undefined;
+    }
+    return this.idToItem.has(initial.id) ? initial : undefined;
+  }
+
   private canSkipRenderForAppend(appendedTop: number): boolean {
     return (
       this.container != null &&
       this.renderState.firstIndex !== -1 &&
+      this.getReadyInitialScroll() == null &&
       this.pendingScrollTarget == null &&
       this.scrollAnimation == null &&
       this.layoutDirtyIndex == null &&
@@ -2216,9 +2246,11 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
       return;
     }
 
+    const hidden = this.rootHasBox === false;
     this.pendingLayoutAnchor = this.getScrollAnchor(
-      this.getScrollTop(),
-      nextItems
+      hidden ? this.renderState.scrollTop : this.getScrollTop(),
+      nextItems,
+      hidden ? this.renderState.viewportHeight : undefined
     );
   }
 
@@ -2868,6 +2900,13 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
 
   private renamePendingScrollTarget(oldId: string, newId: string): void {
     const { pendingScrollTarget } = this;
+    if (pendingScrollTarget?.type === 'anchor') {
+      const { anchor } = pendingScrollTarget;
+      if (anchor.type !== 'position' && anchor.id === oldId) {
+        anchor.id = newId;
+      }
+      return;
+    }
     if (
       pendingScrollTarget == null ||
       pendingScrollTarget.type === 'position' ||
@@ -2879,9 +2918,14 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     this.pendingScrollTarget = { ...pendingScrollTarget, id: newId };
   }
 
-  private renamePendingLayoutAnchor(oldId: string, newId: string): void {
-    if (this.pendingLayoutAnchor?.id === oldId) {
-      this.pendingLayoutAnchor.id = newId;
+  private renamePendingAnchors(oldId: string, newId: string): void {
+    for (const anchor of [
+      this.pendingLayoutAnchor,
+      this.pendingInitialScroll,
+    ]) {
+      if (anchor != null && anchor.type !== 'position' && anchor.id === oldId) {
+        anchor.id = newId;
+      }
     }
   }
 
@@ -3615,6 +3659,9 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
   private resolveScrollTargetTop(
     target: PendingScrollTarget
   ): number | undefined {
+    if (target.type === 'anchor') {
+      return this.resolveAnchoredScrollTop(target.anchor);
+    }
     if (target.type === 'position') {
       const clampedPosition = this.clampScrollTop(target.position);
       return clampedPosition !== target.position
@@ -3875,10 +3922,15 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
       return;
     }
 
-    // If the view doesn't have layout, then we should not do any render work
     if (!this.hasLayout()) {
+      // A brief hide and show can go unreported. Recheck once next frame.
+      if (this.rootHasBox === true) {
+        this.rootHasBox = undefined;
+        this.render();
+      }
       return;
     }
+    this.rootHasBox = true;
 
     // Read the current viewport and logical scroll position before making DOM
     // mutations, then capture an anchor that can survive layout recalculation.
@@ -3894,7 +3946,8 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     // else we'll get invalid anchor reference data.  If we have a
     // pendingLayoutAnchor it will just grab that for us instead of attempting
     // to compute one
-    let scrollAnchor = this.getScrollAnchor(scrollTopAfterLayout);
+    let scrollAnchor: ScrollAnchor | undefined =
+      this.getScrollAnchor(scrollTopAfterLayout);
 
     // If any item marked itself as difty, we should re-compute everything
     // after it and then force a new scroll top correction if we aren't already
@@ -3902,6 +3955,15 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
       this.recomputeLayout(this.layoutDirtyIndex, this.pendingLayoutReset);
       this.layoutDirtyIndex = undefined;
       this.pendingLayoutReset = undefined;
+      computeScrollCorrection = true;
+    }
+
+    // Apply the initial scroll before choosing which rows to render.
+    const initial = this.getReadyInitialScroll();
+    if (initial != null) {
+      this.pendingInitialScroll = undefined;
+      this.pendingLayoutAnchor = undefined;
+      scrollAnchor = this.getRestoreAnchor(initial);
       computeScrollCorrection = true;
     }
 
@@ -4149,6 +4211,7 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
       this.scrollAnimation = undefined;
     }
     this.renderState.scrollTop = roundToDevicePixel(syncedScrollTop);
+    this.renderState.viewportHeight = viewportHeight;
 
     // The post-render scroll-correction block above can call applyScrollFix ->
     // syncPagedScrollScaffolding -> applyStickyPositioning, which recomputes
@@ -4176,6 +4239,8 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     // need another render to continue.
     if (
       fitPerfectly ||
+      (this.pendingInitialScroll?.type === 'position' &&
+        this.getReadyInitialScroll() != null) ||
       this.scrollAnimation != null ||
       this.renderState.measurementsPending
     ) {
@@ -4357,6 +4422,19 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     ) {
       return;
     }
+    // CodeView records its own scrolls in renderState.scrollTop. If the root's
+    // scrollTop plus the page offset differs by at least 1 px, cancel the
+    // pending restore so it won't undo the user's scroll.
+    if (
+      this.pendingInitialScroll != null &&
+      this.renderState.scrollTop >= 0 &&
+      this.root != null &&
+      Math.abs(
+        this.root.scrollTop + this.scrollPageOffset - this.renderState.scrollTop
+      ) >= 1
+    ) {
+      this.pendingInitialScroll = undefined;
+    }
     this.suspendScrollInteractions();
     this.scrollDirty = true;
     this.notifyScroll();
@@ -4389,6 +4467,7 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     if (onDone != null && this.pendingScrollDone !== onDone) {
       return;
     }
+    this.pendingInitialScroll = undefined;
     this.pendingScrollTarget = undefined;
     this.scrollAnimation = undefined;
     this.finishPendingScroll('cancelled');
@@ -4400,9 +4479,16 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     pendingScrollDone?.(result);
   }
 
-  // A container that's detached or hidden can't be measured
+  // Before restoring, check for a hidden root that ResizeObserver hasn't reported yet.
   private hasLayout(): boolean {
-    return this.rootHasBox !== false;
+    if (this.rootHasBox === false) {
+      return false;
+    }
+    if (this.rootHasBox === true && this.pendingInitialScroll == null) {
+      return true;
+    }
+    const box = this.root?.getBoundingClientRect();
+    return box != null && (box.width > 0 || box.height > 0);
   }
 
   private setRootHasBox(hasBox: boolean): void {
@@ -4431,7 +4517,10 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
       // If the sticky container resizes (could be from a render, which it will
       // probably ignore) or if an annotation or line wrap triggers a resize
       if (entry.target === this.stickyContainer) {
-        const blockSize = entry.borderBoxSize[0].blockSize;
+        const blockSize = observedLayoutSize(
+          entry.target,
+          entry.borderBoxSize[0].blockSize
+        );
         if (
           Math.abs(blockSize - this.renderState.stickyHeight) >=
           SUB_PIXEL_TOLERANCE
@@ -4483,7 +4572,10 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
       ) {
         const host =
           entry.target === this.header.element ? this.header : this.footer;
-        const blockSize = entry.borderBoxSize[0].blockSize;
+        const blockSize = observedLayoutSize(
+          entry.target,
+          entry.borderBoxSize[0].blockSize
+        );
         if (blockSize !== host.height) {
           // Capture the anchor with the OLD offset, apply the new height, then
           // resolve with the NEW offset so the delta cancels the layout shift. A
@@ -4551,8 +4643,9 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     availableItems: ReadonlyMap<
       string,
       CodeViewContextItem<LAnnotation, Caret>
-    > = this.idToItem
-  ): ScrollAnchor | undefined {
+    > = this.idToItem,
+    viewportHeight?: number
+  ): ItemAnchor | LineAnchor | undefined {
     let skippedItem: CodeViewContextItem<LAnnotation, Caret> | undefined;
 
     const { pendingLayoutAnchor } = this;
@@ -4582,7 +4675,7 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
       return undefined;
     }
 
-    const viewportHeight = this.getHeight();
+    viewportHeight ??= this.getHeight();
     // If we have no previoius frame, we shouldn't scroll anchor
     if (stickyTop === -1 || stickyBottom === -1) {
       return undefined;
@@ -4672,6 +4765,9 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
    * undefined.
    */
   private resolveAnchoredScrollTop(anchor: ScrollAnchor): number | undefined {
+    if (anchor.type === 'position') {
+      return this.clampScrollTop(anchor.position);
+    }
     const item = this.idToItem.get(anchor.id);
     if (item == null) {
       return undefined;
@@ -4694,6 +4790,40 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     return this.clampScrollTop(absoluteLineTop - anchor.viewportOffset);
   }
 
+  // Restoring a missing or collapsed line should still take us to its file.
+  private getRestoreAnchor(anchor: ScrollAnchor): ScrollAnchor {
+    if (
+      anchor.type === 'line' &&
+      (this.idToItem.get(anchor.id)?.item.collapsed === true ||
+        this.resolveAnchoredScrollTop(anchor) == null)
+    ) {
+      return {
+        type: 'item',
+        id: anchor.id,
+        viewportOffset: anchor.viewportOffset,
+      };
+    }
+    return anchor;
+  }
+
+  /** Capture the last rendered viewport, even while the pane is hidden. */
+  public captureScrollAnchor(): ScrollAnchor {
+    const { scrollTop: position, viewportHeight } = this.renderState;
+    // A shorter list can invalidate the rendered indices before the next render.
+    if (position === -1 && this.pendingLayoutAnchor != null) {
+      return { ...this.pendingLayoutAnchor };
+    }
+    if (position <= 0) {
+      return { type: 'position', position: 0 };
+    }
+    const anchor = this.getScrollAnchor(
+      position,
+      this.idToItem,
+      viewportHeight
+    );
+    return anchor != null ? { ...anchor } : { type: 'position', position };
+  }
+
   /**
    * An external API so CodeView can be given an existing scroll anchor from an
    * external source
@@ -4702,29 +4832,21 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     anchor: ScrollAnchor,
     behavior?: CodeViewScrollBehavior
   ): void {
-    const { id, viewportOffset } = anchor;
-    this.requestScroll(
-      anchor.type === 'line'
-        ? {
-            type: 'line',
-            id,
-            lineNumber: anchor.lineNumber,
-            side: anchor.side,
-            align: 'start',
-            // A line target starts below the sticky file header.
-            offset: viewportOffset - this.getStickyHeaderOffset(),
-            behavior,
-          }
-        : { type: 'item', id, align: 'start', offset: viewportOffset, behavior }
-    );
+    if (anchor.type !== 'position' && !this.idToItem.has(anchor.id)) {
+      return;
+    }
+    this.requestScroll({
+      type: 'anchor',
+      anchor: { ...this.getRestoreAnchor(anchor) },
+      behavior,
+    });
   }
 
   /**
-   * Whether the anchor's item or line is still where it was when the anchor
-   * was taken.
+   * Whether the view is still at the saved position.
    */
   public isAtScrollAnchor(anchor: ScrollAnchor): boolean {
-    const top = this.resolveAnchoredScrollTop(anchor);
+    const top = this.resolveAnchoredScrollTop(this.getRestoreAnchor(anchor));
     return top != null && Math.abs(top - this.getScrollTop()) < 1;
   }
 
@@ -4790,13 +4912,16 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
   }
 
   public getScrollTop(): number {
-    if (!this.scrollDirty) {
-      return this.scrollTop;
+    if (this.scrollDirty) {
+      this.refreshScrollTop();
     }
+    return this.scrollTop;
+  }
+
+  private refreshScrollTop(): void {
     this.scrollDirty = false;
     const rootScrollTop = this.root?.scrollTop ?? 0;
     this.scrollTop = this.clampScrollTop(rootScrollTop + this.scrollPageOffset);
-    return this.scrollTop;
   }
 
   public getHeight(): number {
@@ -4804,7 +4929,7 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
       return this.height;
     }
     this.heightDirty = false;
-    this.height = this.root?.getBoundingClientRect().height ?? 0;
+    this.height = this.root?.clientHeight ?? 0;
     return this.height;
   }
 
@@ -4957,6 +5082,7 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
 
   private resetRenderState() {
     this.renderState.scrollTop = -1;
+    this.renderState.viewportHeight = 0;
     this.renderState.firstIndex = -1;
     this.renderState.lastIndex = -1;
     this.renderState.stickyHeight = 0;

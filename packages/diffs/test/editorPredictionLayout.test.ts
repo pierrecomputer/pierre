@@ -101,7 +101,7 @@ function createRecordingVirtualizer(root: HTMLElement) {
     disconnect() {},
     getRoot: () => root,
     getWindowSpecs: () => ({ top: 0, bottom: 800 }),
-    getOffsetInScrollContainer: () => 0,
+    measureFile: () => ({ top: 0, scale: 1 }),
     instanceChanged(instance: { onRender(dirty: boolean): boolean }) {
       instance.onRender(true);
     },

@@ -38,6 +38,7 @@ import {
   getVirtualFileHeaderRegion,
   getVirtualFilePaddingBottom,
 } from '../utils/computeVirtualFileMetrics';
+import { getCSSZoom, layoutHeight, rowHeightDelta } from '../utils/cssZoom';
 import { DiffRowCursor } from '../utils/DiffRowCursor';
 import { getDiffFileInput } from '../utils/getDiffFileInput';
 import { hydratePartialDiff } from '../utils/hydratePartialDiff';
@@ -132,6 +133,7 @@ export class VirtualizedFileDiff<
   override readonly __id: string = `little-virtualized-file-diff:${++instanceId}`;
   public readonly renderType = 'virtualized';
 
+  public scale = 1;
   public top: number | undefined;
   public height: number = 0;
   private metrics: VirtualFileMetrics;
@@ -474,7 +476,7 @@ export class VirtualizedFileDiff<
       this.height = 0;
       return hasHeightChange;
     }
-    this.top = this.getVirtualizedTop();
+    this.syncVirtualizedTop();
     hasHeightChange = this.applyGhostTextRows(
       this.editor?.__getGhostTextRows() ?? NO_GHOST_TEXT_ROWS
     );
@@ -505,6 +507,8 @@ export class VirtualizedFileDiff<
         ? [this.codeAdditions, this.codeDeletions]
         : [this.codeUnified];
 
+    const zoom = getCSSZoom(this.fileContainer);
+
     // In split view a row pair shares one grid track, so a track is measured
     // once: from the additions column, which owns the annotation and ghost
     // text rows hanging under it, and from the deletions column only for a
@@ -534,7 +538,7 @@ export class VirtualizedFileDiff<
         if (!measureAllRows && previousDelta === 0) {
           continue;
         }
-        let measuredHeight = line.getBoundingClientRect().height;
+        let measuredHeight = layoutHeight(line, zoom);
         if (measuredHeight === 0) {
           this.unmeasured = true;
           break;
@@ -550,11 +554,10 @@ export class VirtualizedFileDiff<
           if ('noNewline' in line.nextElementSibling.dataset) {
             hasMetadata = true;
           }
-          measuredHeight +=
-            line.nextElementSibling.getBoundingClientRect().height;
+          measuredHeight += layoutHeight(line.nextElementSibling, zoom);
         }
         const estimatedHeight = this.getEstimatedLineHeight(hasMetadata);
-        const nextDelta = measuredHeight - estimatedHeight;
+        const nextDelta = rowHeightDelta(measuredHeight, estimatedHeight);
 
         if (nextDelta === previousDelta) {
           continue;
@@ -582,7 +585,10 @@ export class VirtualizedFileDiff<
       this.renderRange != null &&
       shouldRenderFileAnnotations(this.renderRange)
     ) {
-      const fileAnnotationHeight = measureFileAnnotationHeight(codeGroups);
+      const fileAnnotationHeight = measureFileAnnotationHeight(
+        codeGroups,
+        zoom
+      );
       const nextFileAnnotationHeight = fileAnnotationHeight ?? 0;
       if (this.setFileAnnotationHeight(nextFileAnnotationHeight)) {
         hasHeightChange = true;
@@ -605,7 +611,7 @@ export class VirtualizedFileDiff<
       return false;
     }
     if (dirty) {
-      this.top = this.getVirtualizedTop();
+      this.syncVirtualizedTop();
     }
     return this.render();
   };
@@ -870,12 +876,14 @@ export class VirtualizedFileDiff<
         onDone,
         resolveSpan: () => {
           const position = this.getLinePosition(lineNumber);
-          return position != null
-            ? {
-                top: this.getVirtualizedTop() + position.top,
-                height: position.height,
-              }
-            : undefined;
+          if (position == null || this.fileContainer == null) {
+            return undefined;
+          }
+          this.syncVirtualizedTop();
+          return {
+            top: (this.top ?? 0) + position.top * this.scale,
+            height: position.height * this.scale,
+          };
         },
       });
     }
@@ -1244,7 +1252,7 @@ export class VirtualizedFileDiff<
     }
     this.renderRange = undefined;
     if (visible && !this.isVisible) {
-      this.top = this.getVirtualizedTop();
+      this.syncVirtualizedTop();
       this.isVisible = true;
     } else if (!visible && this.isVisible) {
       this.isVisible = false;
@@ -1437,15 +1445,11 @@ export class VirtualizedFileDiff<
       return;
     }
 
-    const rect = this.fileContainer.getBoundingClientRect();
-    if (rect.height !== this.height) {
+    const elementHeight = layoutHeight(this.fileContainer);
+    if (elementHeight !== this.height) {
       console.log(
         'VirtualizedFileDiff.computeApproximateSize: computed height doesnt match',
-        {
-          name: fileDiff.name,
-          elementHeight: rect.height,
-          computedHeight: this.height,
-        }
+        { name: fileDiff.name, elementHeight, computedHeight: this.height }
       );
     } else {
       console.log(
@@ -1534,7 +1538,9 @@ export class VirtualizedFileDiff<
     if (!isSetup) {
       this.computeApproximateSize(false, pendingRenderDiff);
       const virtualizer = this.getSimpleVirtualizer();
-      this.top ??= this.getVirtualizedTop();
+      if (this.top == null) {
+        this.syncVirtualizedTop();
+      }
       if (this.isAdvancedMode()) {
         this.isVisible = true;
       } else {
@@ -1546,12 +1552,14 @@ export class VirtualizedFileDiff<
         virtualizer.connect(fileContainer, this);
         this.isVisible = virtualizer.isInstanceVisible(
           this.top ?? 0,
-          this.height
+          this.height * this.scale
         );
       }
       this.isSetup = true;
     } else {
-      this.top ??= this.getVirtualizedTop();
+      if (this.top == null) {
+        this.syncVirtualizedTop();
+      }
       if (this.layoutDirty && this.isSimpleMode()) {
         this.getSimpleVirtualizer()?.markDOMDirty();
         this.computeApproximateSize(false, pendingRenderDiff);
@@ -1569,8 +1577,11 @@ export class VirtualizedFileDiff<
       return this.renderPlaceholder(this.height);
     }
 
-    const windowSpecs = this.virtualizer.getWindowSpecs();
     const fileTop = this.top ?? 0;
+    const windowSpecs =
+      this.virtualizer.type === 'simple'
+        ? this.virtualizer.getWindowSpecs(fileTop, this.scale)
+        : this.virtualizer.getWindowSpecs();
     const renderRange = this.computeRenderRangeFromWindow(
       pendingRenderDiff,
       fileTop,
@@ -1637,8 +1648,19 @@ export class VirtualizedFileDiff<
     };
   }
 
+  // CodeView owns item positions. In simple mode refresh the origin and
+  // relative scale together so rendering uses the same measurement for both.
   public syncVirtualizedTop(): void {
-    this.top = this.getVirtualizedTop();
+    if (this.virtualizer.type === 'advanced') {
+      this.top = this.virtualizer.getLocalTopForInstance(this);
+      return;
+    }
+    const { top, scale } =
+      this.fileContainer != null
+        ? this.virtualizer.measureFile(this.fileContainer, this.scale)
+        : { top: 0, scale: 1 };
+    this.top = top;
+    this.scale = scale;
   }
 
   protected override shouldDisableVirtualizationBuffers(): boolean {
@@ -1657,15 +1679,6 @@ export class VirtualizedFileDiff<
 
   private isAdvancedMode(): boolean {
     return this.virtualizer.type === 'advanced';
-  }
-
-  private getVirtualizedTop(): number {
-    if (this.virtualizer.type === 'advanced') {
-      return this.virtualizer.getLocalTopForInstance(this);
-    }
-    return this.fileContainer != null
-      ? this.virtualizer.getOffsetInScrollContainer(this.fileContainer)
-      : 0;
   }
 
   private getSimpleVirtualizer(): Virtualizer | undefined {
@@ -2264,7 +2277,8 @@ export class VirtualizedFileDiff<
 }
 
 function measureFileAnnotationHeight(
-  codeGroups: (HTMLElement | undefined)[]
+  codeGroups: (HTMLElement | undefined)[],
+  zoom: number
 ): number | undefined {
   let height: number | undefined;
   for (const codeGroup of codeGroups) {
@@ -2276,7 +2290,7 @@ function measureFileAnnotationHeight(
       if (child.dataset.lineAnnotation !== FILE_ANNOTATION_DOM_KEY) {
         continue;
       }
-      height = Math.max(height ?? 0, child.getBoundingClientRect().height);
+      height = Math.max(height ?? 0, layoutHeight(child, zoom));
     }
   }
   return height;

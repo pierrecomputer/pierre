@@ -760,3 +760,105 @@ test('find jumps inside a nested editor without scrolling the page', async ({
   await input.press('Shift+Enter');
   await expectJump(20);
 });
+
+test('backward selection opens Replace on the selected occurrence', async ({
+  page,
+}) => {
+  await openFixture(page);
+  await page.locator(CONTENT).focus();
+  await page.evaluate(() =>
+    window.__editor!.setSelections([
+      {
+        start: { line: 1, character: 18 },
+        end: { line: 1, character: 21 },
+        direction: 'backward',
+      },
+    ])
+  );
+  await page.keyboard.press('ControlOrMeta+Alt+f');
+  const input = page.locator(SEARCH_INPUT);
+  await expect(input).toHaveValue('foo');
+  await expect(page.locator(MATCHES)).toHaveText('3/4');
+  await input.press('Shift+Enter');
+  await expect(page.locator(MATCHES)).toHaveText('2/4');
+  await input.press('Enter');
+  await page.locator(REPLACE_INPUT).fill('other');
+  await page.getByRole('button', { name: 'Replace', exact: true }).click();
+  expect(await contents(page)).toBe(
+    'const foo = 1;\nconst bar = foo + other;\nconst baz = foo;\n'
+  );
+});
+
+for (const editor of ['standalone', 'CodeView']) {
+  test(`single Replace wraps to the first remaining match in ${editor}`, async ({
+    page,
+  }) => {
+    if (editor === 'standalone') {
+      await openFixture(page);
+      await page.evaluate(() =>
+        window.__editor!.applyEdits([
+          {
+            range: {
+              start: { line: 0, character: 0 },
+              end: { line: 3, character: 0 },
+            },
+            newText: 'const value = "target target";\n// target updated\n',
+          },
+        ])
+      );
+    } else {
+      await page.goto(
+        '/test/e2e/fixtures/code-view-search.html?highlight&edit&kind=file'
+      );
+    }
+    const readText = () =>
+      page.evaluate(() =>
+        (window.__editor ?? window.__codeView!.getEditor('item')!).getText()
+      );
+    await page.locator('[contenteditable="true"]').focus();
+    await page.keyboard.press('ControlOrMeta+Alt+f');
+    const input = page.getByRole('textbox', { name: 'Search' });
+    const count = page.locator('[data-matches]');
+    const replace = page.getByRole('button', { name: 'Replace', exact: true });
+    await input.fill('target');
+    await input.press('Shift+Enter');
+    await expect(count).toHaveText('3/3');
+    const replacement = page.locator('input[data-replace]');
+    await replacement.fill('new');
+    await replace.click();
+    expect(await readText()).toBe(
+      'const value = "target target";\n// new updated\n'
+    );
+    await expect(count).toHaveText('1/2');
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const [current] = CSS.highlights.get('diffs-search-current') ?? [];
+          const [other] = CSS.highlights.get('diffs-search-match') ?? [];
+          return (
+            current instanceof Range &&
+            other instanceof Range &&
+            current.toString() === 'target' &&
+            current.compareBoundaryPoints(Range.START_TO_START, other) < 0
+          );
+        })
+      )
+      .toBe(true);
+    await replace.click();
+    expect(await readText()).toBe(
+      'const value = "new target";\n// new updated\n'
+    );
+    await expect(count).toHaveText('1/1');
+
+    await replacement.fill('target!');
+    await replace.click();
+    expect(await readText()).toBe(
+      'const value = "new target!";\n// new updated\n'
+    );
+    await expect(count).toHaveText('1/1');
+    await replacement.fill('new');
+    await replace.click();
+    await expect(count).toHaveText('0/0');
+    await expectNativeHighlights(page, 0);
+  });
+}

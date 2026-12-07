@@ -2580,7 +2580,7 @@ describe('rendering when an editor attaches', () => {
         disconnect() {},
         getRoot: () => root,
         getWindowSpecs: () => ({ top: 0, bottom: 800 }),
-        getOffsetInScrollContainer: () => 0,
+        measureFile: () => ({ top: 0, scale: 1 }),
         instanceChanged(target: { onRender(dirty: boolean): boolean }) {
           instanceChangedCalls++;
           target.onRender(true);

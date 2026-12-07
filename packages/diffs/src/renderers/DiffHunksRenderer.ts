@@ -67,6 +67,7 @@ import { addMissingRows } from '../utils/addMissingRows';
 import { areDiffRenderOptionsEqual } from '../utils/areDiffRenderOptionsEqual';
 import { areDiffTargetsEqual } from '../utils/areDiffTargetsEqual';
 import { areRenderRangesEqual } from '../utils/areRenderRangesEqual';
+import { areThemesEqual } from '../utils/areThemesEqual';
 import { createAnnotationElement as createDefaultAnnotationElement } from '../utils/createAnnotationElement';
 import { createContentColumn } from '../utils/createContentColumn';
 import { createFileHeaderElement } from '../utils/createFileHeaderElement';
@@ -86,6 +87,7 @@ import { resolvePreferredHighlighter } from '../utils/resolvePreferredHighlighte
 import { growExpandedRegion } from '../utils/virtualDiffLayout';
 import type { WorkerPoolManager } from '../worker';
 import { isHandledWorkerPoolError } from '../worker/errors';
+import { LocalHighlight } from './LocalHighlight';
 
 interface GetRenderOptionsReturn {
   options: RenderDiffOptions;
@@ -214,6 +216,7 @@ export class DiffHunksRenderer<LAnnotation = undefined> {
   // True while an editor is attached. Rendering then stays on the main thread
   // with the token spans the editor reads, and the worker pool is left alone.
   private editSessionActive = false;
+  private localHighlight?: LocalHighlight;
 
   constructor(
     public options: DiffHunksRendererOptions = { theme: DEFAULT_THEMES },
@@ -234,6 +237,7 @@ export class DiffHunksRenderer<LAnnotation = undefined> {
   }
 
   public recycle(): void {
+    this.localHighlight?.cancel();
     this.diff = undefined;
     if (this.editSessionActive) {
       this.workerManager?.cancelLocalThemeRender(this);
@@ -590,16 +594,37 @@ export class DiffHunksRenderer<LAnnotation = undefined> {
     return this.renderCache?.diff ?? this.diff;
   }
 
-  private waitForLocalTheme(langs?: SupportedLanguages[]): boolean {
-    const { workerManager, onRenderUpdate } = this;
-    return (
-      onRenderUpdate != null &&
-      workerManager?.renderWhenLocalThemeLoads(this, onRenderUpdate, langs) ===
-        true
+  private waitForLocalTheme(langs: SupportedLanguages[] = []): boolean {
+    const { workerManager, onRenderUpdate, diff } = this;
+    if (onRenderUpdate == null) {
+      return false;
+    }
+    if (workerManager != null) {
+      return workerManager.renderWhenLocalThemeLoads(
+        this,
+        onRenderUpdate,
+        langs
+      );
+    }
+    if (langs.length === 0 || this.renderCache?.hydrated === true) {
+      return false;
+    }
+
+    const { theme } = this.options;
+    this.localHighlight ??= new LocalHighlight();
+    this.localHighlight.start(
+      getHighlighterOptions(langs, this.options),
+      this,
+      () =>
+        !this.editSessionActive &&
+        areDiffTargetsEqual(this.diff, diff) &&
+        areThemesEqual(this.options.theme, theme)
     );
+    return true;
   }
 
   public clearRenderCache(): void {
+    this.localHighlight?.cancel();
     this.workerManager?.cancelLocalThemeRender(this);
     this.renderCache = undefined;
     this.pendingHighlightResult = undefined;
@@ -1038,6 +1063,7 @@ export class DiffHunksRenderer<LAnnotation = undefined> {
   public renderCollapsed(
     diff: FileDiffMetadata
   ): CollapsedDiffRenderResult | undefined {
+    this.localHighlight?.cancel();
     this.workerManager?.cancelLocalThemeRender(this);
     this.diff = diff;
     // Two kinds of cached state do not outlast a collapse. Rows of another
@@ -1223,7 +1249,9 @@ export class DiffHunksRenderer<LAnnotation = undefined> {
         }
       }
 
-      if (!hasThemes || (!forcePlainText && !hasLangs)) {
+      if (hasThemes && (forcePlainText || hasLangs)) {
+        this.localHighlight?.cancel();
+      } else if (this.localHighlight?.handlesRender(hasThemes) !== true) {
         // A blank view can show plain text as soon as the theme is ready.
         // Hydrated syntax and editor rows keep their usual highlight request.
         if (

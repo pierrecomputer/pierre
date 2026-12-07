@@ -32,9 +32,7 @@ const virtualizerBase = {
   getWindowSpecs() {
     return { top: 0, bottom: 1000 };
   },
-  getOffsetInScrollContainer() {
-    return 0;
-  },
+  measureFile: () => ({ top: 0, scale: 1 }),
   instanceChanged() {},
   isInstanceVisible() {
     return true;

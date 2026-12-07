@@ -38,6 +38,7 @@ import {
   type CodeViewModeItemMap,
   type CodeViewOpenSearchOptions,
   type CodeViewOptions,
+  type CodeViewScrollBehavior,
   type CodeViewScrollTarget,
   type CodeViewSlotSnapshot,
   type DiffLineAnnotation,
@@ -45,6 +46,7 @@ import {
   type FileDiffMetadata,
   type GetHoveredLineResult,
   type LineAnnotation,
+  type ScrollAnchor,
 } from '../index';
 import { getCodeViewItemRenderData } from '../utils/getCodeViewItemRenderData';
 import { useCreateEditor } from './EditContext';
@@ -176,6 +178,9 @@ export interface CodeViewHandle<LAnnotation, Caret> {
   updateItem(item: CodeViewItem<LAnnotation>): boolean;
   updateItemId(oldId: string, newId: string): boolean;
   scrollTo(target: CodeViewScrollTarget): void;
+  captureScrollAnchor(): ScrollAnchor | undefined;
+  scrollToAnchor(anchor: ScrollAnchor, behavior?: CodeViewScrollBehavior): void;
+  cancelScroll(): void;
   setSelectedLines(selection: CodeViewLineSelection | null): void;
   getSelectedLines(): CodeViewLineSelection | null;
   clearSelectedLines(): void;
@@ -622,6 +627,15 @@ function CodeViewInner<LAnnotation = undefined, Caret = undefined>(
         }
 
         return instance.updateItemId(oldId, newId);
+      },
+      captureScrollAnchor() {
+        return cachedDataRef.current.instance?.captureScrollAnchor();
+      },
+      scrollToAnchor(anchor, behavior) {
+        cachedDataRef.current.instance?.scrollToAnchor(anchor, behavior);
+      },
+      cancelScroll() {
+        cachedDataRef.current.instance?.cancelScroll();
       },
       scrollTo(target) {
         const { instance } = cachedDataRef.current;

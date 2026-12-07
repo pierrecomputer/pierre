@@ -45,6 +45,23 @@ test('scrolls a span below the viewport to its bottom edge, then settles', async
   }
 });
 
+test('uses the position at render time when a scroll event is missing', async () => {
+  const dom = installDom();
+  try {
+    const { root, virtualizer, request } = setupVirtualizer();
+    expect(virtualizer.getScrollTop()).toBe(0);
+    const results = request({ top: 300, height: 20 });
+    // Move past the span before the queued render, without a scroll event.
+    root.scrollTop = 1200;
+    await waitFor(() => results.length > 0);
+    expect(results).toEqual(['settled']);
+    expect(root.scrollTop).toBe(300);
+    virtualizer.cleanUp();
+  } finally {
+    dom.cleanup();
+  }
+});
+
 test('start and end align a span to the viewport top and bottom', async () => {
   const dom = installDom();
   try {

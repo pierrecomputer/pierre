@@ -78,8 +78,8 @@ describe('worker cache transport', () => {
     for (const useTokenTransformer of [false, true]) {
       test(`${preferredHighlighter}, token transformer ${useTokenTransformer}`, async () => {
         const theme = { dark: 'pierre-dark', light: 'pierre-light' } as const;
-        let compactFileResult = false;
-        let compactDiffResult = false;
+        let fileWidth: number | undefined;
+        let diffWidths: number[] | undefined;
         const manager = new WorkerPoolManager(
           {
             poolSize: 1,
@@ -92,12 +92,21 @@ describe('worker cache transport', () => {
                 'message',
                 ({ data }: MessageEvent<WorkerWireResponse>) => {
                   if (data.type !== 'success') return;
-                  if (data.requestType === 'file')
-                    compactFileResult = !Array.isArray(data.result.code);
-                  else if (data.requestType === 'diff')
-                    compactDiffResult =
-                      !Array.isArray(data.result.code.additionLines) &&
-                      !Array.isArray(data.result.code.deletionLines);
+                  if (data.requestType === 'file') {
+                    const { code } = data.result;
+                    if (!Array.isArray(code))
+                      fileWidth = code.ops.BYTES_PER_ELEMENT;
+                  } else if (data.requestType === 'diff') {
+                    const { deletionLines, additionLines } = data.result.code;
+                    if (
+                      !Array.isArray(deletionLines) &&
+                      !Array.isArray(additionLines)
+                    )
+                      diffWidths = [
+                        deletionLines.ops.BYTES_PER_ELEMENT,
+                        additionLines.ops.BYTES_PER_ELEMENT,
+                      ];
+                  }
                 }
               );
               return worker;
@@ -114,7 +123,9 @@ describe('worker cache transport', () => {
         const newFile = {
           name: 'transport.ts',
           cacheKey: 'transport:new',
-          contents: oldFile.contents.replace('"<&雪"', '"🌕"'),
+          contents:
+            oldFile.contents.replace('"<&雪"', '"🌕"') +
+            `// ${'x'.repeat(256)}\n`,
         };
         const diff = parseDiffFromFile(oldFile, newFile);
         try {
@@ -127,8 +138,8 @@ describe('worker cache transport', () => {
           const diffCache = manager.getDiffResultCache(diff);
           if (fileCache == null || diffCache == null)
             throw new Error('Expected cached results');
-          expect(compactFileResult).toBe(true);
-          expect(compactDiffResult).toBe(true);
+          expect(fileWidth).toBe(1);
+          expect(diffWidths).toEqual([1, 2]);
           expect(Array.isArray(fileCache.result.code)).toBe(true);
           expect(Array.isArray(diffCache.result.code.additionLines)).toBe(true);
           expect(

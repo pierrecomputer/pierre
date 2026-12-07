@@ -289,7 +289,7 @@ describe('CodeView search', () => {
         expect(editor.getText()).toBe(
           `ash elm ${replacement} birch ${replacement}`
         );
-        expect(getSearchState(viewer).current).toBeUndefined();
+        expect(getSearchState(viewer).current?.startCharacter).toBe(0);
         expect(getSearchState(viewer).matches).toHaveLength(5);
         expect(changes).toEqual(['item', 'item']);
         expect(getSearchPanelRoot(root).activeElement).toBe(input);

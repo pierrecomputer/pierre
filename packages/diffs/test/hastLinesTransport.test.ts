@@ -7,6 +7,99 @@ import {
 } from '../src/worker/hastLinesTransport';
 
 describe('worker HAST transport', () => {
+  test.each([
+    [255, Uint8Array],
+    [256, Uint16Array],
+    [65535, Uint16Array],
+    [65536, Int32Array],
+    [-1, Int32Array],
+    [2147483647, Int32Array],
+  ] as const)(
+    'packs a property of %i without spare capacity',
+    (value, Words) => {
+      const lines: ElementContent[] = [
+        {
+          type: 'element',
+          tagName: 'span',
+          properties: { style: 'color:red', 'data-line': value },
+          children: [{ type: 'text', value: '雪' }],
+        },
+      ];
+      const encoded = encodeHastLines(lines);
+      expect(encoded.ops).toBeInstanceOf(Words);
+      expect(encoded.ops.buffer.byteLength).toBe(encoded.ops.byteLength);
+      expect(decodeHastLines(encoded)[0]).toEqual(lines[0]);
+    }
+  );
+
+  test('keeps wide offsets into narrow instructions and widens for a late long token', () => {
+    const lines: ElementContent[] = Array.from({ length: 32769 }, () => ({
+      type: 'text',
+      value: '🚀',
+    }));
+    const narrow = encodeHastLines(lines);
+    expect(narrow.ops).toBeInstanceOf(Uint8Array);
+    expect(narrow.offsets).toBeInstanceOf(Uint32Array);
+    expect(Array.from(narrow.offsets.slice(-2))).toEqual([65536, 65536]);
+
+    lines.push({ type: 'text', value: '雪'.repeat(65536) });
+    lines.push({ type: 'text', value: 'end' });
+    const wide = encodeHastLines(lines);
+    expect(wide.ops).toBeInstanceOf(Int32Array);
+    expect(wide.ops.buffer.byteLength).toBe(wide.ops.byteLength);
+    const decoded = decodeHastLines(wide);
+    expect(decoded.slice(-4)).toEqual(lines.slice(-4));
+    expect(decoded[0]).toEqual(lines[0]);
+  });
+
+  test('grows and transfers a wide buffer for a short hunk at a high source line', () => {
+    const lines: ElementContent[] = [65535, 65536].map((line) => ({
+      type: 'element',
+      tagName: 'div',
+      properties: { 'data-line': line, style: 'color:red' },
+      children: Array.from({ length: 30 }, () => ({
+        type: 'text',
+        value: '雪',
+      })),
+    }));
+    const encoded = encodeHastLines(lines);
+    expect(encoded.ops).toBeInstanceOf(Int32Array);
+    expect(encoded.ops.buffer.resizable).toBe(true);
+    expect(encoded.ops.byteLength).toBe(encoded.ops.buffer.byteLength);
+    const transferred = structuredClone(encoded, {
+      transfer: [encoded.ops.buffer, encoded.offsets.buffer],
+    });
+    expect(encoded.ops.byteLength).toBe(0);
+    const decoded = decodeHastLines(transferred);
+    expect(decoded[1]).toEqual(lines[1]);
+    expect(decoded[0]).toEqual(lines[0]);
+  });
+
+  test('continues in chunks when dense rows exceed the wide reservation', () => {
+    const lines: ElementContent[] = [
+      {
+        type: 'element',
+        tagName: 'div',
+        properties: {},
+        children: Array.from({ length: 1024 }, () => ({
+          type: 'text',
+          value: 'a',
+        })),
+      },
+      {
+        type: 'element',
+        tagName: 'div',
+        properties: { 'data-line': 90000, 'data-alt-line': -1 },
+        children: [{ type: 'text', value: 'last' }],
+      },
+    ];
+    const encoded = encodeHastLines(lines);
+    expect(encoded.ops).toBeInstanceOf(Int32Array);
+    expect(encoded.ops.buffer.resizable).toBe(false);
+    expect(encoded.ops.byteLength).toBe(encoded.ops.buffer.byteLength);
+    expect(structuredClone(decodeHastLines(encoded))).toEqual(lines);
+  });
+
   test('round-trips decorations, metadata, and property value types', () => {
     const line: Element = {
       type: 'element',
@@ -127,7 +220,9 @@ describe('worker HAST transport', () => {
   test('accepts legacy worker arrays and empty results', () => {
     const lines: ElementContent[] = [{ type: 'text', value: 'legacy' }];
     expect(decodeHastLines(lines)).toBe(lines);
-    expect(decodeHastLines(encodeHastLines([]))).toEqual([]);
+    const empty = encodeHastLines([]);
+    expect(empty.ops.buffer.byteLength).toBe(0);
+    expect(decodeHastLines(empty)).toEqual([]);
   });
 
   test('frozen and sealed results decode rows out of order', () => {

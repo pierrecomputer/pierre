@@ -300,6 +300,24 @@ describe('CodeView viewport search', () => {
         );
       });
 
+      test('Find started at zero keeps a manual scroll away from the match', async () => {
+        await withViewer(
+          [file],
+          ({ viewer, root }) => {
+            expect(viewer.getScrollTop()).toBe(0);
+            findTarget(viewer, root);
+            expect(viewer.getScrollTop()).toBeGreaterThan(0);
+            root.scrollTop = 1203;
+            dispatchScroll(root);
+            viewer.render(true);
+            dispatchEscape(root);
+            viewer.render(true);
+            expect(viewer.getScrollTop()).toBe(1203);
+          },
+          { stickyHeaders }
+        );
+      });
+
       for (const surface of ['code', 'find panel']) {
         test(`Escape keeps the position after a wheel scroll over the ${surface}`, async () => {
           await withViewer(
