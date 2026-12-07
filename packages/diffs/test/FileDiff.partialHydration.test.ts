@@ -1,5 +1,5 @@
 import { createTwoFilesPatch } from '@pierre/patches';
-import { afterAll, describe, expect, spyOn, test } from 'bun:test';
+import { afterAll, describe, expect, jest, spyOn, test } from 'bun:test';
 
 import {
   DEFAULT_HIGHLIGHTER,
@@ -22,7 +22,7 @@ import {
   createTextDocumentFromLines,
   lineEdit,
 } from './editorTestUtils';
-import { assertDefined, createDeferred } from './testUtils';
+import { assertDefined, createDeferred, getRejection } from './testUtils';
 
 afterAll(async () => {
   await disposeHighlighter();
@@ -50,11 +50,11 @@ class TestFileDiff extends FileDiff<undefined> {
   }
 
   getPendingFileLoadPromiseForTest() {
-    return this.pendingFiles?.promise;
+    return this.loadState?.files;
   }
 
-  getPendingSeparatorForTest() {
-    return this.pendingFiles?.separator;
+  getLoadingStateForTest() {
+    return this.loadState;
   }
 
   handleFilesLoadedForTest(
@@ -414,6 +414,7 @@ describe('FileDiff partial hydration', () => {
         fileContainer,
         forceRender: true,
       });
+      expect(instance.getLoadingStateForTest()).toBeUndefined();
       detach = instance.__attachEditor(createEditorInstance('file-diff'));
 
       const editSessionDiff = instance.getWorkingDiffForTest();
@@ -476,7 +477,8 @@ describe('FileDiff partial hydration', () => {
         fileContainer,
         forceRender: true,
       });
-      void instance.__prepareForEditing();
+      const editing = instance.__prepareForEditing();
+      assertDefined(editing, 'expected editor preparation to be pending');
       const loadPromise = instance.getPendingFileLoadPromiseForTest();
       expect(loadPromise).toBeDefined();
       expect(loadCalls).toBe(1);
@@ -484,11 +486,12 @@ describe('FileDiff partial hydration', () => {
       instance.cleanUp(true);
       instance.virtualizedSetup();
       instance.rerender();
-      void instance.__prepareForEditing();
+      expect(instance.__prepareForEditing()).toBe(editing);
 
       expect(loadCalls).toBe(1);
       deferred.resolve({ oldFile, newFile });
-      await loadPromise;
+      await editing;
+      expect(instance.getLoadingStateForTest()).toBeUndefined();
       detach = instance.__attachEditor(createEditorInstance('file-diff'));
 
       const hydratedSession = instance.getWorkingDiffForTest();
@@ -621,9 +624,10 @@ describe('FileDiff partial hydration', () => {
             shiftKey: true,
           })
         );
-        expect(instance.getPendingSeparatorForTest()).toEqual({
+        expect(instance.getLoadingStateForTest()?.separator).toMatchObject({
           hunkIndex: 1,
           control,
+          state: 'waiting',
         });
         // A pending click must not block a programmatic expansion.
         instance.expandHunk(2, 'up', 1);
@@ -633,7 +637,7 @@ describe('FileDiff partial hydration', () => {
           newFile: { name: 'file.txt', contents: 'A\n2\n3\n4\nB\n6\n' },
         });
         await instance.getPendingFileLoadPromiseForTest();
-        expect(instance.getPendingSeparatorForTest()).toBeUndefined();
+        expect(instance.getLoadingStateForTest()).toBeUndefined();
       } finally {
         instance.cleanUp();
         cleanup();
@@ -1348,6 +1352,298 @@ describe('FileDiff partial hydration', () => {
       ]);
     } finally {
       instance?.cleanUp();
+      cleanup();
+    }
+  });
+
+  test('only a separator joining an Edit load starts feedback, even across recycling', async () => {
+    const { cleanup } = installDom();
+    const { partial, oldFile, newFile } = createPartialChange();
+    const deferred = createDeferred<FileDiffLoadedFiles>();
+    const fileContainer = document.createElement('div');
+    const instance = new TestFileDiff({
+      diffStyle: 'unified',
+      loadDiffFiles: () => deferred.promise,
+    });
+    const loading = () =>
+      fileContainer.shadowRoot?.querySelector('[data-separator-loading]');
+    try {
+      instance.render({ fileContainer, fileDiff: partial });
+      await waitForSyntheticBottomSeparator(
+        fileContainer,
+        partial.hunks.length
+      );
+      jest.useFakeTimers();
+      const editing = instance.prepareForEditing();
+      const load = instance.getPendingFileLoadPromiseForTest();
+      jest.advanceTimersByTime(250);
+      expect(loading()).toBeNull();
+      instance.handleExpandHunk(partial.hunks.length, 'up');
+      expect(instance.getPendingFileLoadPromiseForTest()).toBe(load);
+      jest.advanceTimersByTime(199);
+      expect(loading()).toBeNull();
+      instance.cleanUp(true);
+      jest.advanceTimersByTime(1);
+      instance.virtualizedSetup();
+      instance.render({ fileContainer, fileDiff: partial, forceRender: true });
+      expect(loading()?.getAttribute('data-separator-loading')).toBe('up');
+      deferred.resolve({ oldFile, newFile });
+      await editing;
+      expect(loading()).toBeNull();
+      expect(instance.getLoadingStateForTest()).toBeUndefined();
+    } finally {
+      jest.useRealTimers();
+      instance.cleanUp();
+      cleanup();
+    }
+  });
+
+  for (const retry of ['prepareForEditing', 'expandHunk']) {
+    test(`a successful ${retry} retry clears the separator error immediately`, async () => {
+      const { cleanup } = installDom();
+      const { partial, oldFile, newFile } = createPartialChange();
+      const fileContainer = document.createElement('div');
+      const first = createDeferred<FileDiffLoadedFiles>();
+      const failure = new Error('load failed');
+      let files = first.promise;
+      const instance = new TestFileDiff({
+        disableErrorHandling: true,
+        diffStyle: 'unified',
+        expansionLineCount: 1,
+        collapsedContextThreshold: 0,
+        loadDiffFiles: () => files,
+      });
+      try {
+        instance.render({ fileContainer, fileDiff: partial });
+        await waitForSyntheticBottomSeparator(
+          fileContainer,
+          partial.hunks.length
+        );
+        const root = fileContainer.shadowRoot;
+        assertDefined(root, 'expected a rendered diff');
+        const separator = () =>
+          root.querySelector('[data-gutter] [data-expand-index="1"]');
+        const button =
+          separator()?.querySelector<HTMLElement>('[data-expand-up]');
+        assertDefined(button, 'expected a bottom separator');
+        jest.useFakeTimers();
+        button.click();
+        const load = instance.getPendingFileLoadPromiseForTest();
+        assertDefined(load, 'expected a pending load');
+        first.reject(failure);
+        expect(await getRejection(load)).toBe(failure);
+        expect(separator()?.hasAttribute('data-separator-error')).toBe(true);
+
+        files = Promise.resolve({ oldFile, newFile });
+        if (retry === 'prepareForEditing') {
+          await instance.prepareForEditing();
+        } else {
+          instance.expandHunk(0, 'down', 1);
+          await instance.getPendingFileLoadPromiseForTest();
+        }
+        expect(partial.isPartial).toBe(false);
+        expect(separator()?.hasAttribute('data-separator-error')).toBe(false);
+        expect(instance.getLoadingStateForTest()).toBeUndefined();
+      } finally {
+        jest.useRealTimers();
+        instance.cleanUp();
+        cleanup();
+      }
+    });
+  }
+
+  for (const change of [
+    'removing the loader',
+    'switching to custom separators',
+  ]) {
+    test(`${change} clears feedback on the existing separator`, async () => {
+      const { cleanup } = installDom();
+      const partial = parseSinglePartialFile(
+        '--- a/file.txt\n+++ b/file.txt\n@@ -1 +1 @@\n-a\n+A\n@@ -5 +5 @@\n-b\n+B\n'
+      );
+      const fileContainer = document.createElement('div');
+      const deferred = createDeferred<FileDiffLoadedFiles>();
+      const instance = new TestFileDiff({
+        disableErrorHandling: true,
+        diffStyle: 'split',
+        expansionLineCount: 1,
+        loadDiffFiles: () => deferred.promise,
+      });
+      try {
+        instance.render({ fileContainer, fileDiff: partial });
+        await waitForSyntheticBottomSeparator(
+          fileContainer,
+          partial.hunks.length
+        );
+        const root = fileContainer.shadowRoot;
+        assertDefined(root, 'expected a rendered diff');
+        const button = root.querySelector<HTMLElement>(
+          '[data-gutter] [data-expand-up]'
+        );
+        assertDefined(button, 'expected a middle separator');
+        jest.useFakeTimers();
+        button.click();
+        const load = instance.getPendingFileLoadPromiseForTest();
+        assertDefined(load, 'expected a pending load');
+        const failure = new Error('load failed');
+        if (change === 'removing the loader') {
+          deferred.reject(failure);
+          expect(await getRejection(load)).toBe(failure);
+          expect(root.querySelectorAll('[data-separator-error]')).toHaveLength(
+            2
+          );
+          instance.setOptions({
+            ...instance.options,
+            loadDiffFiles: undefined,
+          });
+          instance.rerender();
+          expect(instance.getExpandedHunkForTest(1).fromStart).toBe(0);
+        } else {
+          jest.advanceTimersByTime(200);
+          expect(
+            root.querySelectorAll('[data-separator-loading]')
+          ).toHaveLength(2);
+          instance.setOptions({
+            ...instance.options,
+            hunkSeparators: () => null,
+          });
+          instance.rerender();
+          deferred.reject(failure);
+          expect(await getRejection(load)).toBe(failure);
+        }
+        expect(
+          root.querySelectorAll(
+            '[data-separator-loading], [data-separator-error]'
+          )
+        ).toHaveLength(0);
+        expect(instance.getLoadingStateForTest()).toBeUndefined();
+      } finally {
+        jest.useRealTimers();
+        instance.cleanUp();
+        cleanup();
+      }
+    });
+  }
+
+  test('disposal drops a shared load and its pending separator timer', async () => {
+    const { cleanup } = installDom();
+    const { partial, oldFile, newFile } = createPartialChange();
+    const deferred = createDeferred<FileDiffLoadedFiles>();
+    const instance = new TestFileDiff({
+      loadDiffFiles: () => deferred.promise,
+    });
+    try {
+      instance.render({
+        fileContainer: document.createElement('div'),
+        fileDiff: partial,
+      });
+      const editing = instance.__prepareForEditing();
+      instance.handleExpandHunk(0, 'down');
+      expect(instance.getLoadingStateForTest()?.separator?.state).toBe(
+        'waiting'
+      );
+      instance.cleanUp();
+      expect(instance.getLoadingStateForTest()).toBeUndefined();
+      deferred.resolve({ oldFile, newFile });
+      await editing;
+      expect(partial.isPartial).toBe(true);
+      expect(instance.getLoadingStateForTest()).toBeUndefined();
+    } finally {
+      cleanup();
+    }
+  });
+
+  test('assigning fileDiff releases the previous load and its separator', async () => {
+    const { cleanup } = installDom();
+    const first = createPartialChange('first.txt');
+    const second = createPartialChange('second.txt');
+    const deferred = createDeferred<FileDiffLoadedFiles>();
+    const fileContainer = document.createElement('div');
+    const instance = new TestFileDiff({
+      diffStyle: 'unified',
+      loadDiffFiles: (diff) =>
+        diff === first.partial ? deferred.promise : Promise.resolve(second),
+    });
+    try {
+      instance.render({ fileContainer, fileDiff: first.partial });
+      await waitForSyntheticBottomSeparator(
+        fileContainer,
+        first.partial.hunks.length
+      );
+      const root = fileContainer.shadowRoot;
+      assertDefined(root, 'expected a rendered diff');
+      const button = root.querySelector<HTMLElement>(
+        '[data-gutter] [data-expand-up]'
+      );
+      assertDefined(button, 'expected a bottom separator');
+      jest.useFakeTimers();
+      button.click();
+      const pending = instance.getPendingFileLoadPromiseForTest();
+      instance.fileDiff = first.partial;
+      jest.advanceTimersByTime(200);
+      expect(root.querySelectorAll('[data-separator-loading]')).toHaveLength(1);
+
+      instance.fileDiff = second.partial;
+      expect(root.querySelectorAll('[data-separator-loading]')).toHaveLength(0);
+      expect(instance.getPendingFileLoadPromiseForTest()).toBeUndefined();
+      await instance.prepareForEditing();
+      expect(second.partial.isPartial).toBe(false);
+      deferred.resolve(first);
+      await pending;
+      expect(first.partial.isPartial).toBe(true);
+      expect(instance.fileDiff).toBe(second.partial);
+    } finally {
+      jest.useRealTimers();
+      instance.cleanUp();
+      cleanup();
+    }
+  });
+
+  test('a replaced load cannot clear a newer error or restart its timer', async () => {
+    const { cleanup } = installDom();
+    const consoleError = spyOn(console, 'error').mockImplementation(() => {});
+    const first = createPartialChange('first.txt');
+    const second = createPartialChange('second.txt');
+    second.partial.cacheKey = 'replacement';
+    const deferred = createDeferred<FileDiffLoadedFiles>();
+    const fileContainer = document.createElement('div');
+    const instance = new TestFileDiff({
+      diffStyle: 'unified',
+      loadDiffFiles: (diff) => {
+        if (diff === first.partial) return deferred.promise;
+        throw new Error('second load failed');
+      },
+    });
+    const error = () =>
+      fileContainer.shadowRoot?.querySelector('[data-separator-error]');
+    try {
+      instance.render({ fileContainer, fileDiff: first.partial });
+      await waitForSyntheticBottomSeparator(
+        fileContainer,
+        first.partial.hunks.length
+      );
+      jest.useFakeTimers();
+      instance.handleExpandHunk(0, 'down');
+      const stale = instance.getPendingFileLoadPromiseForTest();
+      jest.advanceTimersByTime(200);
+      instance.render({ fileContainer, fileDiff: second.partial });
+      expect(
+        fileContainer.shadowRoot?.querySelector('[data-separator-loading]')
+      ).toBeNull();
+      instance.handleExpandHunk(second.partial.hunks.length, 'up');
+      await instance.getPendingFileLoadPromiseForTest();
+      expect(error()?.getAttribute('data-expand-index')).toBe('1');
+      jest.advanceTimersByTime(1999);
+      deferred.reject(new Error('first load failed'));
+      await stale;
+      expect(error()?.getAttribute('data-expand-index')).toBe('1');
+      jest.advanceTimersByTime(1);
+      expect(error()).toBeNull();
+      expect(instance.getLoadingStateForTest()).toBeUndefined();
+    } finally {
+      jest.useRealTimers();
+      consoleError.mockRestore();
+      instance.cleanUp();
       cleanup();
     }
   });

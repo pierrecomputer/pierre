@@ -33,6 +33,7 @@ async function openDiff(page: Page, query: string, full = false) {
   const expanded = page.locator(expandedRows);
   await expect(expanded).toHaveCount(0);
   return {
+    gap: gaps.first(),
     separator: gaps.first().locator('[data-separator-wrapper]'),
     calls: page.locator('output'),
     expanded,
@@ -44,7 +45,10 @@ for (const view of ['FileDiff', 'CodeView']) {
     page,
   }) => {
     await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
-    const { separator, calls, expanded } = await openDiff(page, `view=${view}`);
+    const { gap, separator, calls, expanded } = await openDiff(
+      page,
+      `view=${view}`
+    );
     const trailing = page.locator(
       '[data-gutter] [data-separator-last] [data-expand-up]'
     );
@@ -61,9 +65,11 @@ for (const view of ['FileDiff', 'CodeView']) {
       await expect(calls).toHaveText('1');
       await expect(expanded).toHaveCount(0);
     }
+    await expect(gap).toHaveAttribute('data-separator-loading', 'up');
     await page.clock.resume();
     await page.getByRole('button', { name: 'Resolve load' }).click();
     await expect(expanded).toHaveText(fromStart.map((line) => `line ${line}`));
+    await expect(page.locator('[data-separator-loading]')).toHaveCount(0);
 
     await separator.locator('[data-expand-down]').click();
     await expect(expanded).toHaveText(
@@ -131,18 +137,19 @@ for (const view of ['FileDiff', 'CodeView']) {
       }
     });
 
-    test(`${view} ${name} currently shows no feedback while loading or on failure`, async ({
+    test(`${view} ${name} delays loading feedback and clears the error on retry`, async ({
       page,
     }) => {
-      await page.clock.install();
-      const { separator, calls, expanded } = await openDiff(page, query);
-      const before = await separator.screenshot();
+      await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+      const { gap, separator, calls, expanded } = await openDiff(page, query);
+      await page.clock.pauseAt(new Date('2026-01-01T00:01:00Z'));
       await separator.locator(selector).click();
       await expect(calls).toHaveText('1');
-      // Keep hover styling out of the comparison and pass the spinner delay.
-      await page.mouse.move(0, 0);
-      await page.clock.runFor(250);
-      expect((await separator.screenshot()).equals(before)).toBe(true);
+      await page.clock.runFor(199);
+      await expect(page.locator('[data-separator-loading]')).toHaveCount(0);
+      await page.clock.runFor(1);
+      await expect(gap).toHaveAttribute('data-separator-loading', name);
+      await expect(page.locator('[data-separator-loading]')).toHaveCount(1);
       await expect(expanded).toHaveCount(0);
 
       const failure = page.waitForEvent(
@@ -153,12 +160,16 @@ for (const view of ['FileDiff', 'CodeView']) {
       );
       await page.getByRole('button', { name: 'Reject load' }).click();
       await failure;
-      expect((await separator.screenshot()).equals(before)).toBe(true);
+      await expect(page.locator('[data-separator-loading]')).toHaveCount(0);
+      await expect(gap).toHaveAttribute('data-separator-error', '');
       await expect(expanded).toHaveCount(0);
       await expect(calls).toHaveText('1');
 
       await separator.locator(selector).click();
       await expect(calls).toHaveText('2');
+      await expect(page.locator('[data-separator-error]')).toHaveCount(0);
+      await page.clock.runFor(2000);
+      await expect(gap).toHaveAttribute('data-separator-loading', name);
     });
   }
 

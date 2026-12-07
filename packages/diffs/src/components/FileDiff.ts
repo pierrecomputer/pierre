@@ -155,6 +155,9 @@ type LoadedPartialDiffContents = Awaited<
   ReturnType<NonNullable<BaseDiffOptions['loadDiffFiles']>>
 >;
 
+const SEPARATOR_LOADING_DELAY_MS = 200;
+const SEPARATOR_ERROR_DURATION_MS = 2000;
+
 function canHydrateDiff(fileDiff: FileDiffMetadata): boolean {
   return (
     fileDiff.isPartial &&
@@ -308,17 +311,19 @@ interface ColumnElements {
   content: HTMLElement;
 }
 
-interface PendingFileLoad {
-  fileDiff: FileDiffMetadata;
-  promise: Promise<void>;
-  separator?: { hunkIndex: number; control: HunkExpansionControl };
+interface SeparatorFeedback {
+  hunkIndex: number;
+  control: HunkExpansionControl;
+  state: 'waiting' | 'loading' | 'error';
+  timer?: ReturnType<typeof setTimeout>;
 }
 
-// The wait before an editor may attach to the input diff: hydration of a
-// partial diff and a pool highlight still in flight. See __prepareForEditing.
-interface PendingEditorAttach {
+interface DiffLoadState {
   fileDiff: FileDiffMetadata;
-  promise: Promise<void>;
+  files?: Promise<void>;
+  // Editing can still be waiting for a worker highlight after hydration.
+  editorAttach?: Promise<void>;
+  separator?: SeparatorFeedback;
 }
 
 type HydrationSetup<LAnnotation> = {
@@ -415,8 +420,8 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
 
   protected deletionFile?: FileContents | null;
   protected additionFile?: FileContents | null;
-  // Latest input. Editor changes are kept in the private edit session.
-  public fileDiff: FileDiffMetadata | undefined;
+  // Access or set this value via this.fileDiff
+  #inputDiff: FileDiffMetadata | undefined;
   private editSession: EditSession<LAnnotation> | undefined;
   // Diff and annotations currently displayed. Absent until a diff is rendered.
   private renderedData: FileDiffRenderData<LAnnotation> | undefined;
@@ -426,8 +431,7 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
   // requestOwnerRender.
   protected forceRenderOverride: true | undefined;
   protected renderRange: RenderRange | undefined;
-  protected pendingFiles: PendingFileLoad | undefined;
-  private pendingAttach: PendingEditorAttach | undefined;
+  protected loadState?: DiffLoadState;
   protected appliedPreAttributes: PrePropertiesConfig | undefined;
   protected headerCache: HeaderCache = {
     lastRenderedHTML: undefined,
@@ -475,6 +479,20 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
       )
     );
     this.enabled = true;
+  }
+
+  // Latest input. Editor changes are kept in the private edit session.
+  public get fileDiff(): FileDiffMetadata | undefined {
+    return this.#inputDiff;
+  }
+
+  // Clear feedback while the displayed rows still match the old input.
+  public set fileDiff(fileDiff: FileDiffMetadata | undefined) {
+    if (this.loadState != null && this.loadState.fileDiff !== fileDiff) {
+      this.clearSeparatorFeedback();
+      this.loadState = undefined;
+    }
+    this.#inputDiff = fileDiff;
   }
 
   // An instance listens for theme and message changes from the moment it gets
@@ -555,19 +573,41 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
     }
     this.options = options;
     this.clearReusableHeader();
-    this.hunksRenderer.setOptions(this.getHunksRendererOptions(options));
-    this.syncInteractionOptions();
+    this.syncRenderOptions();
     this.managersDirty = true;
   }
 
+  // CodeView updates options through getters, so only the renderer still
+  // has the previous loader when we render.
+  private syncRenderOptions(): void {
+    const options = this.getHunksRendererOptions(this.options);
+    if (
+      this.hunksRenderer.options.loadDiffFiles != null &&
+      options.loadDiffFiles == null &&
+      this.getWorkingDiff()?.isPartial === true &&
+      this.hunksRenderer.getExpandedHunksMap().size > 0
+    ) {
+      this.hunksRenderer.setExpandedHunksMap(new Map());
+    }
+    this.hunksRenderer.setOptions(options);
+    this.syncInteractionOptions();
+  }
+
   protected syncInteractionOptions(): void {
+    const { hunkSeparators = 'line-info', loadDiffFiles } = this.options;
+    const lineInfo =
+      hunkSeparators === 'line-info' || hunkSeparators === 'line-info-basic';
+    if (
+      this.loadState?.separator != null &&
+      (loadDiffFiles == null || !lineInfo)
+    ) {
+      this.clearSeparatorFeedback();
+    }
     this.interactionManager.setOptions(
       pluckInteractionOptions(
         this.options,
         this.expandLine,
-        typeof this.options.hunkSeparators === 'function' ||
-          (this.options.hunkSeparators ?? 'line-info') === 'line-info' ||
-          this.options.hunkSeparators === 'line-info-basic'
+        typeof hunkSeparators === 'function' || lineInfo
           ? this.handleExpandHunk
           : undefined,
         this.getLineIndex
@@ -857,8 +897,7 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
     i18n.unsubscribe(this);
     this.renderRange = undefined;
     if (!recycle) {
-      this.pendingFiles = undefined;
-      this.pendingAttach = undefined;
+      this.fileDiff = undefined;
     }
 
     // Clean up the elements
@@ -906,7 +945,6 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
       this.hunksRenderer.cleanUp();
       this.workerManager = undefined;
       // Clean up the data
-      this.fileDiff = undefined;
       this.editSession = undefined;
       this.deletionFile = undefined;
       this.additionFile = undefined;
@@ -1142,25 +1180,91 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
     control: HunkExpansionControl = direction
   ): void => {
     const fileDiff = this.getInputDiff();
+    // Hunk indices belong to the displayed diff. A partial replacement can
+    // leave the previous editor session on screen until its files arrive.
+    const target =
+      fileDiff?.isPartial === true ? fileDiff : this.getWorkingDiff();
+    if (!areDiffTargetsEqual(this.getRenderedDiff(), target)) {
+      return;
+    }
     if (typeof this.options.hunkSeparators === 'function') {
       this.expandHunk(hunkIndex, direction, expansionLineCountOverride);
       return;
     }
-    if (
-      this.pendingFiles?.separator != null &&
-      this.pendingFiles.fileDiff === fileDiff
-    ) {
-      return;
+    const separator = this.loadState?.separator;
+    if (separator != null) {
+      if (separator.state !== 'error') {
+        return;
+      }
+      this.clearSeparatorFeedback();
     }
     this.expandHunk(hunkIndex, direction, expansionLineCountOverride);
 
-    // A click may start a load or join one started by Edit. Keep its target
-    // on that request so settling or replacing it also releases the guard.
-    const pending = this.pendingFiles;
-    if (pending != null && pending.fileDiff === fileDiff) {
-      pending.separator = { hunkIndex, control };
+    // A click may start a load or join one started by Edit.
+    const { loadState } = this;
+    if (loadState?.files == null || loadState.fileDiff !== fileDiff) {
+      return;
     }
+    const feedback: SeparatorFeedback = {
+      hunkIndex,
+      control,
+      state: 'waiting',
+    };
+    loadState.separator = feedback;
+    feedback.timer = setTimeout(() => {
+      if (this.loadState?.separator !== feedback) {
+        return;
+      }
+      feedback.timer = undefined;
+      feedback.state = 'loading';
+      this.syncSeparatorFeedback(hunkIndex);
+    }, SEPARATOR_LOADING_DELAY_MS);
   };
+
+  // CodeView can remove the separator when it scrolls out of view.
+  // Restore its loading or error state when CodeView renders it again.
+  private syncSeparatorFeedback(hunkIndex: number): void {
+    if (this.pre == null || this.getRenderedDiff() !== this.getInputDiff()) {
+      return;
+    }
+    const feedback = this.loadState?.separator;
+    for (const row of this.pre.querySelectorAll(
+      `[data-gutter] [data-expand-index="${hunkIndex}"]`
+    )) {
+      if (feedback?.state === 'loading') {
+        row.setAttribute('data-separator-loading', feedback.control);
+      } else {
+        row.removeAttribute('data-separator-loading');
+      }
+      row.toggleAttribute('data-separator-error', feedback?.state === 'error');
+    }
+  }
+
+  private clearSeparatorFeedback(): void {
+    const { loadState } = this;
+    if (loadState?.separator == null) {
+      return;
+    }
+    const { timer, state, hunkIndex } = loadState.separator;
+    clearTimeout(timer);
+    loadState.separator = undefined;
+    if (state !== 'waiting') {
+      this.syncSeparatorFeedback(hunkIndex);
+    }
+    this.clearLoadStateIfIdle();
+  }
+
+  private clearLoadStateIfIdle(): void {
+    const { loadState } = this;
+    if (
+      loadState != null &&
+      loadState.files == null &&
+      loadState.editorAttach == null &&
+      loadState.separator == null
+    ) {
+      this.loadState = undefined;
+    }
+  }
 
   public expandHunk = (
     hunkIndex: number,
@@ -1182,7 +1286,7 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
     if (
       fileDiff == null ||
       !canHydrateDiff(fileDiff) ||
-      this.pendingFiles?.fileDiff === fileDiff
+      this.loadState?.files != null
     ) {
       return;
     }
@@ -1192,19 +1296,40 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
       );
     }
 
-    const promise = this.loadFilesForDiff(fileDiff, loadDiffFiles);
-    const pendingFiles: PendingFileLoad = (this.pendingFiles = {
-      fileDiff,
-      promise,
-    });
-    // Track the exact request object so an older completion for the same diff
-    // cannot clear a newer request.
-    const clearPendingFiles = (): void => {
-      if (this.pendingFiles === pendingFiles) {
-        this.pendingFiles = undefined;
+    const loadState: DiffLoadState = (this.loadState ??= { fileDiff });
+    loadState.files = this.loadFilesForDiff(loadState, loadDiffFiles).then(
+      () => this.finishFileLoad(loadState, false),
+      (error: unknown) => {
+        this.finishFileLoad(loadState, true);
+        if (this.options.disableErrorHandling === true) {
+          throw error;
+        }
+        console.error(error);
       }
-    };
-    pendingFiles.promise = promise.finally(clearPendingFiles);
+    );
+  }
+
+  // An older request must not release a newer click or clear its error.
+  private finishFileLoad(loadState: DiffLoadState, failed: boolean): void {
+    if (this.loadState !== loadState) {
+      return;
+    }
+    loadState.files = undefined;
+    const { separator } = loadState;
+    if (separator == null) {
+      this.clearLoadStateIfIdle();
+    } else if (!failed) {
+      this.clearSeparatorFeedback();
+    } else if (separator.state !== 'error') {
+      clearTimeout(separator.timer);
+      separator.state = 'error';
+      this.syncSeparatorFeedback(separator.hunkIndex);
+      separator.timer = setTimeout(() => {
+        if (this.loadState?.separator === separator) {
+          this.clearSeparatorFeedback();
+        }
+      }, SEPARATOR_ERROR_DURATION_MS);
+    }
   }
 
   /**
@@ -1262,21 +1387,16 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
         'FileDiff: this partial diff cannot be hydrated; provide a complete diff to edit'
       );
     }
-    const { pendingAttach } = this;
-    if (pendingAttach?.fileDiff === fileDiff) {
-      return pendingAttach.promise;
-    }
-    const pending: PendingEditorAttach = {
-      fileDiff,
-      promise: this.prepareInputForEditing(fileDiff),
-    };
-    this.pendingAttach = pending;
-    pending.promise = pending.promise.finally(() => {
-      if (this.pendingAttach === pending) {
-        this.pendingAttach = undefined;
+    const loadState: DiffLoadState = (this.loadState ??= { fileDiff });
+    loadState.editorAttach ??= this.prepareInputForEditing(fileDiff).finally(
+      () => {
+        if (this.loadState === loadState) {
+          loadState.editorAttach = undefined;
+          this.clearLoadStateIfIdle();
+        }
       }
-    });
-    return pending.promise;
+    );
+    return loadState.editorAttach;
   }
 
   private async prepareInputForEditing(
@@ -1284,7 +1404,7 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
   ): Promise<void> {
     if (fileDiff.isPartial) {
       this.loadFilesIfNecessary();
-      await this.pendingFiles?.promise;
+      await this.loadState?.files;
       if (!this.enabled || this.getInputDiff() !== fileDiff) {
         return;
       }
@@ -1307,21 +1427,13 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
   }
 
   private async loadFilesForDiff(
-    fileDiff: FileDiffMetadata,
+    loadState: DiffLoadState,
     loadDiffFiles: NonNullable<BaseDiffOptions['loadDiffFiles']>
   ): Promise<void> {
-    try {
-      const files = await loadDiffFiles(fileDiff);
-      if (this.getInputDiff() !== fileDiff) {
-        return;
-      }
-
+    const { fileDiff } = loadState;
+    const files = await loadDiffFiles(fileDiff);
+    if (this.loadState === loadState && this.getInputDiff() === fileDiff) {
       await this.handleFilesLoaded(fileDiff, files);
-    } catch (error: unknown) {
-      if (this.options.disableErrorHandling === true) {
-        throw error;
-      }
-      console.error(error);
     }
   }
 
@@ -1600,8 +1712,7 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
     if (expandUnchanged) {
       this.loadFilesIfNecessary();
     }
-    this.hunksRenderer.setOptions(this.getHunksRendererOptions(this.options));
-    this.syncInteractionOptions();
+    this.syncRenderOptions();
 
     this.prepareRenderData(this.getDiffForNextRender(workingDiff));
 
@@ -1849,6 +1960,10 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
     };
     if (matchesPending) {
       this.pendingData = undefined;
+    }
+    const separator = this.loadState?.separator;
+    if (separator != null && separator.state !== 'waiting') {
+      this.syncSeparatorFeedback(separator.hunkIndex);
     }
   }
 

@@ -46,7 +46,7 @@ class TestVirtualizedFileDiff extends VirtualizedFileDiff<undefined> {
   }
 
   getPendingFileLoadPromiseForTest() {
-    return this.pendingFiles?.promise;
+    return this.loadState?.files;
   }
 }
 

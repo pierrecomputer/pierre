@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test';
+import { afterAll, beforeAll, expect, mock, spyOn, test } from 'bun:test';
 
 import { File } from '../src/components/File';
 import { FileDiff, type FileDiffOptions } from '../src/components/FileDiff';
@@ -15,9 +15,11 @@ import type {
 } from '../src/types';
 import { diffAcceptRejectHunk } from '../src/utils/diffAcceptRejectHunk';
 import { parseDiffFromFile } from '../src/utils/parseDiffFromFile';
+import { parsePatchFiles } from '../src/utils/parsePatchFiles';
 import { renderDiffWithHighlighter } from '../src/utils/renderDiffWithHighlighter';
 import type { RenderDiffRequest } from '../src/worker/types';
 import { installDom, wait, waitFor } from './domHarness';
+import { assertDefined } from './testUtils';
 import {
   createInitializedManager,
   createInitializingManager,
@@ -416,6 +418,50 @@ test('FileDiff keeps hydrated annotations while a replacement is highlighted', a
     expect(annotationAt(2)).toEqual({ text: 'annotation:B', row: true });
   } finally {
     hydrated.cleanUp();
+    fixture.cleanup();
+  }
+});
+
+test('FileDiff ignores separator clicks until the replacement diff is visible', async () => {
+  const fixture = await createHighlightedDiffFixture();
+  const { instance, fileContainer, render, getRequest, respond } = fixture;
+  const first = parsePatchFiles(
+    '--- a/first.ts\n+++ b/first.ts\n@@ -1 +1 @@\n-old\n+new\n',
+    { cacheKeyPrefix: 'first' }
+  )[0].files[0];
+  const second = { ...first, name: 'second.ts', cacheKey: 'second' };
+  const loadDiffFiles = mock(() =>
+    Promise.resolve({
+      oldFile: { name: second.name, contents: 'old\n' },
+      newFile: { name: second.name, contents: 'new\n' },
+    })
+  );
+  const clickSeparator = () => {
+    const button = fileContainer.shadowRoot?.querySelector<HTMLElement>(
+      '[data-gutter] [data-expand-up]'
+    );
+    assertDefined(button, 'expected an expandable separator');
+    button.click();
+  };
+  try {
+    instance.setOptions({ ...instance.options, loadDiffFiles });
+    render(first);
+    respond(await getRequest(2), first);
+    await waitFor(() => instance.getRenderedDiffForTest() === first);
+
+    render(second);
+    const request = await getRequest(3);
+    expect(instance.getRenderedDiffForTest()).toBe(first);
+    clickSeparator();
+    expect(loadDiffFiles).not.toHaveBeenCalled();
+
+    respond(request, second);
+    await waitFor(() => instance.getRenderedDiffForTest() === second);
+    expect(loadDiffFiles).not.toHaveBeenCalled();
+    clickSeparator();
+    expect(loadDiffFiles).toHaveBeenCalledTimes(1);
+    expect(loadDiffFiles).toHaveBeenCalledWith(second);
+  } finally {
     fixture.cleanup();
   }
 });
