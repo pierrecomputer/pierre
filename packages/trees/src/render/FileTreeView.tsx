@@ -172,6 +172,8 @@ function getFileTreeRowAccessibleName(
   labels: FileTreeLabels
 ): string {
   let name = getFileTreeRowAriaLabel(row);
+  const loadLabel = getLoadLabel(row, labels);
+  if (loadLabel) name += `, ${loadLabel}`;
   const decoration = getRowDecorationAccessibleText(customDecoration);
   if (decoration != null) name += `, ${decoration}`;
 
@@ -896,6 +898,15 @@ function focusFirstMenuElement(menuElement: HTMLElement | null): void {
   focusElement(focusable ?? menuElement);
 }
 
+function getLoadLabel(
+  row: FileTreeVisibleRow,
+  labels: FileTreeLabels
+): string | undefined {
+  if (row.loadState === 'loading') return labels.folderLoading;
+  if (row.loadState === 'error') return labels.folderLoadError;
+  return undefined;
+}
+
 function renderFileTreeRowContent(
   row: FileTreeVisibleRow,
   resolveIcon: ReturnType<typeof createFileTreeIconResolver>['resolveIcon'],
@@ -908,6 +919,7 @@ function renderFileTreeRowContent(
     gitDecoration = null,
     gitLaneActive = false,
     renameInput = null,
+    loadLabel,
     showDecorativeActionAffordance = false,
   }: {
     actionLaneEnabled?: boolean;
@@ -918,6 +930,7 @@ function renderFileTreeRowContent(
     gitDecoration?: FileTreeRowDecoration | null;
     gitLaneActive?: boolean;
     renameInput?: JSX.Element | null;
+    loadLabel?: string;
     showDecorativeActionAffordance?: boolean;
   } = {}
 ): JSX.Element {
@@ -965,6 +978,9 @@ function renderFileTreeRowContent(
                 {singleLineName(row.name)}
               </MiddleTruncate>
             ))}
+        {loadLabel && renameInput == null && (
+          <span data-item-section="load-label">{loadLabel}</span>
+        )}
         {decorationLaneEnabled ? (
           <div data-item-section="decoration">
             {customDecoration != null
@@ -1149,6 +1165,7 @@ function renderStyledRow(
       />
     );
   const rowContent = renderFileTreeRowContent(row, resolveIcon, {
+    loadLabel: getLoadLabel(row, labels),
     nameTruncationPriority: frame.nameTruncationPriority,
     actionLaneEnabled,
     customDecoration,

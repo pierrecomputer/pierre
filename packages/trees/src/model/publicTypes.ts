@@ -100,6 +100,8 @@ type FileTreeControllerBehaviorOptions = FileTreeStoreOptions & {
   fileTreeSearchMode?: FileTreeSearchMode;
   initialSearchQuery?: string | null;
   initialSelectedPaths?: readonly FileTreePublicId[];
+  /** Empty, known directories whose contents have not arrived yet. */
+  unloadedDirectories?: readonly FileTreePublicId[];
   /** Reports individual expansion changes outside a non-empty search query. */
   onExpandedChange?: FileTreeExpandedChangeListener;
   onSearchChange?: FileTreeSearchChangeListener;
@@ -115,7 +117,29 @@ export interface FileTreeVisibleSegment {
   path: FileTreePublicId;
 }
 
+export type FileTreeDirectoryLoadState =
+  | 'unloaded'
+  | 'loading'
+  | 'loaded'
+  | 'error';
+
+export interface FileTreeChildPage {
+  /** Canonical paths of direct children. Directory names end in a slash. */
+  paths: readonly FileTreePublicId[];
+  /** New directories in this page whose own children are unknown. */
+  unloadedDirectories?: readonly FileTreePublicId[];
+}
+
+export interface FileTreeChildLoad {
+  readonly signal: AbortSignal;
+  append(page: FileTreeChildPage): boolean;
+  complete(): boolean;
+  fail(message?: string): boolean;
+}
+
 export interface FileTreeVisibleRow {
+  /** Absent on files and fully loaded directories. */
+  loadState?: FileTreeDirectoryLoadState;
   ancestorPaths: readonly FileTreePublicId[];
   depth: number;
   flattenedSegments?: readonly FileTreeVisibleSegment[];
@@ -264,6 +288,8 @@ export interface FileTreeLabels {
   gitStatusTitles: Readonly<Record<GitStatus, string>>;
   /** Tooltip of the dot on a directory that contains git status changes. */
   containsGitStatusTitle: string;
+  folderLoading?: string;
+  folderLoadError?: string;
 }
 
 /**
@@ -371,6 +397,7 @@ export type FileTreeMutationEventForType<
   : Extract<FileTreeMutationEvent, { operation: TType }>;
 
 interface FileTreeResetBehaviorOptions {
+  unloadedDirectories?: readonly FileTreePublicId[];
   // When provided, replaces the baseline expansion set stored at construction
   // time. Useful when the caller is swapping in a dramatically different path
   // list (e.g. upgrading from an SSR preview to a full dataset) and wants the

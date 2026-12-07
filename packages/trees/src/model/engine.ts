@@ -11,6 +11,12 @@ import type { FileTreeEngine } from '../engine';
 export type FileTreeStore = Pick<
   PathStore,
   | 'add'
+  | 'applyChildPatch'
+  | 'beginChildLoad'
+  | 'completeChildLoad'
+  | 'failChildLoad'
+  | 'getDirectoryLoadState'
+  | 'markDirectoryUnloaded'
   | 'collapse'
   | 'expand'
   | 'getPathCount'
@@ -26,8 +32,8 @@ export type FileTreeStore = Pick<
   | 'on'
   | 'remove'
 > & {
-  // Trees passes operations, never a callback tied to a concrete store.
-  batch(operations: readonly PathStoreOperation[]): void;
+  // Page publication can group store calls without taking an engine-specific argument.
+  batch(operations: readonly PathStoreOperation[] | (() => void)): void;
 };
 
 /** What a `FileTreeEngine` really is behind its opaque public type. */

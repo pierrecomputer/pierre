@@ -8,6 +8,7 @@ import type {
 
 import type { FileTreePreparedInput } from '../preparedInput';
 import { renameFileTreePaths } from '../utils/renameFileTreePaths';
+import { ChildLoads, unwrapLoadBatch } from './childLoads';
 import {
   buildDropOperations,
   createDropContext,
@@ -39,8 +40,10 @@ import {
 } from './pathHelpers';
 import type {
   FileTreeBatchOperation,
+  FileTreeChildLoad,
   FileTreeControllerOptions,
   FileTreeDirectoryHandle,
+  FileTreeDirectoryLoadState,
   FileTreeDragAndDropConfig,
   FileTreeDropTarget,
   FileTreeFileHandle,
@@ -142,6 +145,7 @@ export class FileTreeController
     FileTreeControllerOptions,
     'dragAndDrop' | 'engine' | 'paths' | 'preparedInput'
   >;
+  readonly #childLoads = new ChildLoads();
   readonly #engine: FileTreeEngineImpl;
   readonly #listeners = new Set<FileTreeControllerListener>();
   readonly #mutationListeners: MutationListenerByType = new Map();
@@ -203,6 +207,7 @@ export class FileTreeController
       onSearchChange,
       paths,
       preparedInput,
+      unloadedDirectories,
       ...baseOptions
     } = options;
     const resolvedInput = resolveFileTreeInput(
@@ -228,6 +233,8 @@ export class FileTreeController
       resolvedInput.paths,
       resolvedInput.preparedInput
     );
+    for (const path of unloadedDirectories ?? [])
+      this.#store.markDirectoryUnloaded(path);
     const resolvedInitialSelectedPaths =
       initialSelectedPaths
         ?.map((path) => this.#resolveSelectionPath(path))
@@ -248,6 +255,7 @@ export class FileTreeController
   public destroy(): void {
     this.#unsubscribe?.();
     this.#unsubscribe = null;
+    this.#childLoads.clear();
     this.#mutationListeners.clear();
     this.#listeners.clear();
     this.#itemHandles.clear();
@@ -413,6 +421,28 @@ export class FileTreeController
     }
 
     return this.#focusedPath ?? currentVisiblePaths[0] ?? null;
+  }
+
+  public markDirectoryUnloaded(path: string): void {
+    this.#store.markDirectoryUnloaded(this.#requireDirectory(path));
+  }
+
+  public getDirectoryLoadState(path: string): FileTreeDirectoryLoadState {
+    return this.#store.getDirectoryLoadState(this.#requireDirectory(path));
+  }
+
+  public beginChildLoad(path: string): FileTreeChildLoad {
+    if (this.#unsubscribe == null)
+      throw new Error('FileTree has been destroyed');
+    return this.#childLoads.begin(this.#store, this.#requireDirectory(path));
+  }
+
+  #requireDirectory(path: string): string {
+    const info = this.#store.getPathInfo(path);
+    if (path === '' || info?.kind !== 'directory') {
+      throw new Error(`Expected a known directory: "${path}"`);
+    }
+    return info.path;
   }
 
   public getExpandedPaths(): readonly string[] {
@@ -1237,7 +1267,10 @@ export class FileTreeController
     const previousSelectedPaths = this.getSelectedPaths();
     const previousSelectionAnchorPath = this.#selectionAnchorPath;
 
+    for (const path of options.unloadedDirectories ?? [])
+      nextStore.markDirectoryUnloaded(path);
     this.#unsubscribe?.();
+    this.#childLoads.clear();
     this.#store = nextStore;
     this.#itemHandles.clear();
     this.#invalidateKnownPathCaches();
@@ -1375,7 +1408,8 @@ export class FileTreeController
         name: segment.name,
         path: segment.path,
       })),
-      hasChildren: row.hasChildren,
+      hasChildren: row.hasChildren || row.loadState != null,
+      loadState: row.loadState,
       index: visibleIndex,
       isExpanded: row.isExpanded,
       isFlattened: row.isFlattened,
@@ -2126,8 +2160,21 @@ export class FileTreeController
   }
 
   #subscribe(): () => void {
-    return this.#store.on('*', (event) => {
+    return this.#store.on('*', (storeEvent) => {
       if (this.#suppressStoreNotifications) {
+        return;
+      }
+      const event = unwrapLoadBatch(storeEvent);
+      // A load transition changes row metadata only. Window reads obtain it
+      // from the store without rebuilding the projection or refreshing search.
+      if (
+        event.operation === 'begin-child-load' ||
+        event.operation === 'complete-child-load' ||
+        event.operation === 'fail-child-load' ||
+        event.operation === 'mark-directory-unloaded'
+      ) {
+        this.#childLoads.invalidate(this.#store, event);
+        this.#emit();
         return;
       }
       if (event.canonicalChanged) {
@@ -2144,6 +2191,7 @@ export class FileTreeController
         this.#refreshSearchAfterMutation(focusPathCandidate),
         this.#searchValue != null
       );
+      this.#childLoads.invalidate(this.#store, event);
       this.#emit();
       if (
         !this.#searchValue &&

@@ -4,6 +4,8 @@ import type {
 } from '../model/publicTypes';
 
 export const DEFAULT_FILE_TREE_LABELS: FileTreeLabels = Object.freeze({
+  folderLoading: 'Loading…',
+  folderLoadError: 'Load failed',
   searchPlaceholder: 'Search…',
   searchAriaLabel: 'Search files',
   contextMenuTrigger: 'Options',
@@ -32,6 +34,8 @@ export function resolveFileTreeLabels(
   const defaults = DEFAULT_FILE_TREE_LABELS;
   const titles = labels.gitStatusTitles;
   return {
+    folderLoading: labels.folderLoading ?? defaults.folderLoading,
+    folderLoadError: labels.folderLoadError ?? defaults.folderLoadError,
     searchPlaceholder: labels.searchPlaceholder ?? defaults.searchPlaceholder,
     searchAriaLabel:
       labels.searchAriaLabel ??

@@ -30,7 +30,9 @@ import {
 import type { FileTreeViewProps } from '../model/internalTypes';
 import type {
   FileTreeBatchOperation,
+  FileTreeChildLoad,
   FileTreeCompositionOptions,
+  FileTreeDirectoryLoadState,
   FileTreeGitStatusPatch,
   FileTreeHydrationProps,
   FileTreeItemHandle,
@@ -326,6 +328,18 @@ export class FileTree
     end: number
   ): readonly FileTreeVisibleRow[] {
     return this.#controller.getVisibleRows(start, end);
+  }
+
+  public markDirectoryUnloaded(path: string): void {
+    this.#controller.markDirectoryUnloaded(path);
+  }
+
+  public getDirectoryLoadState(path: string): FileTreeDirectoryLoadState {
+    return this.#controller.getDirectoryLoadState(path);
+  }
+
+  public beginChildLoad(path: string): FileTreeChildLoad {
+    return this.#controller.beginChildLoad(path);
   }
 
   /** Return expanded directories, excluding temporary search changes. */
