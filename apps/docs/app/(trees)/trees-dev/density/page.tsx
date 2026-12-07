@@ -13,6 +13,7 @@ import {
   EXPLICIT_ITEM_HEIGHT,
   type SerializedDensityPayload,
 } from '../_demos/DensityDemoData';
+import { createPresortedPreparedInput } from '../_lib/createPresortedPreparedInput';
 import { pageMetadata } from '@/lib/page-metadata';
 
 export const metadata = pageMetadata({
@@ -40,7 +41,7 @@ export default async function TreesDevDensityPage() {
   const sharedPathOptions = {
     flattenEmptyDirectories,
     initialExpansion: 'open' as const,
-    paths: DENSITY_DEMO_PATHS,
+    preparedInput: createPresortedPreparedInput(DENSITY_DEMO_PATHS),
   };
 
   const keywordPayloads = Object.fromEntries(

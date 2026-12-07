@@ -26,6 +26,7 @@ export type FileTreeStore = Pick<
   | 'on'
   | 'remove'
 > & {
+  readonly engineKind?: 'wasm';
   // Trees passes operations, never a callback tied to a concrete store.
   batch(operations: readonly PathStoreOperation[]): void;
 };

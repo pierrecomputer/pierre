@@ -11,7 +11,6 @@ import { loadWorkloadDataPayload } from './_lib/workloadLoader';
 import {
   DEFAULT_TREES_WORKLOAD_NAME,
   FILE_TREE_PROOF_VIEWPORT_HEIGHT,
-  getRequestedEngineMode,
   getRequestedExpansionMode,
   getRequestedWorkloadName,
   TREES_WORKLOAD_OPTIONS,
@@ -41,7 +40,6 @@ export default async function TreesDevIndexPage({
   const resolvedSearchParams = (await searchParams) ?? {};
   const selectedWorkloadName = getRequestedWorkloadName(resolvedSearchParams);
   const expansionMode = getRequestedExpansionMode(resolvedSearchParams);
-  const engineMode = getRequestedEngineMode(resolvedSearchParams);
   const workloadData = await loadWorkloadDataPayload(
     selectedWorkloadName,
     expansionMode
@@ -65,17 +63,14 @@ export default async function TreesDevIndexPage({
     initialVisibleRowCount: FILE_TREE_PROOF_VIEWPORT_HEIGHT / 30,
     icons: 'complete',
     id: `trees-dev-main-${selectedWorkloadName}`,
-    ...(workloadData.pathsArePresorted
-      ? { preparedInput: createPresortedPreparedInput(workloadData.paths) }
-      : { paths: workloadData.paths }),
+    preparedInput: createPresortedPreparedInput(workloadData.paths),
   });
-  const treeMountId = `trees-dev-main-proof-${selectedWorkloadName}-${expansionMode}-${engineMode}`;
+  const treeMountId = `trees-dev-main-proof-${selectedWorkloadName}-${expansionMode}`;
 
   return (
     <MainDemoClient
-      key={`${selectedWorkloadName}-${expansionMode}-${engineMode}`}
+      key={`${selectedWorkloadName}-${expansionMode}`}
       defaultWorkloadName={DEFAULT_TREES_WORKLOAD_NAME}
-      engineMode={engineMode}
       expansionMode={expansionMode}
       treeMountId={treeMountId}
       workloadData={workloadData}

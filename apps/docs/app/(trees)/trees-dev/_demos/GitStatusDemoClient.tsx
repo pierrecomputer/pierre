@@ -1,21 +1,20 @@
 'use client';
 
-import { FileTree } from '@pierre/trees';
+import { FileTree, type FileTreeOptions } from '@pierre/trees';
 import type { FileTreePathOptions } from '@trees/_lib/fileTreePathOptions';
 import { useEffect, useMemo, useRef } from 'react';
 
 import { ExampleCard } from '../_components/ExampleCard';
 import { useGitStatusControls } from '../_components/useGitStatusControls';
-import { createPresortedPreparedInput } from '../_lib/createPresortedPreparedInput';
 import {
   ITEM_CUSTOMIZATION_DEMO_DEFAULTS,
   TREES_DEV_GIT_STATUS_PRESETS,
 } from '../_lib/itemCustomizationDemoData';
+import { useDemoInput } from '../_lib/useDemoInput';
 
 interface GitStatusDemoClientProps {
   containerHtml: string;
   fileCountLabel: string;
-  pathsArePresorted: boolean;
   sharedOptions: Omit<
     FileTreePathOptions,
     'gitStatus' | 'id' | 'preparedInput'
@@ -25,7 +24,6 @@ interface GitStatusDemoClientProps {
 export function GitStatusDemoClient({
   containerHtml,
   fileCountLabel,
-  pathsArePresorted,
   sharedOptions,
 }: GitStatusDemoClientProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -36,20 +34,14 @@ export function GitStatusDemoClient({
     presets: TREES_DEV_GIT_STATUS_PRESETS,
   });
   const initialGitStatusRef = useRef(gitStatus);
-  const preparedInput = useMemo(
-    () =>
-      pathsArePresorted
-        ? createPresortedPreparedInput(sharedOptions.paths)
-        : undefined,
-    [pathsArePresorted, sharedOptions.paths]
-  );
-  const options = useMemo<FileTreePathOptions>(
+  const input = useDemoInput(sharedOptions.paths);
+  const options = useMemo<FileTreeOptions>(
     () => ({
       ...sharedOptions,
-      preparedInput,
+      ...input,
       id: 'trees-git-status',
     }),
-    [preparedInput, sharedOptions]
+    [input, sharedOptions]
   );
 
   useEffect(() => {

@@ -38,9 +38,7 @@ export default async function TreesDevItemCustomizationPage() {
   const defaultDecorationPreset = getItemCustomizationDecorationPreset(
     ITEM_CUSTOMIZATION_DEMO_DEFAULTS.decorationPresetId
   );
-  const preparedInput = workloadData.pathsArePresorted
-    ? createPresortedPreparedInput(workloadData.paths)
-    : undefined;
+  const preparedInput = createPresortedPreparedInput(workloadData.paths);
   const sharedOptions: Omit<
     FileTreePathOptions,
     | 'composition'
@@ -59,6 +57,7 @@ export default async function TreesDevItemCustomizationPage() {
 
   const payload = preloadFileTree({
     ...sharedOptions,
+    paths: undefined,
     composition: {
       contextMenu: {
         buttonVisibility: ITEM_CUSTOMIZATION_DEMO_DEFAULTS.buttonVisibility,
@@ -76,7 +75,6 @@ export default async function TreesDevItemCustomizationPage() {
     <ItemCustomizationDemoClient
       containerHtml={serializeFileTreeSsrPayload(payload, 'dom')}
       fileCountLabel={workloadData.selectedWorkload.fileCountLabel}
-      pathsArePresorted={workloadData.pathsArePresorted}
       sharedOptions={sharedOptions}
     />
   );

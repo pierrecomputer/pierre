@@ -32,6 +32,7 @@ for (const mode of ['allowed', 'blocked', 'missing'] as const) {
           const tree = new FileTree({ engine: wasmEngine, paths: ['seed'] });
           tree.render({ containerWrapper: document.getElementById('mount') });
           document.body.dataset.before = attempts;
+          document.body.dataset.seedEngine = tree.getFileTreeContainer().dataset.fileTreeEngine;
           for (const path of ['first', 'second']) {
             tree.resetPaths({ preparedInput: preparePresortedFileTreeInput([path]) });
           }
@@ -50,6 +51,11 @@ for (const mode of ['allowed', 'blocked', 'missing'] as const) {
     await page.goto('/wasm-test.html');
     const body = page.locator('body');
     await expect(body).toHaveAttribute('data-before', '0');
+    await expect(body).toHaveAttribute('data-seed-engine', 'js');
+    await expect(page.locator('file-tree-container')).toHaveAttribute(
+      'data-file-tree-engine',
+      mode === 'allowed' ? 'wasm' : 'js'
+    );
     await expect(body).toHaveAttribute(
       'data-attempts',
       mode === 'missing' ? '0' : '1'

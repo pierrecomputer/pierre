@@ -1,7 +1,9 @@
+import { prepareFileTreeInput } from '@pierre/trees';
 import { preloadFileTree } from '@pierre/trees/ssr';
 
 import { readSettingsCookies } from '../_components/readSettingsCookies';
 import { ReactDemoClient } from '../_demos/ReactDemoClient';
+import { createPresortedPreparedInput } from '../_lib/createPresortedPreparedInput';
 import { pageMetadata } from '@/lib/page-metadata';
 
 export const metadata = pageMetadata({
@@ -11,7 +13,7 @@ export const metadata = pageMetadata({
   path: '/trees-dev/react',
 });
 
-const DEMO_PATHS = [
+const DEMO_PATHS = prepareFileTreeInput([
   'README.md',
   'src/index.ts',
   'src/components/Button.tsx',
@@ -21,7 +23,7 @@ const DEMO_PATHS = [
     (_, index) =>
       `src/components/feature-${String(index + 1).padStart(2, '0')}.ts`
   ),
-] satisfies readonly string[];
+]).paths;
 const VIEWPORT_HEIGHT = 240;
 
 export default async function TreesDevReactPage() {
@@ -30,7 +32,7 @@ export default async function TreesDevReactPage() {
     flattenEmptyDirectories,
     id: 'trees-dev-react-ssr',
     initialExpansion: 'open',
-    paths: DEMO_PATHS,
+    preparedInput: createPresortedPreparedInput(DEMO_PATHS),
     search: true,
     initialVisibleRowCount: VIEWPORT_HEIGHT / 30,
   });

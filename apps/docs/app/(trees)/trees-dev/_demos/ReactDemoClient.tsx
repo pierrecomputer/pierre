@@ -20,6 +20,7 @@ import {
   getContextMenuSideOffset,
   getFloatingContextMenuTriggerStyle,
 } from '../_lib/getFloatingContextMenuTriggerStyle';
+import { useDemoInput } from '../_lib/useDemoInput';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -107,12 +108,13 @@ function ClientRenderedExample({
   const middleScrollPath = 'src/components/feature-13.ts';
   const lastScrollPath = 'README.md';
   const initialActivePath = paths.at(-1) ?? null;
+  const input = useDemoInput(paths);
   const { model } = useFileTree({
     flattenEmptyDirectories,
     initialExpansion: 'open',
     initialSelectedPaths:
       initialActivePath == null ? undefined : [initialActivePath],
-    paths,
+    ...input,
     search: true,
     initialVisibleRowCount: viewportHeight / 30,
   });
@@ -259,10 +261,11 @@ function ServerRenderedExample({
   preloadedData,
   viewportHeight,
 }: ReactDemoClientProps) {
+  const input = useDemoInput(paths);
   const { model } = useFileTree({
     flattenEmptyDirectories,
     initialExpansion: 'open',
-    paths,
+    ...input,
     search: true,
     initialVisibleRowCount: viewportHeight / 30,
   } satisfies DemoFileTreeOptions);

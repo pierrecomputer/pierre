@@ -77,7 +77,6 @@ export interface TreesWorkloadSummary extends TreesWorkloadOption {
 export interface TreesWorkloadDataPayload {
   initialExpandedPaths: readonly string[];
   paths: readonly string[];
-  pathsArePresorted: boolean;
   selectedWorkload: TreesWorkloadSummary;
   // When present, tells the client it can fetch a gzipped full path list and
   // upgrade the file tree in place. SSR only ships a small preview slice for

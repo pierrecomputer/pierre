@@ -456,6 +456,11 @@ export class FileTreeController
     return this.#selectionVersion;
   }
 
+  // A reset can change the active store without changing the preference.
+  public getActiveEngine(): 'js' | 'wasm' {
+    return this.#store.engineKind ?? 'js';
+  }
+
   public getVisibleCount(): number {
     return this.#visibleCount;
   }

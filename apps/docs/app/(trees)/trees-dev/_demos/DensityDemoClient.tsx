@@ -9,6 +9,7 @@ import { FileTree, useFileTree } from '@pierre/trees/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { ExampleCard } from '../_components/ExampleCard';
+import { useDemoInput } from '../_lib/useDemoInput';
 import {
   CUSTOM_NUMERIC_DENSITY,
   type CustomDensityKey,
@@ -103,6 +104,7 @@ function VanillaSsrCard({
   title: string;
   viewportHeight: number;
 }) {
+  const input = useDemoInput(DENSITY_DEMO_PATHS);
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [readout, setReadout] = useState<DensityReadout | null>(null);
 
@@ -117,7 +119,7 @@ function VanillaSsrCard({
       id: payload.id,
       initialExpansion: 'open',
       itemHeight,
-      paths: DENSITY_DEMO_PATHS,
+      ...input,
     });
 
     const fileTreeContainer = node.querySelector('file-tree-container');
@@ -134,7 +136,7 @@ function VanillaSsrCard({
       fileTree.cleanUp();
       setReadout(null);
     };
-  }, [density, itemHeight, payload.id]);
+  }, [density, input, itemHeight, payload.id]);
 
   return (
     <ExampleCard
@@ -172,13 +174,14 @@ function ReactCsrCard({
   title: string;
   viewportHeight: number;
 }) {
+  const input = useDemoInput(DENSITY_DEMO_PATHS);
   const { model } = useFileTree({
     density,
     flattenEmptyDirectories,
     id,
     initialExpansion: 'open',
     itemHeight,
-    paths: DENSITY_DEMO_PATHS,
+    ...input,
   });
   const [readout, setReadout] = useState<DensityReadout | null>(null);
 
@@ -404,13 +407,14 @@ function ReactCustomTree({
   remountKey: string;
   viewportHeight: number;
 }) {
+  const input = useDemoInput(DENSITY_DEMO_PATHS);
   const { model } = useFileTree({
     density,
     flattenEmptyDirectories,
     id: `trees-dev-density-react-custom-${remountKey}`,
     initialExpansion: 'open',
     itemHeight,
-    paths: DENSITY_DEMO_PATHS,
+    ...input,
   });
   const [readout, setReadout] = useState<DensityReadout | null>(null);
 

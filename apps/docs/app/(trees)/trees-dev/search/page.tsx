@@ -6,6 +6,7 @@ import type { FileTreePathOptions } from '@trees/_lib/fileTreePathOptions';
 
 import { readSettingsCookies } from '../_components/readSettingsCookies';
 import { SearchDemoClient } from '../_demos/SearchDemoClient';
+import { createPresortedPreparedInput } from '../_lib/createPresortedPreparedInput';
 import { sharedDemoPaths, sharedInitialExpandedPaths } from '../demo-data';
 import { pageMetadata } from '@/lib/page-metadata';
 
@@ -19,6 +20,8 @@ export const metadata = pageMetadata({
 function getPayload(options: Omit<FileTreePathOptions, 'id'>, id: string) {
   return preloadFileTree({
     ...options,
+    paths: undefined,
+    preparedInput: createPresortedPreparedInput(options.paths),
     id,
   });
 }
