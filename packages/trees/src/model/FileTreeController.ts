@@ -2215,8 +2215,8 @@ export class FileTreeController
       if (this.#suppressStoreNotifications) {
         return;
       }
+      this.#expandLoader?.changed(storeEvent);
       const event = unwrapLoadBatch(storeEvent);
-      this.#expandLoader?.changed(event);
       // A load transition changes row metadata only. Window reads obtain it
       // from the store without rebuilding the projection or refreshing search.
       if (

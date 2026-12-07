@@ -164,6 +164,78 @@ for (const engine of [undefined, wasmEngine]) {
       model.cleanUp();
     });
 
+    for (const searching of [false, true]) {
+      test(`loads a newly published default-open child${searching ? ' after search ends' : ''}`, async () => {
+        const FileTree = await loadFileTree();
+        const model = new FileTree({
+          ...options,
+          initialExpansion: 'open',
+          unloadedDirectories: ['src/'],
+        });
+        const page = Promise.withResolvers<FileTreeChildPageResult>();
+        const requests: string[] = [];
+        model.loadOnExpand(async (path) => {
+          requests.push(path);
+          if (path === 'src/') return page.promise;
+          return { paths: [path + 'a.ts'] };
+        });
+        await Promise.resolve();
+        if (searching) model.setSearch('lib');
+        page.resolve({
+          paths: ['src/lib/'],
+          unloadedDirectories: ['src/lib/'],
+        });
+        await Bun.sleep(0);
+        if (searching) {
+          expect(requests).toEqual(['src/']);
+          model.closeSearch();
+          await Bun.sleep(0);
+        }
+        expect(requests).toEqual(['src/', 'src/lib/']);
+        expect(model.getDirectoryLoadState('src/lib/')).toBe('loaded');
+        model.cleanUp();
+      });
+    }
+
+    for (const initialExpansion of ['closed', 'open'] as const) {
+      test(`late flattened child respects collapse with ${initialExpansion} defaults`, async () => {
+        const FileTree = await loadFileTree();
+        const model = new FileTree({
+          ...options,
+          initialExpansion,
+          flattenEmptyDirectories: true,
+        });
+        const page = Promise.withResolvers<FileTreeChildPageResult>();
+        const requests: string[] = [];
+        model.loadOnExpand(async (path) => {
+          requests.push(path);
+          if (path === 'src/') return page.promise;
+          return { paths: [path + 'a.ts'] };
+        });
+        model.setExpandedPaths(['src/', 'src/lib/']);
+        await Promise.resolve();
+        const parent = model.getItem('src/');
+        if (parent == null || !('collapse' in parent)) throw new Error('src/');
+        parent.collapse();
+        page.resolve({
+          paths: ['src/lib/'],
+          unloadedDirectories: ['src/lib/'],
+        });
+        await Bun.sleep(0);
+        expect(requests).toEqual(['src/']);
+        expect(model.getVisibleRows(0, 0)[0]).toMatchObject({
+          path: 'src/lib/',
+          isExpanded: false,
+          loadState: 'unloaded',
+        });
+        parent.expand();
+        await Bun.sleep(0);
+        expect(requests).toEqual(['src/', 'src/lib/']);
+        expect(model.getItem('src/lib/a.ts')).not.toBeNull();
+        model.cleanUp();
+      });
+    }
+
     test('a flattened first child keeps its focus when page two adds a sibling', async () => {
       const FileTree = await loadFileTree();
       const model = new FileTree({ ...options, flattenEmptyDirectories: true });

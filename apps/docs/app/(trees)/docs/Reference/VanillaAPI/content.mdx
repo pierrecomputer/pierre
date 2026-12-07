@@ -132,11 +132,14 @@ model.setExpandedPaths(['src/', 'src/lib/']);
 Return a child page with an optional string `nextCursor`. Omit it on the last
 page. Keep pages small enough to commit synchronously. Each directory fetches
 one page at a time and yields between pages. Independent requests can run
-concurrently. Fetching continues on collapse.
+concurrently. A newly added, unloaded folder fetches when it is visible and open
+under the tree's expansion settings. Fetching continues on collapse.
 
 While connected, `setExpandedPaths()` also remembers missing directories until
 their entries arrive. Include all ancestors. A new restore replaces pending
-intent. Temporary search expansion does not trigger loads.
+intent. Collapsing an ancestor pauses restoration beneath it until you reopen
+it, even if a new child shares its flattened row. Temporary search expansion
+does not trigger loads.
 
 On failure, reopen the folder or call `connection.retry(path)` to resume at the
 failed cursor. Reset or disconnect discards saved cursors. Dispose aborts active

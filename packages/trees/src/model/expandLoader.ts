@@ -74,8 +74,23 @@ export class ExpandLoader {
       }
       return;
     }
+    let edits = event.operation === 'batch' ? event.events : [event];
+    const first = edits[0];
+    if (first?.operation === 'apply-child-patch') {
+      // Page hints describe new folders before search can temporarily open
+      // them. Remember default expansion now and let wake wait out search.
+      const store = this.host.store();
+      for (const edit of edits) {
+        if (
+          edit.operation === 'mark-directory-unloaded' &&
+          store.isExpanded(edit.path)
+        ) {
+          this.#pending.add(edit.path);
+        }
+      }
+      edits = first.childEvents;
+    }
     if (this.#pending.size === 0 && this.#cursors.size === 0) return;
-    const edits = event.operation === 'batch' ? event.events : [event];
     for (const edit of edits) {
       if (edit.operation === 'add') {
         if (this.#pending.has(edit.path)) this.wake();
@@ -106,8 +121,24 @@ export class ExpandLoader {
         if (this.host.filtering() || this.host.store() !== store) break;
         const index = store.getVisibleIndex(path, true);
         if (index == null) continue;
+        const segments =
+          path.indexOf('/') < path.length - 1
+            ? store.getVisibleSlice(index, index)[0].flattenedSegments
+            : undefined;
+        const ancestors = segments?.filter(
+          (segment) => segment.path.length < path.length
+        );
+        const expanded = store.isExpanded(path);
+        // A missing child can arrive on the same row as a parent that was
+        // closed during the request. Keep the restore pending until reopened.
+        if (
+          !expanded &&
+          ancestors?.some((segment) => !store.isExpanded(segment.path)) === true
+        ) {
+          continue;
+        }
         this.#pending.delete(path);
-        if (!store.isExpanded(path)) {
+        if (!expanded) {
           this.#restoring = path;
           try {
             store.expand(path);
@@ -117,13 +148,7 @@ export class ExpandLoader {
         }
         // A row can display an error from any of its flattened ancestors.
         // Retry only those segments, never a parent with its own row.
-        if (path.indexOf('/') < path.length - 1) {
-          const row = store.getVisibleSlice(index, index)[0];
-          for (const segment of row.flattenedSegments ?? []) {
-            if (segment.path === path) break;
-            this.retry(segment.path);
-          }
-        }
+        for (const ancestor of ancestors ?? []) this.retry(ancestor.path);
         const state = store.getDirectoryLoadState(path);
         if (state === 'error' || state === 'unloaded') void this.#run(path);
       }
