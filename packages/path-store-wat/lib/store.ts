@@ -1004,16 +1004,11 @@ export class PathStore {
 
   #addPath(path: string): PathStoreAddEvent {
     const exports = this.#engine.exports;
-    const isDirectory =
-      path.length > 0 && path.charCodeAt(path.length - 1) === 47;
-    const content = isDirectory ? path.slice(0, -1) : path;
-    const lastSlash = content.lastIndexOf('/');
-    const directoryPart = isDirectory
-      ? content
-      : lastSlash === -1
-        ? ''
-        : content.slice(0, lastSlash);
-    const basename = isDirectory ? '' : content.slice(lastSlash + 1);
+    const isDirectory = path.endsWith('/');
+    // Keep the slash so '/file' has one empty parent segment and 'file' has none.
+    const directoryEnd = path.lastIndexOf('/') + 1;
+    const directoryPart = path.slice(0, directoryEnd);
+    const basename = path.slice(directoryEnd);
 
     const directoryBytes = this.#engine.encodeScratch(directoryPart);
     const previousSignature = this.#signature(

@@ -986,6 +986,8 @@ export class PathStore {
     >();
 
     for (const path of expandedPaths) {
+      // A lone slash resolves a directory with an empty segment.
+      if (path.length === 0) continue;
       if (previousPath != null && path < previousPath) {
         previousPath = null;
         previousEndIndex = 0;
@@ -993,16 +995,8 @@ export class PathStore {
         previousNodeIds.length = 0;
       }
 
-      const hasTrailingSlash =
-        path.length > 0 && path.charCodeAt(path.length - 1) === 47;
+      const hasTrailingSlash = path.charCodeAt(path.length - 1) === 47;
       const endIndex = hasTrailingSlash ? path.length - 1 : path.length;
-      if (endIndex === 0) {
-        previousPath = path;
-        previousEndIndex = endIndex;
-        previousChildOffsets.length = 0;
-        previousNodeIds.length = 0;
-        continue;
-      }
 
       let sharedDepth = 0;
       let unsharedSegmentStart = 0;

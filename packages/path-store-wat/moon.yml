@@ -30,6 +30,18 @@ tasks:
     command: 'bun test --isolate --timeout 60000'
     deps:
       - '^:build'
+    # path-store ships source and the conformance suite imports its tests
+    # directly. Neither has a build task to invalidate this test's cache.
+    inputs:
+      - 'lib/**/*'
+      - 'src/**/*'
+      - 'test/**/*'
+      - 'scripts/build.ts'
+      - 'package.json'
+      - 'tsconfig.json'
+      - '/packages/wat-tools/index.ts'
+      - '/packages/path-store/src/**/*'
+      - '/packages/path-store/test/**/*'
     options:
       merge: 'replace'
 

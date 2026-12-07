@@ -571,6 +571,79 @@ describe('path-store ingest and basics', () => {
     ]);
   });
 
+  test('only opens ancestors of saved paths that resolve to directories', () => {
+    const store = new PathStore({
+      flattenEmptyDirectories: false,
+      preparedInput: PathStore.preparePresortedInput([
+        'docs/guide.md',
+        'src/live/main.ts',
+        'src/old/other.ts',
+      ]),
+      initialExpandedPaths: ['docs/guide.md', 'src/live/', 'src/old/gone/'],
+    });
+    expect(store.isExpanded('docs/')).toBe(false);
+    expect(store.isExpanded('src/old/')).toBe(false);
+    expect(getVisiblePaths(store, 0, 9)).toEqual([
+      'docs/',
+      'src/',
+      'src/live/',
+      'src/live/main.ts',
+      'src/old/',
+    ]);
+  });
+
+  test('restores saved directories with leading or repeated slashes', () => {
+    const store = new PathStore({
+      flattenEmptyDirectories: false,
+      preparedInput: PathStore.preparePresortedInput([
+        '/abs/file',
+        '/other/file',
+        'a//file',
+        'a/other',
+      ]),
+      initialExpandedPaths: ['', '/', '/abs/', 'a/', 'a//'],
+    });
+    expect(getVisiblePaths(store, 0, 9)).toEqual([
+      '/',
+      '/abs/',
+      '/abs/file',
+      '/other/',
+      'a/',
+      'a//',
+      'a//file',
+      'a/other',
+    ]);
+  });
+
+  test('restores a saved directory even when a sibling file has its name', () => {
+    const store = new PathStore({
+      preparedInput: PathStore.preparePresortedInput([
+        'other/file',
+        'same/file',
+        'same',
+      ]),
+      initialExpandedPaths: ['same/'],
+    });
+    expect(getVisiblePaths(store, 0, 9)).toEqual([
+      'other/',
+      'same/',
+      'same/file',
+      'same',
+    ]);
+    expect(store.getPathInfo('same')?.kind).toBe('file');
+  });
+
+  test('distinguishes a saved slash directory from an empty expansion hint', () => {
+    const preparedInput = PathStore.preparePresortedInput(['/file']);
+    for (const path of ['', '/']) {
+      const store = new PathStore({
+        preparedInput,
+        initialExpandedPaths: [path],
+      });
+      expect(store.isExpanded('/')).toBe(path === '/');
+    }
+  });
+
   test('ignores unresolved initialExpandedPaths entries without poisoning later valid prefixes', () => {
     const store = new PathStore({
       flattenEmptyDirectories: false,
