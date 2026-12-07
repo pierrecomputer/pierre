@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Partial diff expansion</title>
+    <style>
+      main {
+        height: 600px;
+        overflow: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <button id="resolve" disabled>Resolve load</button>
+    <button id="reject" disabled>Reject load</button>
+    <button id="translate">Translate</button>
+    <button id="remove" hidden>Remove first file</button>
+    Calls: <output>0</output>
+    <main></main>
+    <script type="module">
+      import { createTwoFilesPatch } from 'diff';
+      import {
+        CodeView,
+        FileDiff,
+        cloneFileDiffMetadata,
+        i18n,
+        parseDiffFromFile,
+        parsePatchFiles,
+      } from '/dist/index.js';
+
+      const params = new URLSearchParams(location.search);
+      const root = document.querySelector('main');
+      const calls = document.querySelector('output');
+      const succeed = document.querySelector('#resolve');
+      const fail = document.querySelector('#reject');
+      document.querySelector('#translate').onclick = () => {
+        i18n.set({
+          locale: 'fr',
+          messages: {
+            loadingUnchangedLines: 'Chargement des lignes',
+            failedToLoadUnchangedLines: 'Échec du chargement',
+            unmodifiedLines: '{count} lignes inchangées',
+          },
+        });
+      };
+
+      // Changes at 1 and 16 leave a known middle gap and a trailing gap
+      // whose size the patch alone cannot tell us.
+      const lines = Array.from({ length: 22 }, (_, i) => `line ${i + 1}\n`);
+      const oldFile = { name: 'partial.txt', contents: lines.join('') };
+      lines[0] = 'changed first\n';
+      lines[15] = 'changed second\n';
+      const newFile = { name: oldFile.name, contents: lines.join('') };
+      const parseOptions = { context: 0 };
+      const fileDiff = params.has('full')
+        ? parseDiffFromFile(oldFile, newFile, parseOptions)
+        : parsePatchFiles(
+            createTwoFilesPatch(
+              oldFile.name,
+              newFile.name,
+              oldFile.contents,
+              newFile.contents,
+              undefined,
+              undefined,
+              parseOptions
+            ),
+            { throwOnError: true }
+          )[0].files[0];
+
+      const items = [{ id: 'partial', type: 'diff', fileDiff }];
+      if (params.has('second')) {
+        const second = cloneFileDiffMetadata(fileDiff);
+        second.name = 'second.txt';
+        items.push({ id: 'second', type: 'diff', fileDiff: second });
+      }
+
+      const options = {
+        disableFileHeader: true,
+        diffStyle: params.has('split') ? 'split' : 'unified',
+        overflow: params.has('wrap') ? 'wrap' : 'scroll',
+        // Split view hides the duplicate controls by default. Expose the
+        // built-in buttons in both gutters for cross-column clicks.
+        unsafeCSS: params.has('bothSides')
+          ? `
+            [data-additions] [data-gutter] [data-separator-wrapper] { display: grid; }
+            [data-additions] [data-gutter] [data-separator-content],
+            [data-additions] [data-gutter] [data-expand-up],
+            [data-additions] [data-gutter] [data-expand-down] { display: flex; }
+          `
+          : undefined,
+        hunkSeparators: params.has('basic') ? 'line-info-basic' : 'line-info',
+        // A gap that fits in one chunk offers the both-directions icon.
+        expansionLineCount: params.has('single') ? 14 : 5,
+        loadDiffFiles({ name }) {
+          calls.value++;
+          // The second file can finish while the first still waits for a button.
+          if (name === 'second.txt') {
+            return Promise.resolve({
+              oldFile: { ...oldFile, name },
+              newFile: { ...newFile, name },
+            });
+          }
+          succeed.disabled = fail.disabled = false;
+          return new Promise((resolve, reject) => {
+            succeed.onclick = () => resolve({ oldFile, newFile });
+            fail.onclick = () => reject(new Error('Fixture load failed'));
+          });
+        },
+      };
+      if (params.get('view') === 'CodeView') {
+        const view = new CodeView(options);
+        if (params.has('scroll')) {
+          items.push({
+            id: 'tail',
+            type: 'file',
+            file: { name: 'tail.txt', contents: 'tail\n'.repeat(200) },
+          });
+        }
+        const remove = document.querySelector('#remove');
+        remove.hidden = items.length === 1;
+        remove.onclick = () => view.removeItem('partial');
+        view.setup(root);
+        view.setItems(items);
+      } else {
+        for (const item of items) {
+          new FileDiff(options).render({
+            fileDiff: item.fileDiff,
+            containerWrapper: root,
+          });
+        }
+      }
+    </script>
+  </body>
+</html>

@@ -91,6 +91,7 @@ interface ExpandoEventProps {
   hunkIndex: number;
   direction: ExpansionDirections;
   all: boolean;
+  side: SelectionSide;
 }
 
 export type GetHoveredLineResult<TMode extends InteractionManagerMode> =
@@ -259,7 +260,8 @@ export interface InteractionManagerOptions<
   onHunkExpand?(
     hunkIndex: number,
     direction: ExpansionDirections,
-    expansionLineCountOverride?: number
+    expansionLineCountOverride?: number,
+    side?: SelectionSide
   ): unknown;
   onMergeConflictActionClick?(target: MergeConflictActionTarget): void;
 }
@@ -699,10 +701,12 @@ export class InteractionManager<TMode extends InteractionManagerMode> {
           break;
         }
         if (isExpandoPointerTarget(target) && onHunkExpand != null) {
+          const all = target.all || event.shiftKey;
           onHunkExpand(
             target.hunkIndex,
-            target.all || event.shiftKey ? 'both' : target.direction,
-            target.all || event.shiftKey ? Number.POSITIVE_INFINITY : undefined
+            all ? 'both' : target.direction,
+            all ? Number.POSITIVE_INFINITY : undefined,
+            target.side
           );
           break;
         }
@@ -2223,6 +2227,10 @@ export class InteractionManager<TMode extends InteractionManagerMode> {
         hunkIndex: expandInfo.hunkIndex,
         direction: expandInfo.direction,
         all: expandInfo.all,
+        side:
+          codeElement?.hasAttribute('data-additions') === true
+            ? 'additions'
+            : 'deletions',
       };
     }
 
@@ -2378,11 +2386,7 @@ export function pluckInteractionOptions<TMode extends InteractionManagerMode>(
     onLineSelectionEnd,
   }: InteractionPluckOptions<TMode>,
   onLineExpand?: (target: LineExpansion) => void,
-  onHunkExpand?: (
-    hunkIndex: number,
-    direction: ExpansionDirections,
-    expansionLineCountOverride?: number
-  ) => unknown,
+  onHunkExpand?: InteractionManagerOptions<TMode>['onHunkExpand'],
   getLineIndex?: GetLineIndexUtility,
   onMergeConflictActionClick?: (target: MergeConflictActionTarget) => void
 ): InteractionManagerOptions<TMode> {

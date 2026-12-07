@@ -1115,6 +1115,11 @@ export class VirtualizedFileDiff<
     this.virtualizer.instanceChanged(this, true);
   };
 
+  protected override clearHunkExpansions(): void {
+    this.pendingExpandedHunks = undefined;
+    super.clearHunkExpansions();
+  }
+
   protected override async handleFilesLoaded(
     expectedDiff: FileDiffMetadata,
     files: LoadedPartialDiffContents

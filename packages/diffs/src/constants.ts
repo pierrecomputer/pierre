@@ -70,6 +70,8 @@ export const DEFAULT_MESSAGES = {
    * happens for partial diffs parsed from patches.
    */
   unknownUnmodifiedLines: 'More unchanged context may be available',
+  loadingUnchangedLines: 'Loading lines…',
+  failedToLoadUnchangedLines: 'Failed to load lines',
   /** Button that expands an entire collapsed region at once. */
   expandAll: 'Expand all',
   expandLine: 'Show full line',

@@ -671,6 +671,12 @@ export class DiffHunksRenderer<LAnnotation = undefined> {
 
   // Runs after the expansion state changes, however it changed.
   private handleExpansionChange(): void {
+    // If we expand from a partial diff, there's nothing to invalidate now,
+    // we'll wait till we're done with the fetch, which will then clear out the
+    // necessary caches
+    if (this.diff?.isPartial === true) {
+      return;
+    }
     // NOTE(amadeus): If our render cache is not highlighted, we need to clear
     // it, otherwise we won't have the correct AST lines. Clearing is safe
     // mid-edit-session even though the dirty cache carries live edits: both

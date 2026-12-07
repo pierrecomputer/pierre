@@ -1217,19 +1217,23 @@ for (const kind of ['file', 'split', 'unified']) {
 test('refreshes search after typing and undo without a host update', async ({
   page,
 }) => {
-  await page.goto('/test/e2e/fixtures/code-view-search.html');
+  await page.goto(
+    '/test/e2e/fixtures/code-view-search.html?viewport&kind=file&edit'
+  );
   const root = page.locator('[data-code-view-root]');
   const content = root.locator('[contenteditable="true"]');
-  await content.click();
+  await content.focus();
   await page.keyboard.press('ControlOrMeta+f');
   const panel = root.locator('[data-search-panel-overlay]');
-  await panel.getByRole('textbox', { name: 'Search' }).fill('github');
+  await panel.getByRole('textbox', { name: 'Search' }).fill('target');
   await expect(panel.locator('[data-matches]')).toHaveText('1/4');
 
-  const line = content.locator('[data-line="125"]');
+  const line = content.locator('[data-line="20"]');
   await line.click();
+  // Home uses the editor's caret, which updates on selectionchange.
+  await expect(line).toHaveAttribute('data-editor-active-line');
   await page.keyboard.press('Home');
-  await page.keyboard.type('github ');
+  await page.keyboard.type('target ');
   await expect(panel.locator('[data-matches]')).toContainText('5');
   await expectSearchHighlights(line, 2);
   await expect(content).toBeFocused();
