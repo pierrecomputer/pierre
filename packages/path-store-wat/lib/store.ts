@@ -590,17 +590,14 @@ export class PathStore {
   }
 
   /**
-   * Paths for the rows `collectRows` wrote: a row under another row of the
-   * window extends that row's path by its own name (one string concat, the
-   * same shape the JS engine builds); rows whose parent is above the window
-   * and flattened rows take the engine's path for their terminal node.
-   * Window reads remember their paths like materializeNodePath would; the
-   * full projection does not, as a million Map entries cost more than they
-   * save.
+   * The full projection reads records directly from Wasm's output buffer.
+   * Build paths from node tables only. Calling nodePath here would overwrite
+   * unread records and could detach the table views if memory grows.
    */
   #rowPaths(records: Int32Array, rowCount: number, cache: boolean): string[] {
     const names = this.#engine.i32(ArrayId.name);
     const meta = this.#engine.i32(ArrayId.meta);
+    const parents = this.#engine.i32(ArrayId.parent);
     const version = this.#pathCacheVersion;
     const paths: string[] = new Array(rowCount);
     for (let index = 0; index < rowCount; index += 1) {
@@ -608,18 +605,21 @@ export class PathStore {
       const headId = records[at];
       const terminalId = records[at + 1];
       const parentRow = records[at + 5];
-      let path: string;
+      const prefix = parentRow < 0 ? '' : paths[parentRow];
+      let name = this.#segmentText(names[terminalId]);
       if (parentRow < 0 || headId !== terminalId) {
-        path = this.#materializePath(terminalId);
-      } else {
-        const name = this.#segmentText(names[terminalId]);
-        path =
-          (meta[terminalId] & FLAG_DIR) !== 0
-            ? `${paths[parentRow]}${name}/`
-            : `${paths[parentRow]}${name}`;
-        if (cache) {
-          this.#pathCache.set(terminalId, { path, version });
+        // Include flattened segments and any ancestors above the window.
+        const stop = parentRow < 0 ? ROOT_ID : parents[headId];
+        for (let id = parents[terminalId]; id !== stop; id = parents[id]) {
+          name = `${this.#segmentText(names[id])}/${name}`;
         }
+      }
+      const path =
+        (meta[terminalId] & FLAG_DIR) !== 0
+          ? `${prefix}${name}/`
+          : `${prefix}${name}`;
+      if (cache) {
+        this.#pathCache.set(terminalId, { path, version });
       }
       paths[index] = path;
     }

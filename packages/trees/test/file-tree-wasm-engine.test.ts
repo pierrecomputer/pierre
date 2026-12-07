@@ -21,6 +21,34 @@ function rowSummary(
 }
 
 describe('file-tree wasm engine', () => {
+  for (const operation of ['construct', 'reset', 'add'] as const) {
+    test(`${operation} preserves the row after a long uncached root path`, async () => {
+      const Controller = await loadFileTreeController();
+      const longName = 'a'.repeat(40);
+      const paths = [longName, 'b'];
+      const preparedInput = preparePresortedFileTreeInput(paths);
+      const tree = new Controller({
+        engine: wasmEngine,
+        preparedInput:
+          operation === 'construct'
+            ? preparedInput
+            : preparePresortedFileTreeInput(['b']),
+      });
+      try {
+        if (operation === 'reset') {
+          tree.resetPaths({ preparedInput });
+        } else if (operation === 'add') {
+          tree.add(longName);
+        }
+        expect(tree.getVisibleCount()).toBe(2);
+        expect(tree.getVisibleRows(0, 2).map((row) => row.path)).toEqual(paths);
+        expect(tree.getItem('b')?.getPath()).toBe('b');
+      } finally {
+        tree.destroy();
+      }
+    });
+  }
+
   test('hydrates JS server rows with serialized input and a client engine', async () => {
     const { cleanup, dom } = installDom();
     try {

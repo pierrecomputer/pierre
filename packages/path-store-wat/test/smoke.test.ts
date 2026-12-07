@@ -20,6 +20,28 @@ beforeAll(() => {
 });
 
 describe('wasm engine smoke', () => {
+  test('preserves flattened paths and row metadata across projection windows', () => {
+    const paths = ['src/a/' + 'é'.repeat(32) + '/leaf', 'src/b', 'z'];
+    const options = {
+      initialExpansion: 'open' as const,
+      flattenEmptyDirectories: true,
+      preparedInput: JsPathStore.preparePresortedInput(paths),
+    };
+    const js = new JsPathStore(options);
+    const wasm = new PathStore(options);
+    const expected = js.getVisibleTreeProjectionData();
+    const actual = wasm.getVisibleTreeProjectionData();
+    expect(actual.paths).toEqual(expected.paths);
+    expect(actual.posInSetByIndex).toEqual(expected.posInSetByIndex);
+    expect(actual.setSizeByIndex).toEqual(expected.setSizeByIndex);
+    for (let i = 0; i < expected.paths.length; i++) {
+      expect(actual.getParentIndex(i)).toBe(expected.getParentIndex(i));
+      expect(wasm.getVisibleSlice(i, i + 1)).toEqual(
+        js.getVisibleSlice(i, i + 1)
+      );
+    }
+  });
+
   test('matches the JS store rows for an open tree', () => {
     const js = new JsPathStore({ initialExpansion: 'open', paths });
     const wasm = new PathStore({ initialExpansion: 'open', paths });
