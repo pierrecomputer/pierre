@@ -50,6 +50,7 @@ runtimes.
 | `searchBlurBehavior`      | `close` (default), `retain` until interaction, or `keep` after typing. | With `keep`, dismiss search with Escape or `closeSearch()`.                  |
 | `initialSearchQuery`      | Starting search value.                                                 | Preloaded filtered views or restored search state.                           |
 | `fileTreeSearchMode`      | Controls how matches change the visible tree.                          | Choose between filtering, collapsing, or expanding around matches.           |
+| `onExpandedChange`        | Callback with the directory path and its new expanded state.           | Persist individual folder toggles outside a non-empty search query.          |
 | `onSearchChange`          | Callback for search-value changes.                                     | Sync surrounding controls or analytics.                                      |
 | `onSelectionChange`       | Callback for selection changes.                                        | Update sibling UI that tracks current selection.                             |
 | `dragAndDrop`             | Enables drag and drop plus its policy hooks.                           | Editable trees.                                                              |

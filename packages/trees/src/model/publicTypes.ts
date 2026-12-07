@@ -100,6 +100,8 @@ type FileTreeControllerBehaviorOptions = FileTreeStoreOptions & {
   fileTreeSearchMode?: FileTreeSearchMode;
   initialSearchQuery?: string | null;
   initialSelectedPaths?: readonly FileTreePublicId[];
+  /** Reports individual expansion changes outside a non-empty search query. */
+  onExpandedChange?: FileTreeExpandedChangeListener;
   onSearchChange?: FileTreeSearchChangeListener;
   renaming?: boolean | FileTreeRenamingConfig;
 };
@@ -185,6 +187,11 @@ export type FileTreeSearchMode =
 // On blur, 'close' ends search, 'retain' protects the initial query until
 // interaction, and 'keep' leaves the filter active even after typing.
 export type FileTreeSearchBlurBehavior = 'close' | 'retain' | 'keep';
+
+export type FileTreeExpandedChangeListener = (
+  path: FileTreePublicId,
+  expanded: boolean
+) => void;
 
 export type FileTreeSearchChangeListener = (value: string | null) => void;
 

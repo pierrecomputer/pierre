@@ -63,15 +63,28 @@ describe('file-tree wasm engine', () => {
       mount.innerHTML = serializeFileTreeSsrPayload(preload(options), 'dom');
       dom.window.document.body.appendChild(mount);
       const host = mount.querySelector<HTMLElement>('file-tree-container')!;
+      const changes: [string, boolean][] = [];
       const tree = new FileTree({
         ...structuredClone(options),
         engine: wasmEngine,
+        onExpandedChange: (path, expanded) => changes.push([path, expanded]),
       });
       tree.hydrate({ fileTreeContainer: host });
       await flushDom();
       expect(getSelectedItemPaths(host.shadowRoot, dom)).toEqual(
         options.initialSelectedPaths
       );
+      const saved = tree.getExpandedPaths();
+      expect(saved).toEqual(['src/', 'src/nested/']);
+      const nested = tree.getItem('src/nested');
+      if (nested == null || !('collapse' in nested)) {
+        throw new Error('Expected a nested directory');
+      }
+      nested.collapse();
+      expect(tree.getExpandedPaths()).toEqual(['src/']);
+      tree.setExpandedPaths(saved);
+      expect(tree.getExpandedPaths()).toEqual(saved);
+      expect(changes).toEqual([['src/nested/', false]]);
       tree.cleanUp();
     } finally {
       cleanup();

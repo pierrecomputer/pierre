@@ -160,6 +160,7 @@ export class FileTreeController
   #listedPathsLowerCase: readonly string[] | null = null;
   #onRename: ((event: FileTreeRenameEvent) => void) | undefined;
   #onRenameError: ((error: string) => void) | undefined;
+  readonly #onExpandedChange: FileTreeControllerOptions['onExpandedChange'];
   #onSearchChange: ((value: string | null) => void) | undefined;
   #projectionPaths: readonly string[] = [];
   #projectionPosInSetByIndex: ProjectionIndexBuffer = new Int32Array(0);
@@ -198,6 +199,7 @@ export class FileTreeController
       initialSearchQuery,
       initialSelectedPaths,
       renaming,
+      onExpandedChange,
       onSearchChange,
       paths,
       preparedInput,
@@ -219,6 +221,7 @@ export class FileTreeController
       this.#onRenameError = renaming.onError;
       this.#onRename = renaming.onRename;
     }
+    this.#onExpandedChange = onExpandedChange;
     this.#onSearchChange = onSearchChange;
     this.#searchMode = fileTreeSearchMode ?? 'hide-non-matches';
     this.#store = this.#createStore(
@@ -410,6 +413,39 @@ export class FileTreeController
     }
 
     return this.#focusedPath ?? currentVisiblePaths[0] ?? null;
+  }
+
+  public getExpandedPaths(): readonly string[] {
+    if (this.#searchValue && this.#searchPreviousExpandedPaths != null) {
+      return [...this.#searchPreviousExpandedPaths];
+    }
+    return this.#getExpandedDirectoryPaths();
+  }
+
+  // Restore one complete set, including expanded descendants of closed
+  // folders. While filtering, change the state search will restore on close.
+  public setExpandedPaths(paths: readonly string[]): void {
+    const expanded = new Set<string>();
+    for (const path of paths) {
+      if (path === '') continue;
+      const info = this.#store.getPathInfo(path);
+      if (info?.kind === 'directory') {
+        expanded.add(info.path);
+      }
+    }
+    if (this.#searchValue) {
+      if (arePathSetsEqual(expanded, this.#searchPreviousExpandedPaths ?? [])) {
+        return;
+      }
+      this.#searchPreviousExpandedPaths = [...expanded].sort();
+    } else if (!this.#setExpandedPaths(expanded)) {
+      return;
+    }
+    this.#rebuildVisibleProjection(
+      this.#refreshSearchAfterMutation(this.#focusedPath),
+      this.#searchValue != null
+    );
+    this.#emit();
   }
 
   public getSelectedPaths(): readonly string[] {
@@ -1608,7 +1644,8 @@ export class FileTreeController
     this.#setExpandedPaths(expandedPaths);
   }
 
-  #setExpandedPaths(expandedPaths: ReadonlySet<string>): void {
+  #setExpandedPaths(expandedPaths: ReadonlySet<string>): boolean {
+    let changed = false;
     this.#suppressStoreNotifications = true;
     try {
       for (const directoryPath of this.#getAllKnownDirectoryPaths()) {
@@ -1616,13 +1653,16 @@ export class FileTreeController
         const isExpanded = this.#store.isExpanded(directoryPath);
         if (shouldExpand && !isExpanded) {
           this.#store.expand(directoryPath);
+          changed = true;
         } else if (!shouldExpand && isExpanded) {
           this.#store.collapse(directoryPath);
+          changed = true;
         }
       }
     } finally {
       this.#suppressStoreNotifications = false;
     }
+    return changed;
   }
 
   #syncSearchVisibilityState(): void {
@@ -1722,7 +1762,8 @@ export class FileTreeController
       return;
     }
 
-    if (previousSearch == null && normalizedValue != null) {
+    // An open but empty search field still allows ordinary folder toggles.
+    if (!previousSearch) {
       this.#searchPreviousExpandedPaths = this.#getExpandedDirectoryPaths();
     }
 
@@ -2002,35 +2043,37 @@ export class FileTreeController
     }
   }
 
-  // A tree mutation can rename or move the directories that the overrides use.
-  // Remap each collapsed path through the mutation. Keep only the paths that
-  // still resolve to a live directory.
-  #remapSearchCollapsedOverridesThroughMutation(
+  // Keep both temporary search overrides and the expansion to restore
+  // attached to surviving directories through renames and removals.
+  #remapSearchDirectories(
     event: Extract<
       PathStoreEvent,
       { operation: 'add' | 'remove' | 'move' | 'batch' }
     >
   ): void {
-    if (this.#searchCollapsedOverrides.size === 0) {
+    if (!this.#searchValue || event.operation === 'add') {
+      return;
+    }
+    if (
+      event.operation === 'batch' &&
+      event.events.every((edit) => edit.operation === 'add')
+    ) {
       return;
     }
 
-    const nextOverrides = new Set<string>();
-    for (const collapsedPath of this.#searchCollapsedOverrides) {
-      const remappedPath = remapPathThroughMutation(collapsedPath, event);
-      if (remappedPath == null) {
-        continue;
+    const remap = (paths: Iterable<string>): Set<string> => {
+      const next = new Set<string>();
+      for (const path of paths) {
+        const moved = remapPathThroughMutation(path, event);
+        const info = moved == null ? null : this.#store.getPathInfo(moved);
+        if (info?.kind === 'directory') next.add(info.path);
       }
-
-      const canonicalPath = this.#store.getPathInfo(remappedPath)?.path ?? null;
-      if (canonicalPath == null || !canonicalPath.endsWith('/')) {
-        continue;
-      }
-
-      nextOverrides.add(canonicalPath);
-    }
-
-    this.#searchCollapsedOverrides = nextOverrides;
+      return next;
+    };
+    this.#searchCollapsedOverrides = remap(this.#searchCollapsedOverrides);
+    this.#searchPreviousExpandedPaths = [
+      ...remap(this.#searchPreviousExpandedPaths ?? []),
+    ].sort();
   }
 
   #applyMutationState(
@@ -2039,7 +2082,7 @@ export class FileTreeController
       { operation: 'add' | 'remove' | 'move' | 'batch' }
     >
   ): string | null {
-    this.#remapSearchCollapsedOverridesThroughMutation(event);
+    this.#remapSearchDirectories(event);
     const nextRenamingPath = remapPathThroughMutation(
       this.#renamingPath,
       event
@@ -2102,6 +2145,12 @@ export class FileTreeController
         this.#searchValue != null
       );
       this.#emit();
+      if (
+        !this.#searchValue &&
+        (event.operation === 'expand' || event.operation === 'collapse')
+      ) {
+        this.#onExpandedChange?.(event.path, event.operation === 'expand');
+      }
       const mutationEvent = toTreesMutationEvent(event);
       if (mutationEvent != null) {
         this.#emitMutation(mutationEvent);

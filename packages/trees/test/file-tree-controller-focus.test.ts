@@ -6,6 +6,46 @@ import { preparePresortedFileTreeInput } from '../src/preparedInput';
 import { loadFileTreeController } from './helpers/loadFileTree';
 
 describe('file-tree controller focus and selection', () => {
+  test('reports canonical toggles without listing the tree and restores hidden expansion in one update', async () => {
+    const FileTreeController = await loadFileTreeController();
+    const changes: [string, boolean][] = [];
+    const tree = new FileTreeController({
+      paths: ['src/lib/a.ts', 'docs/'],
+      flattenEmptyDirectories: false,
+      onExpandedChange: (path, open) => changes.push([path, open]),
+    });
+    const lib = tree.getItem('src/lib');
+    if (lib == null || !('expand' in lib))
+      throw new Error('Expected directory');
+    const list = spyOn(PathStore.prototype, 'list');
+    try {
+      lib.expand();
+      lib.expand();
+      tree.toggleMountedDirectoryFromInput('src');
+      expect(list).not.toHaveBeenCalled();
+    } finally {
+      list.mockRestore();
+    }
+    expect(changes).toEqual([
+      ['src/', true],
+      ['src/lib/', true],
+      ['src/', false],
+    ]);
+    const saved = tree.getExpandedPaths();
+    expect(saved).toEqual(['src/lib/']);
+    let updates = 0;
+    tree.subscribe(() => updates++);
+    updates = 0;
+    tree.setExpandedPaths(['docs', 'src', 'src/', 'missing/', 'src/lib/a.ts']);
+    expect(tree.getExpandedPaths()).toEqual(['docs/', 'src/']);
+    tree.setExpandedPaths(['docs/', 'src/']);
+    expect(updates).toBe(1);
+    tree.setExpandedPaths(saved);
+    expect(tree.getExpandedPaths()).toEqual(['src/lib/']);
+    expect(changes).toHaveLength(3);
+    tree.destroy();
+  });
+
   test('controller exposes path-first visible rows without leaking numeric ids', async () => {
     const FileTreeController = await loadFileTreeController();
 

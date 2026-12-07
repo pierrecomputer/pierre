@@ -11,7 +11,7 @@ import {
   test,
 } from 'bun:test';
 import { JSDOM } from 'jsdom';
-import { act, StrictMode, useState } from 'react';
+import { act, StrictMode, useEffect, useState } from 'react';
 import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 
@@ -186,6 +186,31 @@ describe('file-tree React lane', () => {
       root.unmount();
     });
     container.remove();
+  });
+
+  test('useFileTree observes row toggles and restores saved expansion without echoing them', async () => {
+    const changes: [string, boolean][] = [];
+    let model!: InstanceType<typeof FileTreeClass>;
+    function Harness() {
+      const { model: tree } = useFileTree({
+        ...BASE_OPTIONS,
+        onExpandedChange: (path, expanded) => changes.push([path, expanded]),
+      });
+      useEffect(() => {
+        model = tree;
+      }, [tree]);
+      return <FileTreeReact model={tree} />;
+    }
+    await actAndFlush(() => root.render(<Harness />));
+    const host = getHost(container);
+    const saved = model.getExpandedPaths();
+    await actAndFlush(() => getItemButton(host, 'src/').click());
+    expect(model.getExpandedPaths()).toEqual([]);
+    await actAndFlush(() => model.setExpandedPaths(saved));
+    expect(getItemButton(host, 'src/').getAttribute('aria-expanded')).toBe(
+      'true'
+    );
+    expect(changes).toEqual([['src/', false]]);
   });
 
   test('renders a model-first tree and applies model mutations from React event handlers', async () => {

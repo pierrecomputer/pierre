@@ -328,6 +328,16 @@ export class FileTree
     return this.#controller.getVisibleRows(start, end);
   }
 
+  /** Return expanded directories, excluding temporary search changes. */
+  public getExpandedPaths(): readonly string[] {
+    return this.#controller.getExpandedPaths();
+  }
+
+  /** Restore known directory states without echoing individual toggles. */
+  public setExpandedPaths(paths: readonly string[]): void {
+    this.#controller.setExpandedPaths(paths);
+  }
+
   public getSelectedPaths(): readonly string[] {
     return this.#controller.getSelectedPaths();
   }
@@ -898,6 +908,7 @@ export function preloadFileTree(options: FileTreeOptions): FileTreeSsrPayload {
     icons,
     itemHeight,
     labels,
+    onExpandedChange: _onExpandedChange,
     onSearchChange: _onSearchChange,
     onSelectionChange: _onSelectionChange,
     overscan,
