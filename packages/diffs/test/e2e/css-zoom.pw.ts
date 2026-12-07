@@ -473,6 +473,7 @@ for (const [viewer, fixture, selector, last] of [
     await page.setViewportSize({ width: 1600, height: 1050 });
     await page.goto('/test/e2e/fixtures/' + fixture);
     const root = page.locator(selector);
+    await expect(root.locator('[data-line="1"]').first()).toBeVisible();
     await root.evaluate((el) => {
       el.scrollTop = 800;
     });
@@ -481,12 +482,13 @@ for (const [viewer, fixture, selector, last] of [
       document.body.style.zoom = '1.5';
       el.scrollTop = el.scrollHeight;
     });
-    // Newly visible wrapped rows and annotations can increase scrollHeight.
-    await twoFrames(page);
+    // Wrapped lines and annotations can increase scrollHeight when the last rows mount.
+    const lastLine = root.locator(last).first();
+    await expect(lastLine).toBeAttached();
     await root.evaluate((el) => {
       el.scrollTop = el.scrollHeight;
     });
-    await expect(root.locator(last).first()).toBeInViewport();
+    await expect(lastLine).toBeInViewport();
   });
 }
 
