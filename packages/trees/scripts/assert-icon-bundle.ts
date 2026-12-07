@@ -14,6 +14,9 @@ for (const minimal of [false, true]) {
     minify: true,
   });
   const code = await result.outputs[0].text();
+  if (code.includes('WebAssembly.Module') || code.includes('AGFzbQE')) {
+    throw new Error('The default Trees entry point must stay Wasm-free');
+  }
   if (
     !code.includes('file-tree-icon-chevron') ||
     /file-tree-builtin-[a-z]/.test(code) === minimal

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Add `wasmEngine` from `@pierre/trees/wasm` for large presorted inputs. Pass
+  `engine: wasmEngine` to prefer WebAssembly when available. The JavaScript
+  store remains the default and handles unsupported inputs and environments
+  automatically.
+
 ## 1.1.1
 
 - Speed up `FileTree.add()` and `FileTree.batch()` when adding many paths to the
