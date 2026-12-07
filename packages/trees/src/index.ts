@@ -20,9 +20,11 @@ export type {
 export { themeToTreeStyles } from './utils/themeToTreeStyles';
 export { DEFAULT_FILE_TREE_LABELS } from './utils/fileTreeLabels';
 export type { FileTreeEngine } from './engine';
-export type { FileTreePreparedInput } from './preparedInput';
+export type { FileTreePathBytes, FileTreePreparedInput } from './preparedInput';
 export {
+  encodePresortedFileTreePaths,
   prepareFileTreeInput,
+  preparePresortedFileTreeBytes,
   preparePresortedFileTreeInput,
 } from './preparedInput';
 export { FILE_TREE_DEFAULT_ITEM_HEIGHT } from './model/virtualization';

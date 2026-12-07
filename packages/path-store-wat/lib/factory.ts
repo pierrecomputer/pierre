@@ -1,4 +1,7 @@
-import { getPreparedInputPresortedPaths } from '@pierre/path-store';
+import {
+  getPreparedInputPresortedPaths,
+  getPreparedPathBytes,
+} from '@pierre/path-store';
 import type { PathStoreConstructorOptions } from '@pierre/path-store';
 
 import { initializeWasm, WasmUnavailableError } from './engine';
@@ -21,8 +24,11 @@ function canUseWasm(options: PathStoreConstructorOptions): boolean {
   ) {
     return false;
   }
-  const paths = getPreparedInputPresortedPaths(options.preparedInput);
-  return paths != null && paths.length > 0 && paths.length <= MAX_PATH_COUNT;
+  const count =
+    getPreparedPathBytes(options.preparedInput)?.pathCount ??
+    getPreparedInputPresortedPaths(options.preparedInput)?.length ??
+    0;
+  return count > 0 && count <= MAX_PATH_COUNT;
 }
 
 // Cache runtime availability and the compiled module, never a live store.

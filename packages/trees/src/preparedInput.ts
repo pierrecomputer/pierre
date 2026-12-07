@@ -1,4 +1,8 @@
-import { PathStore } from '@pierre/path-store';
+import {
+  encodePresortedPathBytes,
+  PathStore,
+  preparePresortedPathBytes,
+} from '@pierre/path-store';
 
 import type { FileTreeSortComparator } from './model/publicTypes';
 
@@ -9,6 +13,31 @@ declare const FILE_TREE_PREPARED_INPUT: unique symbol;
 export interface FileTreePreparedInput {
   readonly [FILE_TREE_PREPARED_INPUT]: true;
   readonly paths: readonly string[];
+}
+
+/** A transferable, presorted path list. Version 1 uses LF-terminated escaped UTF-8. */
+export interface FileTreePathBytes {
+  readonly version: 1;
+  readonly pathCount: number;
+  readonly data: ArrayBuffer;
+}
+
+/** Encode once at the source. Paths must already be in default tree order. */
+export function encodePresortedFileTreePaths(
+  paths: readonly string[]
+): FileTreePathBytes {
+  return encodePresortedPathBytes(paths);
+}
+
+/** Validate and copy the payload. Opt into transfer to detach the source buffer. */
+export function preparePresortedFileTreeBytes(
+  input: FileTreePathBytes,
+  options: { transfer?: boolean } = {}
+): FileTreePreparedInput {
+  return preparePresortedPathBytes(
+    input,
+    options.transfer === true
+  ) as FileTreePreparedInput;
 }
 
 // Precomputes normalized tree input so FileTree can skip repeated parsing work.

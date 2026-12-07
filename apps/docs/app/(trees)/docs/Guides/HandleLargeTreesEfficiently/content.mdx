@@ -27,6 +27,22 @@ Use `prepareFileTreeInput(...)` instead when you have only an unsorted path
 list. In both cases, pass the prepared result into React, vanilla, or SSR
 hydration.
 
+#### Transfer presorted paths between contexts
+
+If a server or worker already has the final order, it can call
+`encodePresortedFileTreePaths(paths)` and send the versioned payload. A worker
+can use `postMessage(payload, [payload.data])` to transfer the buffer.
+
+On receipt, `preparePresortedFileTreeBytes(payload)` validates and copies the
+buffer. Pass `{ transfer: true }` as the second argument to take ownership and
+detach the received buffer. Use the result as `preparedInput` on construction or
+reset. With `wasmEngine` from `@pierre/trees/wasm`, eligible builds consume the
+bytes directly. JavaScript fallback decodes them on demand.
+
+Reading `.paths` or also passing a raw path list materializes all the strings.
+Keep using the presorted string helper if your paths are already on the main
+thread and you only need one build.
+
 #### Keep rendering work small
 
 Trees already virtualizes the visible row window. Most apps do not need custom

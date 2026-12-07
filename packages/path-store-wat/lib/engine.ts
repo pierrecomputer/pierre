@@ -2,6 +2,8 @@
 // directory, segment, and output tables, refreshed whenever a block moved,
 // plus the string encode/decode helpers every store call needs.
 
+import { escapePath, pathByteChunkEnd, unescapePath } from '@pierre/path-store';
+
 /** Array ids, in the order of `$A.*` in src/memory.wat. */
 export const ArrayId = {
   parent: 0,
@@ -137,29 +139,6 @@ export function initializeWasm<T>(initialize: () => T): T {
     }
     throw error;
   }
-}
-
-// LF separates internal records, and UTF-8 cannot represent a lone surrogate.
-// Escape those code units and the marker itself. The non-ASCII marker routes
-// sort comparisons through the host, which compares the original JS strings.
-const NON_ASCII_ESCAPES = /[\ud800-\udfff\ue000]/u;
-
-function escapePath(path: string): string {
-  // Keep the LF test separate so the Unicode regexp can skip one-byte strings.
-  return path.includes('\n') || NON_ASCII_ESCAPES.test(path)
-    ? path.replace(
-        /[\n\ud800-\udfff\ue000]/gu,
-        (unit) => '\ue000' + unit.charCodeAt(0).toString(16).padStart(4, '0')
-      )
-    : path;
-}
-
-function unescapePath(path: string): string {
-  return path.includes('\ue000')
-    ? path.replace(/\ue000([0-9a-f]{4})/g, (_, hex: string) =>
-        String.fromCharCode(Number.parseInt(hex, 16))
-      )
-    : path;
 }
 
 // The module uses signed i32 addresses. Check before coercion at the Wasm
@@ -367,6 +346,27 @@ export class Engine {
       ).written;
       this.#u8[ptr + len] = 10;
       consume(ptr, len + 1);
+    }
+  }
+
+  // Validated records already match the ingest format. Copy whole records
+  // into the reusable input block without decoding or joining paths.
+  writeInputBytes(
+    data: ArrayBuffer,
+    consume: (ptr: number, len: number) => void
+  ): void {
+    const bytes = new Uint8Array(data);
+    for (let start = 0; start < bytes.length; ) {
+      const end = pathByteChunkEnd(bytes, start);
+      const len = end - start;
+      if (len > 0x7fffffff - 64) {
+        throw new RangeError('Path is too large for the WebAssembly store');
+      }
+      const ptr = this.exports.inputBegin(len);
+      this.sync();
+      this.#u8.set(bytes.subarray(start, end), ptr);
+      consume(ptr, len);
+      start = end;
     }
   }
 

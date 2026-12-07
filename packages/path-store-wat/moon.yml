@@ -59,3 +59,18 @@ tasks:
     options:
       cache: false
       runInCI: 'always'
+
+  bench-bytes:
+    command: 'bun ./benchmark/bytes.ts'
+    options:
+      cache: false
+      runInCI: 'always'
+
+  bench-bytes-node:
+    script:
+      'bun build ./benchmark/bytes.ts --target=node
+      --outfile=./dist/bytes.node.mjs >/dev/null && node --expose-gc
+      ./dist/bytes.node.mjs'
+    options:
+      cache: false
+      runInCI: 'always'

@@ -7,12 +7,21 @@ export { createVisibleTreeProjection } from './visible-tree-projection';
 export {
   getPreparedInputEntries,
   getPreparedInputPresortedPaths,
+  getPreparedPathBytes,
   prepareInput,
   preparePathEntries,
   preparePaths,
   preparePresortedInput,
+  preparePresortedPathBytes,
 } from './builder';
 export { validateChildPage } from './child-page';
+export {
+  encodePresortedPathBytes,
+  escapePath,
+  pathByteChunkEnd,
+  unescapePath,
+  type PresortedPathBytes,
+} from './path-bytes';
 export { compareSegmentSortKeys, createSegmentSortKey } from './sort';
 export type { SegmentSortKey } from './internal-types';
 export type {

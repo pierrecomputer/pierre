@@ -1277,7 +1277,7 @@ export class FileTreeController
     this.#emitMutation({
       canonicalChanged: true,
       operation: 'reset',
-      pathCountAfter: resolvedInput.paths.length,
+      pathCountAfter: resolvedInput.pathCount,
       pathCountBefore: previousPathCount,
       projectionChanged: true,
       usedPreparedInput: options.preparedInput != null,
@@ -1548,7 +1548,7 @@ export class FileTreeController
   }
 
   #createStore(
-    paths: readonly string[],
+    paths: readonly string[] | undefined,
     preparedInput?: FileTreePreparedInput,
     initialExpandedPathsOverride?: readonly string[]
   ): FileTreeStore {
