@@ -77,9 +77,54 @@
               (br $probe))))))
     (i32.store (i32.add (local.get $table) (i32.shl (local.get $slot) (i32.const 2))) (i32.add (local.get $id) (i32.const 1))))
 
+  ;; Before the first structural edit, child ids are still in ingest order.
+  ;; Walk those lists backwards for the last same-name sibling, without any
+  ;; assumption about sort order. Cache recent hits and bound the total
+  ;; inspections by the node count before switching to the full hash.
+  (global $lookupBudget (mut i32) (i32.const -1))
+
+  (func $startLookups
+    (memory.fill (i32.const $mem.recentChildren) (i32.const 0) (i32.const 2048))
+    (global.set $lookupBudget (call $nodeCount)))
+
+  (func $lookupChild (param $parent i32) (param $name i32) (result i32)
+    (local $slot i32) (local $id i32) (local $d i32) (local $n i32) (local $i i32)
+    (if (i32.lt_s (global.get $lookupBudget) (i32.const 0))
+      (then (return (call $chFind (local.get $parent) (local.get $name)))))
+    (local.set $d (call $dirOf (local.get $parent)))
+    (if (i32.eq (local.get $d) (i32.const -1)) (then (return (i32.const -1))))
+    (local.set $slot (i32.add (i32.const $mem.recentChildren)
+      (i32.shl (i32.and (call $chSlotHash (local.get $parent) (local.get $name)) (i32.const 511)) (i32.const 2))))
+    (local.set $id (i32.load (local.get $slot)))
+    (if (local.get $id)
+      (then
+        (if (i32.and (i32.eq (call $parentOf (local.get $id)) (local.get $parent))
+                     (i32.eq (call $nameOf (local.get $id)) (local.get $name)))
+          (then (return (local.get $id))))))
+    (local.set $n (call $dChildCount (local.get $d)))
+    (if (i32.gt_u (local.get $n) (global.get $lookupBudget))
+      (then (return (call $chFind (local.get $parent) (local.get $name)))))
+    (local.set $i (local.get $n))
+    (global.set $lookupBudget (i32.sub (global.get $lookupBudget) (local.get $n)))
+    (block $missing
+      (loop $scan
+        (br_if $missing (i32.eqz (local.get $i)))
+        (local.set $i (i32.sub (local.get $i) (i32.const 1)))
+        (local.set $id (call $childAt (local.get $d) (local.get $i)))
+        (if (i32.eq (call $nameOf (local.get $id)) (local.get $name))
+          (then
+            (i32.store (local.get $slot) (local.get $id))
+            (global.set $lookupBudget (i32.add (global.get $lookupBudget) (local.get $i)))
+            (return (local.get $id))))
+        (br $scan)))
+    (i32.const -1))
+
   ;; (re)build the table from every live node
   (func $chRebuild
     (local $size i32) (local $d i32) (local $i i32) (local $n i32) (local $table i32) (local $mask i32) (local $used i32)
+    ;; Disable cached reads until the next ingest, even if cleanup drops
+    ;; this hash. Structural edits can change order, ids and shadowing.
+    (global.set $lookupBudget (i32.const -1))
     (local.set $n (call $nodeCount))
     (local.set $size (i32.const 256))
     (loop $grow
@@ -144,7 +189,9 @@
   ;; tombstone node $id's slot (its parent and name must still be current)
   (func $chRemove (param $id i32)
     (local $slot i32) (local $v i32) (local $table i32) (local $mask i32)
-    (if (i32.eqz (call $chBuilt)) (then (return)))
+    ;; Removal can follow an unindexed path lookup. Establish shadowing
+    ;; before unlinking the last sibling so earlier names stay hidden.
+    (call $chEnsure)
     (local.set $table (call $base (i32.const $A.chHash)))
     (local.set $mask (i32.sub (call $cap (i32.const $A.chHash)) (i32.const 1)))
     (local.set $slot (i32.and (call $chSlotHash (call $parentOf (local.get $id)) (call $nameOf (local.get $id))) (local.get $mask)))
@@ -177,7 +224,7 @@
         (then
           (local.set $segId (call $findSegment (local.get $segStart) (i32.sub (local.get $p) (local.get $segStart))))
           (if (i32.eq (local.get $segId) (i32.const -1)) (then (return (i32.const -1))))
-          (local.set $cur (call $chFind (local.get $cur) (local.get $segId)))
+          (local.set $cur (call $lookupChild (local.get $cur) (local.get $segId)))
           (if (i32.eq (local.get $cur) (i32.const -1)) (then (return (i32.const -1))))
           (local.set $segStart (i32.add (local.get $p) (i32.const 1)))))
       (local.set $p (i32.add (local.get $p) (i32.const 1)))
