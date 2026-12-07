@@ -3,7 +3,8 @@
     memory structure
     [0:64)        scalar results of the last call (i32 slots, see $R.*)
     [64:1088)     array descriptors, 16 bytes each (see $A.* and $D.*)
-    [1088:4096)   reserved
+    [1088:2048)   reserved
+    [2048:4096)   512 recent child ids for lookups before the hash is built
     [4096:…)      heap: every array below lives in a bump-allocated block and
                   relocates when it grows; $compact repacks the live blocks
 
@@ -28,6 +29,7 @@
 
   (const $mem.result 0)
   (const $mem.desc 64)
+  (const $mem.recentChildren 2048)
   (const $mem.heap 4096)
 
   ;; descriptor fields

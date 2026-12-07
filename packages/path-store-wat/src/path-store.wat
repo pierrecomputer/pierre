@@ -37,6 +37,7 @@
 
   (func (export "finishIngest")
     (call $buildChildren)
+    (call $startLookups)
     (call $inputDrop))
 
   (func (export "configure") (param $flatten i32) (param $defaultExpansion i32) (param $hostSort i32)
