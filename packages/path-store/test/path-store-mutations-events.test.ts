@@ -83,6 +83,72 @@ describe('path-store mutations and events', () => {
     expect(store.list()).toEqual(['src/index.ts', 'tmp/README.md']);
   });
 
+  test('moving across the expansion depth updates rows and event deltas in both directions', () => {
+    const store = new PathStore({
+      flattenEmptyDirectories: false,
+      initialExpansion: 2,
+      paths: ['d/sub/z', 'd/item', 't/next/k'],
+    });
+    const original = store.getVisibleSlice(0, 6);
+    const events = collectWildcardEvents(store);
+
+    store.move('d/', 't/next/d/');
+    expect(store.getVisibleCount()).toBe(4);
+    expect(getVisiblePaths(store)).toEqual([
+      't/',
+      't/next/',
+      't/next/d/',
+      't/next/k',
+    ]);
+    expect(store.getVisibleIndex('t/next/k')).toBe(3);
+    expect(store.getVisibleIndex('t/next/d/sub/z')).toBeNull();
+
+    store.move('t/next/d/', 'd/');
+    expect(store.getVisibleCount()).toBe(7);
+    expect(store.getVisibleSlice(0, 6)).toEqual(original);
+    expect(events.map((event) => event.visibleCountDelta)).toEqual([-3, 3]);
+  });
+
+  test('a moved wide directory updates child chunks and keeps expansion overrides', () => {
+    const store = new PathStore({
+      initialExpansion: 2,
+      paths: [
+        ...Array.from({ length: 130 }, (_, i) => `d/sub${i}/x`),
+        't/other',
+      ],
+    });
+    store.collapse('d/sub0/');
+    store.collapse('d/sub1/');
+    store.move('d/', 't/d/');
+    expect(store.getVisibleCount()).toBe(133);
+    expect(store.getVisibleIndex('t/d/sub129/')).toBe(131);
+    expect(getVisiblePaths(store, 131, 132)).toEqual([
+      't/d/sub129/',
+      't/other',
+    ]);
+
+    store.expand('t/d/sub0/');
+    expect(store.isExpanded('t/d/sub0/')).toBe(true);
+    expect(store.getVisibleIndex('t/d/sub129/')).toBe(132);
+    store.move('t/d/', 'd/');
+    expect(store.isExpanded('d/sub1/')).toBe(false);
+    expect(store.getVisibleCount()).toBe(262);
+    expect(store.getVisibleIndex('d/sub129/x')).toBe(259);
+  });
+
+  test('a moved flattened row follows the depth of its terminal directory', () => {
+    const store = new PathStore({
+      flattenEmptyDirectories: true,
+      initialExpansion: 2,
+      paths: ['d/sub/x', 't/other'],
+    });
+
+    store.move('d/', 't/d/');
+    expect(store.getVisibleCount()).toBe(3);
+    expect(getVisiblePaths(store)).toEqual(['t/', 't/d/sub/', 't/other']);
+    expect(store.getVisibleIndex('t/other')).toBe(2);
+  });
+
   test('throws on collisions by default and can batch operations into one event', () => {
     const store = new PathStore({
       flattenEmptyDirectories: false,
