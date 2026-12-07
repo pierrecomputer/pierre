@@ -223,6 +223,10 @@ export class Engine {
     return this.#desc[id * 4 + 1];
   }
 
+  capacity(id: ArrayId): number {
+    return this.#desc[id * 4 + 2];
+  }
+
   /** Int32 view over the live elements of a shift-2 array. */
   i32(id: ArrayId): Int32Array {
     const cached = this.#views[id];
@@ -232,11 +236,6 @@ export class Engine {
     const view = new Int32Array(this.#buffer, this.base(id), this.length(id));
     this.#views[id] = view;
     return view;
-  }
-
-  /** Int32 view over the whole capacity of a shift-2 array (pool slots). */
-  i32Capacity(id: ArrayId): Int32Array {
-    return new Int32Array(this.#buffer, this.base(id), this.#desc[id * 4 + 2]);
   }
 
   /** Byte view over the live bytes of a shift-0 array. */

@@ -178,6 +178,19 @@
     (i32.store (i32.const $mem.generation) (i32.add (i32.load (i32.const $mem.generation)) (i32.const 1)))
     (global.set $heapTop (i32.const $mem.heap)))
 
+  ;; Once a persistent table exceeds 1 MiB, keep room for 4096 more
+  ;; entries or 64 KiB of segment text. Otherwise a few edits can relocate
+  ;; every node column, permanently growing linear memory. Across all sixteen
+  ;; i32 columns and the segment arena this retains at most 320 KiB.
+  (func $compactSlack (param $a i32) (param $liveBytes i32) (result i32)
+    (if (i32.gt_u (local.get $liveBytes) (i32.const 1048576))
+      (then
+        (if (i32.le_u (local.get $a) (i32.const $A.segLen))
+          (then (return (i32.const 16384))))
+        (if (i32.eq (local.get $a) (i32.const $A.segBytes))
+          (then (return (i32.const 65536))))))
+    (i32.const 64))
+
   ;; Repack the live arrays at the bottom of the heap in address order, so
   ;; garbage left by relocating grows and by the ingest input becomes free.
   ;; Copying in ascending source order never overwrites an unmoved source:
@@ -205,16 +218,15 @@
           (return)))
       (local.set $d (call $descAddr (local.get $best)))
       ;; hash tables and the pool keep their full capacity (slots are
-      ;; addressed beyond len). Other arrays retain up to 64 spare bytes.
+      ;; addressed beyond len). Cap the spare room at the original allocation.
       ;; Growing a block here could advance $dst past the next live source.
       (local.set $keep (i32.shl (i32.load offset=$D.cap (local.get $d)) (i32.load offset=$D.shift (local.get $d))))
       (if (i32.and
           (i32.and (i32.ne (local.get $best) (i32.const $A.segHash)) (i32.ne (local.get $best) (i32.const $A.chHash)))
           (i32.ne (local.get $best) (i32.const $A.pool)))
       (then
-        (local.set $limit (i32.add
-          (i32.shl (i32.load offset=$D.len (local.get $d)) (i32.load offset=$D.shift (local.get $d)))
-          (i32.const 64)))
+        (local.set $limit (i32.shl (i32.load offset=$D.len (local.get $d)) (i32.load offset=$D.shift (local.get $d))))
+        (local.set $limit (i32.add (local.get $limit) (call $compactSlack (local.get $best) (local.get $limit))))
         (if (i32.lt_u (local.get $limit) (local.get $keep)) (then (local.set $keep (local.get $limit))))
         (i32.store offset=$D.cap (local.get $d)
           (i32.shr_u (local.get $keep) (i32.load offset=$D.shift (local.get $d))))))
