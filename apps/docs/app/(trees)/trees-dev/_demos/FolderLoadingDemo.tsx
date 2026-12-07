@@ -2,18 +2,15 @@
 
 import {
   type FileTreeLoadConnection,
-  preparePresortedFileTreeInput,
+  prepareFileTreeInput,
 } from '@pierre/trees';
 import { FileTree, useFileTree } from '@pierre/trees/react';
-import { wasmEngine } from '@pierre/trees/wasm';
 import { useEffect, useRef, useState } from 'react';
 
-const input = {
-  preparedInput: preparePresortedFileTreeInput([
-    'src/',
-    'vendor/',
-    'README.md',
-  ]),
+import { useDemoInput } from '../_lib/useDemoInput';
+
+const paths = prepareFileTreeInput(['src/', 'vendor/', 'README.md']).paths;
+const folders = {
   unloadedDirectories: ['src/'],
   initialExpandedPaths: ['vendor/'],
 };
@@ -23,35 +20,21 @@ type Stage = 'Ready' | 'Page 2 paused' | 'Page 2 failed' | 'Complete';
 const streamSize = 16384;
 
 export function FolderLoadingDemo() {
-  const [engine, setEngine] = useState('JS');
   return (
     <section className="mx-auto w-full max-w-xl space-y-4 p-4">
-      <header className="flex items-center justify-between gap-2">
-        <h1 className="text-lg font-semibold">Folder loading</h1>
-        <select
-          aria-label="Store engine"
-          className={control}
-          value={engine}
-          onChange={(event) => setEngine(event.target.value)}
-        >
-          <option>JS</option>
-          <option>Wasm</option>
-        </select>
-      </header>
+      <h1 className="text-lg font-semibold">Folder loading</h1>
       <p className="text-muted-foreground text-sm">
         Open <code>src/</code> and navigate the first page. Close the folder
         before releasing the second page, or fail it and retry.
       </p>
-      <FolderExample key={engine} wasm={engine === 'Wasm'} />
+      <FolderExample />
     </section>
   );
 }
 
-function FolderExample({ wasm }: { wasm: boolean }) {
-  const { model } = useFileTree({
-    ...input,
-    engine: wasm ? wasmEngine : undefined,
-  });
+function FolderExample() {
+  const input = useDemoInput(paths);
+  const { model } = useFileTree({ ...input, ...folders });
   const [stage, setStage] = useState<Stage>('Ready');
   const [requests, setRequests] = useState(0);
   const [streamed, setStreamed] = useState(0);
@@ -114,7 +97,7 @@ function FolderExample({ wasm }: { wasm: boolean }) {
   function reset() {
     window.clearInterval(timer.current);
     timer.current = undefined;
-    model.resetPaths(input);
+    model.resetPaths({ preparedInput: input.preparedInput, ...folders });
     release.current = null;
     setStage('Ready');
     setRequests(0);

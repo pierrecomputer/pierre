@@ -5,23 +5,28 @@ for (const engine of ['JS', 'Wasm']) {
     test(`${engine} navigates a partial folder while ${workload}`, async ({
       page,
     }) => {
-      await page.goto('/trees-dev/folder-loading');
       const row = (path: string) =>
         page.locator(`button[data-type="item"][data-item-path="${path}"]`);
-      await expect(row('src/')).toBeVisible();
       if (engine === 'Wasm') {
         // A silent fallback would turn this into a second JS measurement.
-        await page.evaluate(() => {
+        await page.addInitScript(() => {
           WebAssembly.Instance = new Proxy(WebAssembly.Instance, {
             construct(target, args) {
-              const instance = Reflect.construct(target, args);
+              const instance = Reflect.construct(
+                target,
+                args
+              ) as WebAssembly.Instance;
               if ('ingest' in instance.exports)
                 performance.mark('trees:wasm-instance');
               return instance;
             },
           });
         });
-        await page.getByLabel('Store engine').selectOption(engine);
+      }
+      await page.goto(
+        '/trees-dev/folder-loading' + (engine === 'Wasm' ? '?engine=wasm' : '')
+      );
+      if (engine === 'Wasm') {
         await page.waitForFunction(
           () => performance.getEntriesByName('trees:wasm-instance').length > 0
         );
