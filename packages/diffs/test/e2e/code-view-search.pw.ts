@@ -1117,7 +1117,7 @@ test('scoped replacement advances past inserted matches and replace all is one u
   await expect(replacement).toBeFocused();
   await replacement.press('Enter');
   await expect(content).toContainText('target targettarget targettarget');
-  await expect(count).toHaveText('5 results');
+  await expect(count).toHaveText('1/5');
   await replacement.fill('new');
   await panel.getByRole('button', { name: 'Replace All', exact: true }).click();
   await expect(replacement).toBeFocused();

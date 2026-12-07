@@ -6925,10 +6925,11 @@ export class Editor<
           return kept ? index : undefined;
         }
 
-        // Replacement leaves a collapsed marker at its end; advance past it.
+        // Advance from the replacement end, wrapping if matches remain.
         const index =
           previous != null && previous[0] === previous[1]
-            ? indexAtOrAfter(previous[1])
+            ? (indexAtOrAfter(previous[1]) ??
+              (allMatches.length > 0 ? 0 : undefined))
             : preferredMatch != null
               ? indexAtOrAfter(preferredMatch[0])
               : undefined;
