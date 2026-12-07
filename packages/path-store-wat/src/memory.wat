@@ -184,7 +184,7 @@
   ;; the destination of each block is at or below its source.
   (func $compact
     (local $dst i32) (local $a i32) (local $best i32) (local $bestBase i32) (local $b i32)
-    (local $d i32) (local $used i32) (local $keep i32)
+    (local $d i32) (local $keep i32) (local $limit i32)
     (local.set $dst (i32.const $mem.heap))
     (loop $pick
       ;; smallest base among arrays not yet moved (moved arrays sit below $dst)
@@ -205,22 +205,20 @@
           (return)))
       (local.set $d (call $descAddr (local.get $best)))
       ;; hash tables and the pool keep their full capacity (slots are
-      ;; addressed beyond len); other arrays shrink to their length plus
-      ;; slack, never copying more than the old block held
-      (local.set $used (i32.shl (i32.load offset=$D.cap (local.get $d)) (i32.load offset=$D.shift (local.get $d))))
-      (local.set $keep (local.get $used))
+      ;; addressed beyond len). Other arrays retain up to 64 spare bytes.
+      ;; Growing a block here could advance $dst past the next live source.
+      (local.set $keep (i32.shl (i32.load offset=$D.cap (local.get $d)) (i32.load offset=$D.shift (local.get $d))))
       (if (i32.and
           (i32.and (i32.ne (local.get $best) (i32.const $A.segHash)) (i32.ne (local.get $best) (i32.const $A.chHash)))
           (i32.ne (local.get $best) (i32.const $A.pool)))
       (then
-        (local.set $keep (i32.add
+        (local.set $limit (i32.add
           (i32.shl (i32.load offset=$D.len (local.get $d)) (i32.load offset=$D.shift (local.get $d)))
           (i32.const 64)))
-        (if (i32.lt_u (local.get $keep) (local.get $used)) (then (local.set $used (local.get $keep))))
+        (if (i32.lt_u (local.get $limit) (local.get $keep)) (then (local.set $keep (local.get $limit))))
         (i32.store offset=$D.cap (local.get $d)
           (i32.shr_u (local.get $keep) (i32.load offset=$D.shift (local.get $d))))))
-      (if (local.get $used)
-        (then (memory.copy (local.get $dst) (local.get $bestBase) (local.get $used))))
+      (memory.copy (local.get $dst) (local.get $bestBase) (local.get $keep))
       (i32.store offset=$D.base (local.get $d) (local.get $dst))
       (local.set $dst (i32.and (i32.add (i32.add (local.get $dst) (local.get $keep)) (i32.const 15)) (i32.const -16)))
       (br $pick)))

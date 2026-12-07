@@ -20,6 +20,31 @@ beforeAll(() => {
 });
 
 describe('wasm engine smoke', () => {
+  // At 63 directories, the root, directories and leaf fill the node
+  // tables exactly. At 62, one slot remains when construction compacts them.
+  test.each([62, 63])(
+    'preserves a %i-directory path through compaction and growth',
+    (depth) => {
+      const prefix = 'a/'.repeat(depth);
+      const leaf = prefix + 'b';
+      const options = {
+        initialExpansion: 'open' as const,
+        preparedInput: JsPathStore.preparePresortedInput([leaf]),
+      };
+      const js = new JsPathStore(options);
+      const wasm = new PathStore(options);
+      expect(wasm.getPathInfo(leaf)).toEqual(js.getPathInfo(leaf));
+      expect(wasm.list()).toEqual(js.list());
+
+      for (const store of [js, wasm]) {
+        store.add(prefix + 'c/d');
+      }
+      expect(wasm.getVisibleSlice(0, depth + 3)).toEqual(
+        js.getVisibleSlice(0, depth + 3)
+      );
+    }
+  );
+
   test('preserves flattened paths and row metadata across projection windows', () => {
     const paths = ['src/a/' + 'é'.repeat(32) + '/leaf', 'src/b', 'z'];
     const options = {
