@@ -1,6 +1,6 @@
-import type { FileTreeOptions } from '@pierre/trees';
+import { type FileTreeOptions, prepareFileTreeInput } from '@pierre/trees';
 
-export const sharedDemoPaths: readonly string[] = [
+export const sharedDemoPaths: readonly string[] = prepareFileTreeInput([
   'README.md',
   'package.json',
   'Build/index.mjs',
@@ -23,7 +23,7 @@ export const sharedDemoPaths: readonly string[] = [
   'src/utils/worker/deprecrated/old-worker.ts',
   'src/index.ts',
   '.gitignore',
-];
+]).paths;
 
 export const sharedDemoFileTreeOptions: FileTreeOptions = {
   flattenEmptyDirectories: true,

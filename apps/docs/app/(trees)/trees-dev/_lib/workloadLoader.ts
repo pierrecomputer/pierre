@@ -20,7 +20,6 @@ interface LoadedWorkload {
   label: string;
   name: TreesWorkloadName;
   paths: readonly string[];
-  pathsArePresorted: boolean;
   rootCount: number;
   upgradeDataUrl?: string;
 }
@@ -70,7 +69,6 @@ function adaptSharedWorkload(
     label: workload.label,
     name,
     paths: workload.presortedFiles,
-    pathsArePresorted: true,
     rootCount: workload.rootCount,
   };
 }
@@ -86,7 +84,6 @@ function buildAospWorkload(): LoadedWorkload {
     label: 'AOSP fixture',
     name: 'aosp',
     paths: AOSP_PREVIEW_PATHS,
-    pathsArePresorted: true,
     rootCount: 1,
     upgradeDataUrl: AOSP_UPGRADE_DATA_URL,
   };
@@ -126,7 +123,6 @@ export async function loadWorkloadDataPayload(
   return {
     initialExpandedPaths,
     paths: workload.paths,
-    pathsArePresorted: workload.pathsArePresorted,
     selectedWorkload: {
       ...getWorkloadOption(workload.name),
       fileCountLabel: workload.fileCountLabel,

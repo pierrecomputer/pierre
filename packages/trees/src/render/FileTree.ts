@@ -287,6 +287,7 @@ export class FileTree
     this.#slotHost.setHost(null);
     if (this.#fileTreeContainer != null) {
       delete this.#fileTreeContainer.dataset.fileTreeVirtualized;
+      delete this.#fileTreeContainer.dataset.fileTreeEngine;
       this.#removeOwnedDensityHostStyle(this.#fileTreeContainer);
       this.#fileTreeContainer = undefined;
     }
@@ -519,6 +520,10 @@ export class FileTree
       this.#controller.resetPaths(
         pathsOrOptions as FileTreeResetPreparedOptions
       );
+    }
+    if (this.#fileTreeContainer != null) {
+      this.#fileTreeContainer.dataset.fileTreeEngine =
+        this.#controller.getActiveEngine();
     }
   }
 
@@ -860,6 +865,7 @@ export class FileTree
     prepareFileTreeShadowRoot(host, shadowRoot);
     this.#syncUnsafeCSS(shadowRoot);
     host.dataset.fileTreeVirtualized = 'true';
+    host.dataset.fileTreeEngine = this.#controller.getActiveEngine();
     host.style.display = 'flex';
     this.#applyDensityHostStyle(host);
     this.#slotHost.setHost(host);

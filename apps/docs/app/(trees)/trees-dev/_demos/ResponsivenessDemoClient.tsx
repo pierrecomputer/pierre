@@ -1,5 +1,6 @@
 'use client';
 
+import { prepareFileTreeInput } from '@pierre/trees';
 import { FileTree, useFileTree } from '@pierre/trees/react';
 import {
   type CSSProperties,
@@ -13,8 +14,9 @@ import {
 } from 'react';
 
 import { useTreesDevSettings } from '../_components/TreesDevSettingsProvider';
+import { useDemoInput } from '../_lib/useDemoInput';
 
-const RESPONSIVENESS_DEMO_PATHS = [
+const RESPONSIVENESS_DEMO_PATHS = prepareFileTreeInput([
   'README.md',
   'package.json',
   'apps/web/app/layout.tsx',
@@ -41,7 +43,7 @@ const RESPONSIVENESS_DEMO_PATHS = [
     (_, index) =>
       `workspaces/customer-${String(index + 1).padStart(2, '0')}/notes/review-${String(index + 1).padStart(2, '0')}.md`
   ),
-] satisfies readonly string[];
+]).paths;
 const DEFAULT_PANEL_SIZE = { width: 620, height: 420 } as const;
 const PANEL_MIN_WIDTH = 320;
 const PANEL_MIN_HEIGHT = 220;
@@ -107,10 +109,11 @@ function ResponsiveTreePane({
 }: {
   flattenEmptyDirectories: boolean;
 }) {
+  const input = useDemoInput(RESPONSIVENESS_DEMO_PATHS);
   const { model } = useFileTree({
     flattenEmptyDirectories,
     initialExpansion: 'open',
-    paths: RESPONSIVENESS_DEMO_PATHS,
+    ...input,
     search: true,
     stickyFolders: true,
   });

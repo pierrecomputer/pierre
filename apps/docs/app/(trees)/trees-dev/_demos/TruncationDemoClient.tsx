@@ -1,15 +1,16 @@
 'use client';
 
-import type { FileTreeOptions } from '@pierre/trees';
+import { type FileTreeOptions, prepareFileTreeInput } from '@pierre/trees';
 import { FileTree, useFileTree } from '@pierre/trees/react';
 import { type CSSProperties, type SyntheticEvent, useState } from 'react';
 
 import { useTreesDevSettings } from '../_components/TreesDevSettingsProvider';
+import { useDemoInput } from '../_lib/useDemoInput';
 
 interface Cases {
   title: string;
   hint: string;
-  paths: string[];
+  paths: readonly string[];
   rows?: number;
   flattened?: boolean;
   gitStatus?: FileTreeOptions['gitStatus'];
@@ -23,7 +24,7 @@ const examples: Cases[] = [
   {
     title: 'Filenames & extensions',
     hint: 'Compare the final extension with the first few characters. Names under 5 characters stay in one piece. The extension cutoff is 10 characters.',
-    paths: [
+    paths: prepareFileTreeInput([
       'a',
       'a.ts',
       'ab.ts',
@@ -38,14 +39,14 @@ const examples: Cases[] = [
       'schema.12345678901',
       'ends-in-a-dot.',
       'very-long-extensionless-identifier-v2',
-    ],
+    ]).paths,
   },
   {
     title: 'Flattened folders',
     hint: 'Compare the highlighted NavigationBar row. Per folder shortens each segment. Keep last favors NavigationBar. Whole path cuts off the end. At very narrow widths all three use a single ellipsis.',
     flattened: true,
     rows: 18,
-    paths: [
+    paths: prepareFileTreeInput([
       'src/ui/forms/index.ts',
       'components/layout/NavigationBar/index.tsx',
       `${comparisonFolder}index.tsx`,
@@ -55,12 +56,12 @@ const examples: Cases[] = [
       'a/b/c/d/e/f/g/h/i/j/leaf.ts',
       'one/two/three/four/five/six/seven/eight/nine/ten/eleven/twelve/thirteen/leaf.ts',
       'application-configuration/build-tools/generated-artifacts/output.json',
-    ],
+    ]).paths,
   },
   {
     title: 'Glyph widths & whitespace',
     hint: 'Step through widths one pixel at a time. Check that spaces survive the split and letter edges stay clear.',
-    paths: [
+    paths: prepareFileTreeInput([
       'iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii.txt',
       'WWWWWWWWWWWWWWWWWWWWWWWW.txt',
       'iiWWiiWWiiWWiiWWiiWWiiWWiiWW.txt',
@@ -70,12 +71,12 @@ const examples: Cases[] = [
       'hello world wide web',
       'report (2026) [final]!.md',
       'a-very-long-name-with-numbers-00123',
-    ],
+    ]).paths,
   },
   {
     title: 'Unicode & text direction',
     hint: 'Look for detached accents, split emoji, reordered brackets and reversed digits. Widen the trees to compare with the full path.',
-    paths: [
+    paths: prepareFileTreeInput([
       'cafe\u0301-cafe\u0301-cafe\u0301-cafe\u0301',
       'ab👩🏽‍💻xyz',
       'family-👨‍👩‍👧‍👦-2026',
@@ -86,19 +87,19 @@ const examples: Cases[] = [
       'קובץ-בדיקה-ארוך-123.txt',
       'ملف.الإعدادات',
       'report-(בדיקה)-2026.pdf',
-    ],
+    ]).paths,
   },
   {
     title: 'Indentation & Git status',
     hint: 'Check the space left beside status icons, including when a deeply nested label has no room. Try selection and keyboard focus on a translucent background.',
     rows: 10,
-    paths: [
+    paths: prepareFileTreeInput([
       changedFile,
       'src/features/settings/preferences/defaults.ts',
       'src/features/settings/index.ts',
       'src/features/index.ts',
       'src/index.ts',
-    ],
+    ]).paths,
     gitStatus: [
       { path: changedFile, status: 'modified' },
       {
@@ -135,8 +136,9 @@ function Preview({
   flatten: boolean;
   style: CSSProperties;
 }) {
+  const input = useDemoInput(example.paths);
   const { model } = useFileTree({
-    paths: example.paths,
+    ...input,
     initialExpansion: 'open',
     initialSelectedPaths:
       example.flattened === true

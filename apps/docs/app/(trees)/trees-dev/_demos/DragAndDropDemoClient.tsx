@@ -4,6 +4,7 @@ import {
   FileTree,
   type FileTreeDropResult,
   type FileTreeMutationEvent,
+  type FileTreeOptions,
 } from '@pierre/trees';
 import type { FileTreePathOptions } from '@trees/_lib/fileTreePathOptions';
 import {
@@ -16,7 +17,7 @@ import {
 
 import { ExampleCard } from '../_components/ExampleCard';
 import { StateLog, useStateLog } from '../_components/StateLog';
-import { createPresortedPreparedInput } from '../_lib/createPresortedPreparedInput';
+import { useDemoInput } from '../_lib/useDemoInput';
 
 function formatMutationEvent(event: FileTreeMutationEvent): string {
   switch (event.operation) {
@@ -81,10 +82,7 @@ export function DragAndDropDemoClient({
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [blockReadmeDrag, setBlockReadmeDrag] = useState(false);
   const [blockSrcLibDrop, setBlockSrcLibDrop] = useState(false);
-  const preparedInput = useMemo(
-    () => createPresortedPreparedInput(sharedOptions.paths),
-    [sharedOptions.paths]
-  );
+  const input = useDemoInput(sharedOptions.paths);
   const [lastHostDroppedFileName, setLastHostDroppedFileName] = useState<
     string | null
   >(null);
@@ -109,10 +107,10 @@ export function DragAndDropDemoClient({
     addLog(`external-drop:${droppedPath}`);
   };
 
-  const options = useMemo<FileTreePathOptions>(
+  const options = useMemo<FileTreeOptions>(
     () => ({
       ...sharedOptions,
-      preparedInput,
+      ...input,
       dragAndDrop: {
         canDrag: (paths) => !blockReadmeDrag || !paths.includes('README.md'),
         canDrop: (event) => {
@@ -139,7 +137,7 @@ export function DragAndDropDemoClient({
         addLog(`search:${value ?? '<closed>'}`);
       },
     }),
-    [addLog, blockReadmeDrag, blockSrcLibDrop, preparedInput, sharedOptions]
+    [addLog, blockReadmeDrag, blockSrcLibDrop, input, sharedOptions]
   );
 
   useEffect(() => {

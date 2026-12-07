@@ -4,6 +4,7 @@ import { Menu, X } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 
+import { useTreesDevSettings } from './TreesDevSettingsProvider';
 import { TreesDevSidebar } from './TreesDevSidebar';
 
 /**
@@ -12,6 +13,7 @@ import { TreesDevSidebar } from './TreesDevSidebar';
  */
 export function TreesDevShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const { engineMode } = useTreesDevSettings();
   // Comparing by identity prevents a menu from reappearing if navigation later
   // returns to the same pathname.
   const navigationKey = useMemo(() => ({ pathname }), [pathname]);
@@ -31,7 +33,7 @@ export function TreesDevShell({ children }: { children: ReactNode }) {
   }, [mobileOpen]);
 
   return (
-    <div className="flex min-h-screen bg-neutral-50 dark:bg-neutral-900">
+    <div className="group/demos flex min-h-screen bg-neutral-50 dark:bg-neutral-900">
       {/* Mobile hamburger button */}
       <button
         type="button"
@@ -64,7 +66,10 @@ export function TreesDevShell({ children }: { children: ReactNode }) {
         <TreesDevSidebar onNavigate={() => setOpenNavigationKey(null)} />
       </div>
 
-      <main className="min-w-0 flex-1 p-6 pb-12">{children}</main>
+      {/* useFileTree reads options only when the model is constructed. */}
+      <main key={engineMode} className="min-w-0 flex-1 p-6 pb-12">
+        {children}
+      </main>
     </div>
   );
 }

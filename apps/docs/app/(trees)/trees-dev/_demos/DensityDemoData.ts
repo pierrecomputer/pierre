@@ -1,8 +1,9 @@
+import { prepareFileTreeInput } from '@pierre/trees';
 // Shared demo constants and types for the density proof page. Lives outside
 // the client demo so the server page can preload the SSR payload without
 // pulling client-only modules into the route module graph.
 
-export const DENSITY_DEMO_PATHS = [
+export const DENSITY_DEMO_PATHS = prepareFileTreeInput([
   'README.md',
   'package.json',
   'src/index.ts',
@@ -16,7 +17,7 @@ export const DENSITY_DEMO_PATHS = [
   'src/utils/parse.ts',
   'tests/Button.spec.tsx',
   'tests/Modal.spec.tsx',
-] as const;
+]).paths;
 
 export const DENSITY_DEMO_HEIGHT = 260;
 export const CUSTOM_NUMERIC_DENSITY = 0.65;

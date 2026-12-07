@@ -1,3 +1,4 @@
+import { prepareFileTreeInput } from '@pierre/trees';
 import {
   preloadFileTree,
   serializeFileTreeSsrPayload,
@@ -16,7 +17,7 @@ export const metadata = pageMetadata({
   path: '/trees-dev/drag-and-drop',
 });
 
-const DRAG_AND_DROP_DEMO_PATHS = [
+const DRAG_AND_DROP_DEMO_PATHS = prepareFileTreeInput([
   'assets/images/social/banner.png',
   'assets/images/social/logo.png',
   'docs/guides/faq.md',
@@ -31,7 +32,7 @@ const DRAG_AND_DROP_DEMO_PATHS = [
   ),
   'package.json',
   'README.md',
-] as const;
+]).paths;
 
 const DRAG_AND_DROP_PREPARED_INPUT = createPresortedPreparedInput(
   DRAG_AND_DROP_DEMO_PATHS
@@ -66,6 +67,7 @@ export default async function TreesDevDragAndDropPage() {
 
   const payload = preloadFileTree({
     ...sharedOptions,
+    paths: undefined,
     dragAndDrop: true,
     id: 'trees-drag-and-drop',
     preparedInput: DRAG_AND_DROP_PREPARED_INPUT,

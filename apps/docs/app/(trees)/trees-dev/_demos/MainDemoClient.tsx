@@ -8,7 +8,6 @@ import {
   type FileTreeMutationEvent,
   type FileTreeOptions,
 } from '@pierre/trees';
-import { wasmEngine } from '@pierre/trees/wasm';
 import { useWindowScrollLock } from '@trees/_lib/useWindowScrollLock';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -30,9 +29,9 @@ import {
   getContextMenuSideOffset,
   getFloatingContextMenuTriggerStyle,
 } from '../_lib/getFloatingContextMenuTriggerStyle';
+import { useDemoInput } from '../_lib/useDemoInput';
 import {
   FILE_TREE_PROOF_VIEWPORT_HEIGHT,
-  type TreesEngineMode,
   type TreesWorkloadDataPayload,
   type TreesWorkloadName,
   type TreesWorkloadOption,
@@ -59,7 +58,6 @@ import { useResettableState } from '@/lib/useResettableState';
 interface MainDemoClientProps {
   children: ReactNode;
   defaultWorkloadName: TreesWorkloadName;
-  engineMode: TreesEngineMode;
   expansionMode: 'all' | 'collapsed' | 'workload';
   treeMountId: string;
   workloadData: TreesWorkloadDataPayload;
@@ -462,7 +460,6 @@ const HydratedMainDemoController = memo(function HydratedMainDemoController({
 export function MainDemoClient({
   children,
   defaultWorkloadName,
-  engineMode,
   expansionMode,
   treeMountId,
   workloadData,
@@ -488,6 +485,7 @@ export function MainDemoClient({
   const [pendingWorkloadName, setPendingWorkloadName] =
     useResettableState(selectedWorkloadName);
 
+  const input = useDemoInput(workloadData.paths);
   const sharedOptions = useMemo<FileTreeOptions>(
     () => ({
       composition: {
@@ -497,18 +495,15 @@ export function MainDemoClient({
         },
       },
       dragAndDrop: true,
-      engine: engineMode === 'wasm' ? wasmEngine : undefined,
       flattenEmptyDirectories: true,
       fileTreeSearchMode: 'hide-non-matches',
       initialExpandedPaths: workloadData.initialExpandedPaths,
-      ...(workloadData.pathsArePresorted
-        ? { preparedInput: createPresortedPreparedInput(workloadData.paths) }
-        : { paths: workloadData.paths }),
+      ...input,
       search: true,
       stickyFolders: true,
       initialVisibleRowCount: FILE_TREE_PROOF_VIEWPORT_HEIGHT / 30,
     }),
-    [engineMode, workloadData]
+    [input, workloadData]
   );
   const currentPaths = workloadData.paths;
   const demoTargets = useMemo(
@@ -554,22 +549,6 @@ export function MainDemoClient({
       const nextSearchParams = new URLSearchParams(searchParams.toString());
       nextSearchParams.set('expansion', nextExpansionMode);
       const nextUrl = `${pathname}?${nextSearchParams.toString()}`;
-      startDemoStateTransition(() => {
-        router.replace(nextUrl, { scroll: false });
-      });
-    },
-    [pathname, router, searchParams, startDemoStateTransition]
-  );
-  const handleEngineChange = useCallback(
-    (nextEngineMode: TreesEngineMode) => {
-      const nextSearchParams = new URLSearchParams(searchParams.toString());
-      if (nextEngineMode === 'js') {
-        nextSearchParams.delete('engine');
-      } else {
-        nextSearchParams.set('engine', nextEngineMode);
-      }
-      const query = nextSearchParams.toString();
-      const nextUrl = query.length === 0 ? pathname : `${pathname}?${query}`;
       startDemoStateTransition(() => {
         router.replace(nextUrl, { scroll: false });
       });
@@ -911,20 +890,9 @@ export function MainDemoClient({
     }
 
     runMutation('reset demo tree', (tree) => {
-      if (sharedOptions.preparedInput != null) {
-        tree.resetPaths({ preparedInput: sharedOptions.preparedInput });
-      } else {
-        tree.resetPaths(currentPaths);
-      }
+      tree.resetPaths({ preparedInput: input.preparedInput });
     });
-  }, [
-    addLog,
-    currentPaths,
-    runMutation,
-    runUpgrade,
-    sharedOptions,
-    upgradeDataUrl,
-  ]);
+  }, [addLog, input, runMutation, runUpgrade, upgradeDataUrl]);
   const handleSearchDocumentation = useCallback(() => {
     runSearchAction('search documentation', (tree) => {
       tree.setSearch('documentation');
@@ -1020,18 +988,6 @@ export function MainDemoClient({
               }}
             >
               Collapse all
-            </button>
-            <button
-              type="button"
-              className="rounded-md border px-3 py-1.5 text-sm font-medium"
-              aria-pressed={engineMode === 'wasm'}
-              disabled={isNavigatingDemoState}
-              data-tree-demo-engine-action="toggle"
-              onClick={() => {
-                handleEngineChange(engineMode === 'wasm' ? 'js' : 'wasm');
-              }}
-            >
-              {engineMode === 'wasm' ? 'Prefer WebAssembly' : 'JavaScript only'}
             </button>
           </div>
         </div>

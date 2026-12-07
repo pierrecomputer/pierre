@@ -12,6 +12,8 @@ import {
   useState,
 } from 'react';
 
+import { useDemoEngineMode } from '../_lib/useDemoInput';
+import type { TreesEngineMode } from '../_lib/workloadMeta';
 import {
   FILE_TREE_COOKIE_FLATTEN,
   FILE_TREE_COOKIE_VERSION,
@@ -20,6 +22,8 @@ import {
 import { sharedDemoFileTreeOptions } from '../demo-data';
 
 interface TreesDevSettingsContextValue {
+  engineMode: TreesEngineMode;
+  setEngineMode: (mode: TreesEngineMode) => void;
   flattenEmptyDirectories: boolean;
   setFlattenEmptyDirectories: (val: boolean) => void;
   handleResetControls: () => void;
@@ -27,6 +31,15 @@ interface TreesDevSettingsContextValue {
 
 const TreesDevSettingsContext =
   createContext<TreesDevSettingsContextValue | null>(null);
+
+// Only the client store changes. Keep workload, expansion and the SSR
+// preview without fetching a second copy of the fixture from the server.
+function setEngineMode(mode: TreesEngineMode): void {
+  const url = new URL(window.location.href);
+  if (mode === 'wasm') url.searchParams.set('engine', mode);
+  else url.searchParams.delete('engine');
+  window.history.replaceState(null, '', url);
+}
 
 export function useTreesDevSettings(): TreesDevSettingsContextValue {
   const ctx = useContext(TreesDevSettingsContext);
@@ -47,6 +60,7 @@ export function TreesDevSettingsProvider({
 }) {
   const defaultFlattenEmptyDirectories =
     sharedDemoFileTreeOptions.flattenEmptyDirectories ?? false;
+  const engineMode = useDemoEngineMode();
   const [flattenEmptyDirectories, setFlattenEmptyDirectoriesState] = useState(
     initialFlattenEmptyDirectories
   );
@@ -57,6 +71,7 @@ export function TreesDevSettingsProvider({
   }, []);
 
   const handleResetControls = useCallback(() => {
+    setEngineMode('js');
     skipCookieWriteRef.current = true;
     document.cookie = `${FILE_TREE_COOKIE_VERSION_NAME}=; path=/; max-age=0`;
     document.cookie = `${FILE_TREE_COOKIE_FLATTEN}=; path=/; max-age=0`;
@@ -80,11 +95,18 @@ export function TreesDevSettingsProvider({
 
   const value = useMemo<TreesDevSettingsContextValue>(
     () => ({
+      engineMode,
+      setEngineMode,
       flattenEmptyDirectories,
       setFlattenEmptyDirectories,
       handleResetControls,
     }),
-    [flattenEmptyDirectories, handleResetControls, setFlattenEmptyDirectories]
+    [
+      engineMode,
+      flattenEmptyDirectories,
+      handleResetControls,
+      setFlattenEmptyDirectories,
+    ]
   );
 
   return (

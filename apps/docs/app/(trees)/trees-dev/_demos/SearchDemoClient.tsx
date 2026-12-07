@@ -1,19 +1,20 @@
 'use client';
 
-import { FileTree } from '@pierre/trees';
+import { FileTree, type FileTreeOptions } from '@pierre/trees';
 import type { FileTreePathOptions } from '@trees/_lib/fileTreePathOptions';
 import type { ReactNode } from 'react';
 import { memo, useEffect, useMemo, useRef } from 'react';
 
 import { ExampleCard } from '../_components/ExampleCard';
 import { StateLog, useStateLog } from '../_components/StateLog';
+import { useDemoInput } from '../_lib/useDemoInput';
 
 interface SearchExampleProps {
   containerHtml: string;
   controls?: ReactNode;
   description: string;
   onTreeReady?: (tree: FileTree | null) => void;
-  options: FileTreePathOptions;
+  options: FileTreeOptions;
   title: string;
 }
 
@@ -88,12 +89,14 @@ export function SearchDemoClient({
     | 'search'
   >;
 }) {
+  const input = useDemoInput(sharedOptions.paths);
   const baseOptions = useMemo(
     () => ({
       ...sharedOptions,
+      ...input,
       initialVisibleRowCount: 260 / 30,
     }),
-    [sharedOptions]
+    [input, sharedOptions]
   );
   const hiddenTreeRef = useRef<FileTree | null>(null);
 

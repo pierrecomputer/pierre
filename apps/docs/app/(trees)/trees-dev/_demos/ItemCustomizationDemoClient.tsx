@@ -4,6 +4,7 @@ import {
   type ContextMenuItem,
   type ContextMenuOpenContext,
   FileTree,
+  type FileTreeOptions,
 } from '@pierre/trees';
 import type { FileTreePathOptions } from '@trees/_lib/fileTreePathOptions';
 import { useWindowScrollLock } from '@trees/_lib/useWindowScrollLock';
@@ -19,7 +20,6 @@ import {
 import { createRoot, type Root as ReactDomRoot } from 'react-dom/client';
 
 import { ExampleCard } from '../_components/ExampleCard';
-import { createPresortedPreparedInput } from '../_lib/createPresortedPreparedInput';
 import {
   getContextMenuSideOffset,
   getFloatingContextMenuTriggerStyle,
@@ -33,6 +33,7 @@ import {
   TREES_DEV_GIT_STATUS_PRESETS,
   type TreesDevGitStatusPresetId,
 } from '../_lib/itemCustomizationDemoData';
+import { useDemoInput } from '../_lib/useDemoInput';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -45,7 +46,6 @@ import {
 interface ItemCustomizationDemoClientProps {
   containerHtml: string;
   fileCountLabel: string;
-  pathsArePresorted: boolean;
   sharedOptions: Omit<
     FileTreePathOptions,
     | 'composition'
@@ -235,7 +235,7 @@ function HydratedItemCustomizationTree({
   gitStatus: FileTreePathOptions['gitStatus'];
   hasHydratedTreeRef: { current: boolean };
   isRestoringSelectionRef: { current: boolean };
-  options: FileTreePathOptions;
+  options: FileTreeOptions;
 }) {
   const mountRef = useRef<HTMLDivElement | null>(null);
 
@@ -309,7 +309,6 @@ function HydratedItemCustomizationTree({
 export function ItemCustomizationDemoClient({
   containerHtml,
   fileCountLabel,
-  pathsArePresorted,
   sharedOptions,
 }: ItemCustomizationDemoClientProps) {
   const desiredSelectedPathsRef = useRef<readonly string[]>([]);
@@ -341,13 +340,7 @@ export function ItemCustomizationDemoClient({
   const [lastMenuInteraction, setLastMenuInteraction] = useState(
     'Open the context menu to inspect a row.'
   );
-  const preparedInput = useMemo(
-    () =>
-      pathsArePresorted
-        ? createPresortedPreparedInput(sharedOptions.paths)
-        : undefined,
-    [pathsArePresorted, sharedOptions.paths]
-  );
+  const input = useDemoInput(sharedOptions.paths);
 
   const activeGitStatusPreset = useMemo(
     () => getTreesDevGitStatusPreset(gitStatusPresetId),
@@ -386,7 +379,7 @@ export function ItemCustomizationDemoClient({
     setLastMenuInteraction(label);
   }, []);
 
-  const structuralOptions = useMemo<FileTreePathOptions>(() => {
+  const structuralOptions = useMemo<FileTreeOptions>(() => {
     return {
       ...sharedOptions,
       composition: {
@@ -426,7 +419,7 @@ export function ItemCustomizationDemoClient({
       },
       id: 'trees-dev-item-customization',
       onSelectionChange: handleSelectionChange,
-      preparedInput,
+      ...input,
       renderRowDecoration: activeDecorationRenderer,
     };
   }, [
@@ -435,7 +428,7 @@ export function ItemCustomizationDemoClient({
     contextMenuEnabled,
     handleMenuAction,
     handleSelectionChange,
-    preparedInput,
+    input,
     sharedOptions,
     triggerMode,
   ]);

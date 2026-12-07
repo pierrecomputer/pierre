@@ -151,6 +151,7 @@ function splitLookupSegments(path: string): {
 }
 
 export class PathStore {
+  readonly engineKind = 'wasm';
   readonly #engine: Engine;
   readonly #module: WebAssembly.Module;
   readonly #events: EventState;
