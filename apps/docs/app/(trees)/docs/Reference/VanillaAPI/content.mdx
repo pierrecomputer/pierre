@@ -111,6 +111,37 @@ committed page. Beginning an active load returns the same handle. Pass
 reset or teardown. Late calls on an obsolete or finished handle return `false`.
 Closing a folder leaves the attempt active and later pages won't reopen it.
 
+#### Fetching on expand
+
+Attach one page source with `model.loadOnExpand()` on the client. In React,
+connect it in an effect and return the connection's `dispose` method as cleanup.
+Connecting checks unloaded folders for initial expansion without listing the
+tree.
+
+```ts
+const connection = model.loadOnExpand(async (directory, { cursor, signal }) => {
+  const query = new URLSearchParams({ directory });
+  if (cursor != null) query.set('cursor', cursor);
+  const response = await fetch('/folders?' + query, { signal });
+  if (!response.ok) throw new Error(response.statusText);
+  return response.json();
+});
+model.setExpandedPaths(['src/', 'src/lib/']);
+```
+
+Return a child page with an optional string `nextCursor`. Omit it on the last
+page. Keep pages small enough to commit synchronously. Each directory fetches
+one page at a time and yields between pages. Independent requests can run
+concurrently. Fetching continues on collapse.
+
+While connected, `setExpandedPaths()` also remembers missing directories until
+their entries arrive. Include all ancestors. A new restore replaces pending
+intent. Temporary search expansion does not trigger loads.
+
+On failure, reopen the folder or call `connection.retry(path)` to resume at the
+failed cursor. Reset or disconnect discards saved cursors. Dispose aborts active
+requests and leaves committed children in the tree.
+
 #### Item handles
 
 `getItem(path)` returns a file handle, a directory handle, or `null`.

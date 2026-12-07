@@ -16,6 +16,7 @@ export type FileTreeStore = Pick<
   | 'completeChildLoad'
   | 'failChildLoad'
   | 'getDirectoryLoadState'
+  | 'getUnloadedDirectories'
   | 'markDirectoryUnloaded'
   | 'collapse'
   | 'expand'

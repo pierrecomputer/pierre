@@ -19,6 +19,7 @@ import {
 } from './dragAndDrop';
 import { resolveFileTreeEngine } from './engine';
 import type { FileTreeEngineImpl, FileTreeStore } from './engine';
+import { ExpandLoader } from './expandLoader';
 import { resolveFileTreeInput } from './inputResolution';
 import type {
   FileTreeControllerListener,
@@ -41,6 +42,7 @@ import {
 import type {
   FileTreeBatchOperation,
   FileTreeChildLoad,
+  FileTreeChildLoader,
   FileTreeControllerOptions,
   FileTreeDirectoryHandle,
   FileTreeDirectoryLoadState,
@@ -48,6 +50,7 @@ import type {
   FileTreeDropTarget,
   FileTreeFileHandle,
   FileTreeItemHandle,
+  FileTreeLoadConnection,
   FileTreeMoveOptions,
   FileTreeMutationEvent,
   FileTreeMutationEventForType,
@@ -146,6 +149,7 @@ export class FileTreeController
     'dragAndDrop' | 'engine' | 'paths' | 'preparedInput'
   >;
   readonly #childLoads = new ChildLoads();
+  #expandLoader: ExpandLoader | null = null;
   readonly #engine: FileTreeEngineImpl;
   readonly #listeners = new Set<FileTreeControllerListener>();
   readonly #mutationListeners: MutationListenerByType = new Map();
@@ -256,6 +260,8 @@ export class FileTreeController
     this.#unsubscribe?.();
     this.#unsubscribe = null;
     this.#childLoads.clear();
+    this.#expandLoader?.clear();
+    this.#expandLoader = null;
     this.#mutationListeners.clear();
     this.#listeners.clear();
     this.#itemHandles.clear();
@@ -423,6 +429,47 @@ export class FileTreeController
     return this.#focusedPath ?? currentVisiblePaths[0] ?? null;
   }
 
+  public loadOnExpand(loader: FileTreeChildLoader): FileTreeLoadConnection {
+    if (this.#unsubscribe == null)
+      throw new Error('FileTree has been destroyed');
+    if (this.#expandLoader != null)
+      throw new Error('A child loader is already connected');
+    const connection = new ExpandLoader(
+      {
+        store: () => this.#store,
+        filtering: () => Boolean(this.#searchValue),
+        begin: (path) => this.beginChildLoad(path),
+      },
+      loader
+    );
+    this.#expandLoader = connection;
+    this.#loadInitiallyExpanded();
+    return {
+      retry: (path) => {
+        if (this.#expandLoader === connection)
+          connection.retry(this.#requireDirectory(path));
+      },
+      dispose: () => {
+        if (this.#expandLoader !== connection) return;
+        this.#expandLoader = null;
+        connection.clear();
+      },
+    };
+  }
+
+  // Only check unloaded folders. During search, use the saved intent, not
+  // the temporary expansion used to reveal matching rows.
+  #loadInitiallyExpanded(): void {
+    if (this.#expandLoader == null) return;
+    const saved = this.#searchValue
+      ? new Set(this.#searchPreviousExpandedPaths)
+      : null;
+    const open = this.#store
+      .getUnloadedDirectories()
+      .filter((path) => saved?.has(path) ?? this.#store.isExpanded(path));
+    this.#expandLoader.restore(open);
+  }
+
   public markDirectoryUnloaded(path: string): void {
     this.#store.markDirectoryUnloaded(this.#requireDirectory(path));
   }
@@ -455,6 +502,7 @@ export class FileTreeController
   // Restore one complete set, including expanded descendants of closed
   // folders. While filtering, change the state search will restore on close.
   public setExpandedPaths(paths: readonly string[]): void {
+    this.#expandLoader?.restore(paths);
     const expanded = new Set<string>();
     for (const path of paths) {
       if (path === '') continue;
@@ -1271,6 +1319,7 @@ export class FileTreeController
       nextStore.markDirectoryUnloaded(path);
     this.#unsubscribe?.();
     this.#childLoads.clear();
+    this.#expandLoader?.clear();
     this.#store = nextStore;
     this.#itemHandles.clear();
     this.#invalidateKnownPathCaches();
@@ -1306,6 +1355,7 @@ export class FileTreeController
       this.#searchValue != null
     );
     this.#unsubscribe = this.#subscribe();
+    this.#loadInitiallyExpanded();
     this.#emit();
     this.#emitMutation({
       canonicalChanged: true,
@@ -1823,6 +1873,7 @@ export class FileTreeController
       this.#rebuildVisibleProjection(focusCandidate, true);
     }
 
+    if (!normalizedValue) this.#expandLoader?.wake();
     if (emitChange) {
       this.#onSearchChange?.(this.#searchValue);
       this.#emit();
@@ -2165,6 +2216,7 @@ export class FileTreeController
         return;
       }
       const event = unwrapLoadBatch(storeEvent);
+      this.#expandLoader?.changed(event);
       // A load transition changes row metadata only. Window reads obtain it
       // from the store without rebuilding the projection or refreshing search.
       if (
@@ -2197,7 +2249,10 @@ export class FileTreeController
         !this.#searchValue &&
         (event.operation === 'expand' || event.operation === 'collapse')
       ) {
-        this.#onExpandedChange?.(event.path, event.operation === 'expand');
+        const expanded = event.operation === 'expand';
+        if (this.#expandLoader?.toggle(event.path, expanded) !== false) {
+          this.#onExpandedChange?.(event.path, expanded);
+        }
       }
       const mutationEvent = toTreesMutationEvent(event);
       if (mutationEvent != null) {

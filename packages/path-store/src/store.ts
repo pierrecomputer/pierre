@@ -660,6 +660,17 @@ export class PathStore {
     return subscribe(this.#state, type, handler);
   }
 
+  // Only directories with load metadata can be unloaded. Avoid a full path
+  // listing when connecting a loader to an otherwise fully populated tree.
+  public getUnloadedDirectories(): string[] {
+    const paths: string[] = [];
+    for (const [id, info] of this.#state.directoryLoadInfoById) {
+      if (info.state === 'unloaded')
+        paths.push(materializeNodePath(this.#state, id));
+    }
+    return paths;
+  }
+
   public getDirectoryLoadState(path: string): PathStoreDirectoryLoadState {
     const directoryNodeId = this.requireDirectoryNodeId(path);
     return getStoredDirectoryLoadState(this.#state, directoryNodeId);

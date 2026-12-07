@@ -1,0 +1,164 @@
+import { PathStore } from '@pierre/path-store';
+import { describe, expect, spyOn, test } from 'bun:test';
+
+import {
+  type FileTreeChildPageResult,
+  preparePresortedFileTreeInput,
+} from '../src/index';
+import { wasmEngine } from '../src/wasm';
+import { loadFileTree } from './helpers/loadFileTree';
+
+test('connecting, resetting and publishing a child page avoid full-tree reads', async () => {
+  const FileTree = await loadFileTree();
+  const options = {
+    preparedInput: preparePresortedFileTreeInput([
+      'src/',
+      ...Array.from({ length: 1000 }, (_, i) => `file${i}`),
+    ]),
+    initialExpandedPaths: ['src/'],
+    unloadedDirectories: ['src/'],
+  };
+  const model = new FileTree(options);
+  const list = spyOn(PathStore.prototype, 'list');
+  const project = spyOn(PathStore.prototype, 'getVisibleTreeProjectionData');
+  try {
+    model.loadOnExpand(async () => ({ paths: ['src/a'] }));
+    await Bun.sleep(0);
+    model.resetPaths(options);
+    await Bun.sleep(0);
+    expect(model.getDirectoryLoadState('src/')).toBe('loaded');
+    expect(list).not.toHaveBeenCalled();
+    expect(project.mock.calls).toEqual([[512], [512], [512]]);
+  } finally {
+    list.mockRestore();
+    project.mockRestore();
+    model.cleanUp();
+  }
+});
+
+for (const engine of [undefined, wasmEngine]) {
+  describe(engine == null ? 'JS load on expand' : 'Wasm load on expand', () => {
+    const options = {
+      engine,
+      preparedInput: preparePresortedFileTreeInput(['src/', 'tmp/']),
+      unloadedDirectories: ['src/', 'tmp/'],
+      flattenEmptyDirectories: false,
+    };
+
+    test('loads an initially open folder once, and retries at the first uncommitted cursor', async () => {
+      const FileTree = await loadFileTree();
+      const model = new FileTree({
+        ...options,
+        initialExpandedPaths: ['src/'],
+      });
+      const calls: (string | undefined)[] = [];
+      const second = Promise.withResolvers<FileTreeChildPageResult>();
+      const started = Promise.withResolvers<void>();
+      const connection = model.loadOnExpand(async (path, { cursor }) => {
+        calls.push(cursor);
+        if (cursor == null) return { paths: [path + 'a'], nextCursor: 'more' };
+        started.resolve();
+        if (calls.length === 2) return second.promise;
+        return { paths: [path + 'b'] };
+      });
+      await started.promise;
+      model.setExpandedPaths([]);
+      model.setExpandedPaths(['src']);
+      await Promise.resolve();
+      expect(calls).toEqual([undefined, 'more']);
+      second.reject(new Error('offline'));
+      await Bun.sleep(0);
+      expect(model.getDirectoryLoadState('src')).toBe('error');
+      expect(model.getItem('src/a')).not.toBeNull();
+      connection.retry('src');
+      connection.retry('src');
+      await Bun.sleep(0);
+      expect(calls).toEqual([undefined, 'more', 'more']);
+      expect(model.getDirectoryLoadState('src')).toBe('loaded');
+      expect(model.getItem('src/b')).not.toBeNull();
+      model.cleanUp();
+    });
+
+    test('restores missing descendants as pages arrive, without search fetches or callback echoes', async () => {
+      const FileTree = await loadFileTree();
+      const changes: string[] = [];
+      const model = new FileTree({
+        ...options,
+        onExpandedChange: (path) => changes.push(path),
+      });
+      const requests: string[] = [];
+      const connection = model.loadOnExpand(async (path) => {
+        requests.push(path);
+        if (path === 'src/')
+          return { paths: ['src/lib/'], unloadedDirectories: ['src/lib/'] };
+        return { paths: [path + 'index.ts'] };
+      });
+      model.setSearch('tmp');
+      model.setExpandedPaths(['src', 'src/lib']);
+      await Bun.sleep(0);
+      expect(requests).toEqual([]);
+      model.closeSearch();
+      await Bun.sleep(0);
+      expect(requests).toEqual(['src/', 'src/lib/']);
+      expect(model.getExpandedPaths()).toEqual(['src/', 'src/lib/']);
+      expect(model.getVisibleRows(0, 5).map((row) => row.path)).toContain(
+        'src/lib/index.ts'
+      );
+      expect(changes).toEqual([]);
+      connection.dispose();
+      model.cleanUp();
+    });
+
+    test('a flattened first child keeps its focus when page two adds a sibling', async () => {
+      const FileTree = await loadFileTree();
+      const model = new FileTree({ ...options, flattenEmptyDirectories: true });
+      const next = Promise.withResolvers<FileTreeChildPageResult>();
+      const started = Promise.withResolvers<void>();
+      model.loadOnExpand(async (_path, { cursor }) => {
+        if (cursor == null)
+          return { paths: ['src/lib/'], nextCursor: 'second' };
+        started.resolve();
+        return next.promise;
+      });
+      model.setExpandedPaths(['src/']);
+      await started.promise;
+      expect(model.getVisibleRows(0, 0)[0]).toMatchObject({
+        path: 'src/lib/',
+        isFlattened: true,
+        loadState: 'loading',
+      });
+      model.getItem('src/lib/')?.focus();
+      next.resolve({ paths: ['src/b.ts'] });
+      await Bun.sleep(0);
+      expect(model.getFocusedPath()).toBe('src/lib/');
+      expect(model.getVisibleRows(0, 2).map((row) => row.path)).toEqual([
+        'src/',
+        'src/lib/',
+        'src/b.ts',
+      ]);
+      model.cleanUp();
+    });
+
+    test('reset and disconnect reject replies even if the source ignores abort', async () => {
+      const FileTree = await loadFileTree();
+      const model = new FileTree(options);
+      const reply = Promise.withResolvers<FileTreeChildPageResult>();
+      const signals: AbortSignal[] = [];
+      const connection = model.loadOnExpand((_path, { signal }) => {
+        signals.push(signal);
+        return reply.promise;
+      });
+      model.setExpandedPaths(['src']);
+      await Promise.resolve();
+      model.resetPaths({ ...options, initialExpandedPaths: ['src'] });
+      await Promise.resolve();
+      expect(signals.map((signal) => signal.aborted)).toEqual([true, false]);
+      connection.dispose();
+      reply.resolve({ paths: ['src/late'] });
+      await Bun.sleep(0);
+      expect(signals[1]?.aborted).toBe(true);
+      expect(model.getItem('src/late')).toBeNull();
+      model.cleanUp();
+    });
+  });
+}

@@ -85,7 +85,9 @@ export class ChildLoads {
       fail: (message) => {
         if (!active()) return false;
         this.#active.delete(path);
-        return store.failChildLoad(attempt, message);
+        const failed = store.failChildLoad(attempt, message);
+        abort.abort();
+        return failed;
       },
     };
     let attempt: PathStoreLoadAttempt;

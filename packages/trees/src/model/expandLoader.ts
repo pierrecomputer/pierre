@@ -1,0 +1,158 @@
+import type { PathStoreEvent } from '@pierre/path-store';
+
+import type { FileTreeStore } from './engine';
+import { remapPathThroughMutation } from './mutationEvents';
+import type { FileTreeChildLoad, FileTreeChildLoader } from './publicTypes';
+
+interface LoaderHost {
+  store(): FileTreeStore;
+  filtering(): boolean;
+  begin(path: string): FileTreeChildLoad;
+}
+
+// Resolve saved expansion only as directories arrive. Keep fetching out of
+// render, search and row reads. Independent folders never await each other.
+export class ExpandLoader {
+  readonly #active = new Set<FileTreeChildLoad>();
+  readonly #cursors = new Map<string, string>();
+  readonly #pending = new Set<string>();
+  #queued = false;
+  #restoring: string | null = null;
+
+  constructor(
+    private readonly host: LoaderHost,
+    private readonly load: FileTreeChildLoader
+  ) {}
+
+  public clear(): void {
+    this.#pending.clear();
+    this.#cursors.clear();
+    for (const handle of this.#active) handle.fail();
+    this.#active.clear();
+  }
+
+  public restore(paths: readonly string[]): void {
+    this.#pending.clear();
+    const store = this.host.store();
+    for (const path of paths) {
+      if (path === '') continue;
+      const info = store.getPathInfo(path);
+      if (info == null) {
+        this.#pending.add(path.endsWith('/') ? path : path + '/');
+      } else if (
+        info.kind === 'directory' &&
+        store.getDirectoryLoadState(info.path) === 'unloaded'
+      ) {
+        this.#pending.add(info.path);
+      }
+    }
+    this.wake();
+  }
+
+  // Return false for the silent continuation of a bulk restore.
+  public toggle(path: string, expanded: boolean): boolean {
+    if (this.#restoring === path) return false;
+    if (expanded) {
+      this.#pending.add(path);
+      this.wake();
+    } else {
+      this.#pending.delete(path);
+    }
+    return true;
+  }
+
+  public changed(event: PathStoreEvent): void {
+    if (event.operation === 'mark-directory-unloaded') {
+      this.#cursors.delete(event.path);
+      if (!this.host.filtering() && this.host.store().isExpanded(event.path)) {
+        this.toggle(event.path, true);
+      }
+      return;
+    }
+    if (this.#pending.size === 0 && this.#cursors.size === 0) return;
+    const edits = event.operation === 'batch' ? event.events : [event];
+    for (const edit of edits) {
+      if (edit.operation === 'add') {
+        if (this.#pending.has(edit.path)) this.wake();
+      } else if (edit.operation === 'move' || edit.operation === 'remove') {
+        for (const path of this.#pending) {
+          if (remapPathThroughMutation(path, edit) !== path)
+            this.#pending.delete(path);
+        }
+        for (const [path, cursor] of [...this.#cursors]) {
+          const moved = remapPathThroughMutation(path, edit);
+          if (moved === path) continue;
+          this.#cursors.delete(path);
+          if (moved != null) this.#cursors.set(moved, cursor);
+        }
+      }
+    }
+  }
+
+  // Defer starts until the triggering model update has finished notifying
+  // subscribers. Hidden or missing folders wait for an ancestor or page.
+  public wake(): void {
+    if (this.#queued || this.#pending.size === 0) return;
+    this.#queued = true;
+    queueMicrotask(() => {
+      this.#queued = false;
+      const store = this.host.store();
+      for (const path of this.#pending) {
+        if (this.host.filtering() || this.host.store() !== store) break;
+        if (store.getVisibleIndex(path) == null) continue;
+        this.#pending.delete(path);
+        if (!store.isExpanded(path)) {
+          this.#restoring = path;
+          try {
+            store.expand(path);
+          } finally {
+            this.#restoring = null;
+          }
+        }
+        const state = store.getDirectoryLoadState(path);
+        if (state === 'error' || state === 'unloaded') void this.#run(path);
+      }
+    });
+  }
+
+  public retry(path: string): void {
+    if (this.host.store().getDirectoryLoadState(path) === 'error') {
+      void this.#run(path);
+    }
+  }
+
+  // Advance the cursor only after an accepted page. Yield a browser task
+  // between pages even when a source resolves immediately from a cache.
+  async #run(path: string): Promise<void> {
+    const handle = this.host.begin(path);
+    const { signal } = handle;
+    if (signal.aborted) return;
+    this.#active.add(handle);
+    const forget = () => this.#active.delete(handle);
+    signal.addEventListener('abort', forget, { once: true });
+    try {
+      while (!signal.aborted) {
+        const cursor = this.#cursors.get(path);
+        const page = await this.load(path, { cursor, signal });
+        if (signal.aborted) return;
+        if (page.nextCursor != null && page.nextCursor === cursor) {
+          throw new Error('Child page cursor did not advance');
+        }
+        if (!handle.append(page) || signal.aborted) return;
+        if (page.nextCursor == null) {
+          this.#cursors.delete(path);
+          handle.complete();
+          return;
+        }
+        this.#cursors.set(path, page.nextCursor);
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      }
+    } catch (error) {
+      if (!signal.aborted)
+        handle.fail(error instanceof Error ? error.message : String(error));
+    } finally {
+      signal.removeEventListener('abort', forget);
+      forget();
+    }
+  }
+}
