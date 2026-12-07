@@ -26,6 +26,7 @@ import {
   PATH_STORE_CHILD_INDEX_CHUNK_THRESHOLD_EXTERNAL,
   rebuildVisibleChildChunks,
 } from './child-index';
+import { validateDirectChildAdds } from './child-page';
 import {
   cleanupPathStoreState,
   hasActiveCleanupBlockingLoads,
@@ -1239,10 +1240,26 @@ export class PathStore {
       assertOperationTargetsDirectory(directoryPath, operation);
     }
 
-    // Validate the whole child patch against a throwaway subtree store first so
-    // the real store stays atomic if any later operation would fail. This is an
-    // intentionally heavier O(n) preflight for large directories and a targeted
-    // optimization point if async patch workloads prove it hot.
+    if (
+      this.#state.snapshot.options.sort === 'default' &&
+      validateDirectChildAdds(directoryPath, patch.operations, (path) => {
+        const id = findNodeId(this.#state, path);
+        if (id == null) {
+          return null;
+        }
+        const node = requireNode(this.#state, id);
+        if (!isDirectoryNode(node)) {
+          return 'file';
+        }
+        return hasNodeFlag(node, PATH_STORE_NODE_FLAG_EXPLICIT)
+          ? 'directory'
+          : 'implicit-directory';
+      })
+    ) {
+      return;
+    }
+
+    // Replay dependent edits or custom sorting against a temporary subtree.
     const validationStore = new PathStore({
       paths: this.list(directoryPath),
       presorted: true,

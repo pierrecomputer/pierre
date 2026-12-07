@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 
 import { PathStore } from '../src/index';
 import {
@@ -7,6 +7,51 @@ import {
 } from './helpers/storeHarness';
 
 describe('path-store async child loading', () => {
+  test('validates direct-child pages without listing existing descendants', () => {
+    const store = new PathStore({
+      initialExpansion: 'open',
+      paths: ['src/lib/existing.ts', 'src/z.ts'],
+    });
+    const attempt = store.beginChildLoad('src/');
+    const events = collectWildcardEvents(store);
+    const list = spyOn(store, 'list');
+    const page = (...paths: string[]) =>
+      store.applyChildPatch(attempt, {
+        operations: paths.map((path) => ({ type: 'add', path })),
+      });
+    try {
+      // An implicit directory can be made explicit once, even with children.
+      expect(page('src/lib/', 'src/b.ts')).toBe(true);
+      expect(page('src/new/', 'src/a.ts')).toBe(true);
+      for (const conflict of [
+        'src/lib/',
+        'src/new',
+        'src/b.ts',
+        'src/b.ts/',
+        'src/c.ts',
+        'src/c.ts/',
+      ]) {
+        expect(() => page('src/c.ts', conflict)).toThrow();
+        expect(store.getPathInfo('src/c.ts')).toBeNull();
+      }
+      expect(events.map((event) => event.operation)).toEqual([
+        'apply-child-patch',
+        'apply-child-patch',
+      ]);
+      expect(store.getDirectoryLoadState('src/')).toBe('loading');
+      expect(list).not.toHaveBeenCalled();
+    } finally {
+      list.mockRestore();
+    }
+    expect(store.list()).toEqual([
+      'src/lib/existing.ts',
+      'src/new/',
+      'src/a.ts',
+      'src/b.ts',
+      'src/z.ts',
+    ]);
+  });
+
   test('tracks async directory load state and keeps loaded-empty distinct from unloaded', () => {
     const store = new PathStore({
       flattenEmptyDirectories: false,
