@@ -83,6 +83,34 @@ While a search query is non-empty, folder toggles are temporary. The callback
 stays silent and both methods operate on the expansion to restore when the query
 clears. Closing search also reveals ancestors of selected items.
 
+#### Loading a folder in pages
+
+List empty directory paths in `unloadedDirectories` at construction or on
+`resetPaths()`. Later, use `markDirectoryUnloaded(path)` on a known empty
+folder. The same methods are available on the model from `useFileTree()`.
+
+```ts
+const load = model.beginChildLoad('src/');
+load.append({
+  paths: ['src/README.md', 'src/lib/'],
+  unloadedDirectories: ['src/lib/'],
+});
+load.append({ paths: ['src/main.ts'] });
+load.complete();
+```
+
+Call `append` with new direct children using full paths and a trailing slash for
+directories. Each nonempty page publishes one mutation batch. Children are
+usable immediately. An empty folder is complete only after `complete()`. Inspect
+`getDirectoryLoadState(path)` for `unloaded`, `loading`, `loaded` or `error`.
+Loading and error messages use the `folderLoading` and `folderLoadError` labels.
+
+Use `load.fail(message)` on failure. A new attempt can continue from the last
+committed page. Beginning an active load returns the same handle. Pass
+`load.signal` to the transport to cancel obsolete requests after removal, move,
+reset or teardown. Late calls on an obsolete or finished handle return `false`.
+Closing a folder leaves the attempt active and later pages won't reopen it.
+
 #### Item handles
 
 `getItem(path)` returns a file handle, a directory handle, or `null`.

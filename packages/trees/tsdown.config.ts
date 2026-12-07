@@ -4,9 +4,14 @@ import { defineConfig, type UserConfig } from 'tsdown';
 
 const config: UserConfig[] = defineConfig([
   {
-    // model/engine.ts types the store seam with @pierre/path-store shapes;
-    // it is inlined into its importers so no emitted declaration names them.
-    entry: ['src/**/*.ts', 'src/**/*.tsx', '!src/model/engine.ts'],
+    // Inline modules that reference the private stores so their types stay
+    // out of the published declarations.
+    entry: [
+      'src/**/*.ts',
+      'src/**/*.tsx',
+      '!src/model/engine.ts',
+      '!src/model/childLoads.ts',
+    ],
     loader: {
       '.css': 'text',
     },

@@ -87,6 +87,8 @@ export function computeFileTreeRowElementAttributes(
   }
 
   return {
+    'data-item-load-state': row.loadState,
+    'aria-busy': !isSticky && row.loadState === 'loading' ? 'true' : undefined,
     'aria-expanded':
       !isSticky && row.kind === 'directory' ? row.isExpanded : undefined,
     'aria-haspopup': features.contextMenuEnabled ? 'menu' : undefined,

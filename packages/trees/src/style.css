@@ -1307,6 +1307,13 @@
     gap: var(--trees-item-row-gap);
   }
 
+  [data-item-section='load-label'] {
+    overflow: hidden;
+    color: var(--trees-fg-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   [data-item-section='content'] > :first-child {
     flex: 0 1 auto;
     min-width: 0;
