@@ -1,4 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 
 const switchName = 'Prefer WebAssembly';
 
@@ -21,17 +23,13 @@ async function expectEngine(page: Page, engine: 'js' | 'wasm') {
     .toEqual([engine]);
 }
 
-for (const slug of [
-  '?workload=demo-small&expansion=collapsed',
-  '/react',
-  '/responsiveness',
-  '/density',
-  '/truncation',
-  '/search',
-  '/git-status',
-  '/item-customization',
-  '/drag-and-drop',
-]) {
+// New demo pages should exercise both engines without maintaining a second
+// list of routes here. Keep the main demo small for the browser suite.
+const demos = join(__dirname, '../../app/(trees)/trees-dev');
+const routes = readdirSync(demos)
+  .filter((name) => existsSync(join(demos, name, 'page.tsx')))
+  .map((name) => '/' + name);
+for (const slug of ['?workload=demo-small&expansion=collapsed', ...routes]) {
   test(`switches all trees on /trees-dev${slug}`, async ({ page }) => {
     await page.addInitScript(() => {
       WebAssembly.Instance = new Proxy(WebAssembly.Instance, {
