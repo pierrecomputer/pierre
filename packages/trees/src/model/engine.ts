@@ -6,9 +6,11 @@ import {
 
 import type { FileTreeEngine } from '../engine';
 
+export type FileTreeStore = StoreMethods & { readonly engineKind?: 'wasm' };
+
 // Derive signatures from the JS store. An engine only needs to implement
 // the methods the controller actually calls.
-export type FileTreeStore = Pick<
+type StoreMethods = Pick<
   PathStore,
   | 'add'
   | 'collapse'
@@ -26,7 +28,6 @@ export type FileTreeStore = Pick<
   | 'on'
   | 'remove'
 > & {
-  readonly engineKind?: 'wasm';
   // Trees passes operations, never a callback tied to a concrete store.
   batch(operations: readonly PathStoreOperation[]): void;
 };

@@ -1,6 +1,5 @@
 'use client';
 
-import { useSearchParams } from 'next/navigation';
 import {
   createContext,
   type ReactNode,
@@ -13,10 +12,8 @@ import {
   useState,
 } from 'react';
 
-import {
-  getRequestedEngineMode,
-  type TreesEngineMode,
-} from '../_lib/workloadMeta';
+import { useDemoEngineMode } from '../_lib/useDemoInput';
+import type { TreesEngineMode } from '../_lib/workloadMeta';
 import {
   FILE_TREE_COOKIE_FLATTEN,
   FILE_TREE_COOKIE_VERSION,
@@ -63,10 +60,7 @@ export function TreesDevSettingsProvider({
 }) {
   const defaultFlattenEmptyDirectories =
     sharedDemoFileTreeOptions.flattenEmptyDirectories ?? false;
-  const searchParams = useSearchParams();
-  const engineMode = getRequestedEngineMode({
-    engine: searchParams.get('engine') ?? undefined,
-  });
+  const engineMode = useDemoEngineMode();
   const [flattenEmptyDirectories, setFlattenEmptyDirectoriesState] = useState(
     initialFlattenEmptyDirectories
   );
