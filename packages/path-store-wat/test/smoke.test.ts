@@ -1,6 +1,7 @@
 import { PathStore as JsPathStore } from '@pierre/path-store';
-import { beforeAll, describe, expect, test } from 'bun:test';
+import { beforeAll, describe, expect, spyOn, test } from 'bun:test';
 
+import { ArrayId, Engine } from '../lib/engine';
 import { init, PathStore } from '../lib/store';
 import { compileEngine } from './_engine';
 
@@ -18,6 +19,24 @@ const paths = [
 beforeAll(() => {
   init(compileEngine());
 });
+
+// Inspect the real store's allocations without exposing the engine on PathStore.
+function buildWithEngine(paths: string[]) {
+  const ingest = spyOn(Engine.prototype, 'writeInputPaths');
+  try {
+    const store = new PathStore({
+      preparedInput: JsPathStore.preparePresortedInput(paths),
+    });
+    const engine = ingest.mock.contexts[0];
+    if (!(engine instanceof Engine)) {
+      throw new Error('Expected the store to ingest paths.');
+    }
+    const spare = (id: ArrayId) => engine.capacity(id) - engine.length(id);
+    return { engine, store, spare };
+  } finally {
+    ingest.mockRestore();
+  }
+}
 
 describe('wasm engine smoke', () => {
   // At 63 directories, the root, directories and leaf fill the node
@@ -44,6 +63,51 @@ describe('wasm engine smoke', () => {
       );
     }
   );
+
+  test('keeps only 64 spare bytes per small table', () => {
+    const { spare } = buildWithEngine(['a']);
+    expect(spare(ArrayId.parent)).toBe(16);
+    expect(spare(ArrayId.segBytes)).toBe(64);
+  });
+
+  test('retains bounded edit capacity through ingest and stable cleanup', () => {
+    // Directory and node columns grow beyond 1 MiB. The segment columns
+    // start with 64 extra slots and use 63 for the empty segment and leaves.
+    const entries = Array.from(
+      { length: 262144 },
+      (_, i) => `dir${i}/f${i % 62}`
+    );
+    const { engine, store, spare } = buildWithEngine(entries);
+    const lastPath = entries[entries.length - 1];
+    const last = store.getPathInfo(lastPath);
+    expect(last).not.toBeNull();
+    expect(spare(ArrayId.parent)).toBe(4096);
+    expect(spare(ArrayId.dNode)).toBe(4096);
+    expect(spare(ArrayId.segOff)).toBe(1);
+    expect(spare(ArrayId.segBytes)).toBe(65536);
+
+    store.add('dir0/more');
+    expect(spare(ArrayId.segOff)).toBe(0);
+    store.cleanup();
+    // Cleanup rebuilds segments and can keep more of their new allocation.
+    // The node columns can only keep what remained after the add.
+    expect(spare(ArrayId.parent)).toBe(4095);
+    expect(spare(ArrayId.dNode)).toBe(4096);
+    expect(spare(ArrayId.segOff)).toBe(4096);
+    expect(spare(ArrayId.segBytes)).toBe(65536);
+
+    const columns = Object.values(ArrayId).filter(
+      (id) => id <= ArrayId.segBytes
+    );
+    const bases = columns.map((id) => engine.base(id));
+    for (let i = 0; i < 1000; i++) {
+      store.add(`dir0/new${i}/leaf`);
+    }
+    expect(columns.map((id) => engine.base(id))).toEqual(bases);
+    expect(store.getPathInfo(lastPath)).toEqual(last);
+    expect(store.getPathInfo('dir0/more')).not.toBeNull();
+    expect(store.getPathInfo('dir0/new999/leaf')).not.toBeNull();
+  });
 
   test('preserves flattened paths and row metadata across projection windows', () => {
     const paths = ['src/a/' + 'é'.repeat(32) + '/leaf', 'src/b', 'z'];
