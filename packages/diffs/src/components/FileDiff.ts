@@ -122,7 +122,6 @@ import { finishEditSessionForDiff } from '../utils/editSessionHunks';
 import { getDiffFileInput } from '../utils/getDiffFileInput';
 import { getDiffHunksRendererOptions } from '../utils/getDiffHunksRendererOptions';
 import { getFiletypeFromFileName } from '../utils/getFiletypeFromFileName';
-import type { HunkExpansionControl } from '../utils/getHunkExpansionControl';
 import { getLineAnnotationName } from '../utils/getLineAnnotationName';
 import { getLineIndexForDiff } from '../utils/getLineIndexForDiff';
 import { getOrCreateCodeNode } from '../utils/getOrCreateCodeNode';
@@ -313,7 +312,8 @@ interface ColumnElements {
 
 interface SeparatorFeedback {
   hunkIndex: number;
-  control: HunkExpansionControl;
+  side: SelectionSide;
+  status: HTMLElement;
   state: 'waiting' | 'loading' | 'error';
   timer?: ReturnType<typeof setTimeout>;
 }
@@ -584,10 +584,9 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
     if (
       this.hunksRenderer.options.loadDiffFiles != null &&
       options.loadDiffFiles == null &&
-      this.getWorkingDiff()?.isPartial === true &&
-      this.hunksRenderer.getExpandedHunksMap().size > 0
+      this.getWorkingDiff()?.isPartial === true
     ) {
-      this.hunksRenderer.setExpandedHunksMap(new Map());
+      this.clearHunkExpansions();
     }
     this.hunksRenderer.setOptions(options);
     this.syncInteractionOptions();
@@ -896,8 +895,13 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
     this.workerManager?.unsubscribeToThemeChanges(this);
     i18n.unsubscribe(this);
     this.renderRange = undefined;
+    const status = this.loadState?.separator?.status;
     if (!recycle) {
       this.fileDiff = undefined;
+    } else if (status?.parentNode != null) {
+      status.remove();
+      // Only messages written while offscreen need announcing on return.
+      status.textContent = '';
     }
 
     // Clean up the elements
@@ -1165,6 +1169,10 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
   }
 
   public onMessagesChange(): void {
+    const separator = this.loadState?.separator;
+    if (separator != null && separator.status.textContent !== '') {
+      announceSeparatorFeedback(separator);
+    }
     this.rerender();
   }
 
@@ -1177,7 +1185,7 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
     hunkIndex: number,
     direction: ExpansionDirections,
     expansionLineCountOverride?: number,
-    control: HunkExpansionControl = direction
+    side: SelectionSide = 'deletions'
   ): void => {
     const fileDiff = this.getInputDiff();
     // Hunk indices belong to the displayed diff. A partial replacement can
@@ -1205,9 +1213,15 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
     if (loadState?.files == null || loadState.fileDiff !== fileDiff) {
       return;
     }
+    // Announce each transition once, outside the rows duplicated in split view.
+    const status = document.createElement('span');
+    status.setAttribute('role', 'status');
+    status.dataset.separatorStatus = '';
+    this.pre?.after(status);
     const feedback: SeparatorFeedback = {
       hunkIndex,
-      control,
+      side,
+      status,
       state: 'waiting',
     };
     loadState.separator = feedback;
@@ -1217,6 +1231,7 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
       }
       feedback.timer = undefined;
       feedback.state = 'loading';
+      announceSeparatorFeedback(feedback);
       this.syncSeparatorFeedback(hunkIndex);
     }, SEPARATOR_LOADING_DELAY_MS);
   };
@@ -1228,15 +1243,15 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
       return;
     }
     const feedback = this.loadState?.separator;
-    for (const row of this.pre.querySelectorAll(
+    const column =
+      this.codeUnified ??
+      (feedback?.side === 'additions'
+        ? this.codeAdditions
+        : this.codeDeletions);
+    for (const row of this.pre.querySelectorAll<HTMLElement>(
       `[data-gutter] [data-expand-index="${hunkIndex}"]`
     )) {
-      if (feedback?.state === 'loading') {
-        row.setAttribute('data-separator-loading', feedback.control);
-      } else {
-        row.removeAttribute('data-separator-loading');
-      }
-      row.toggleAttribute('data-separator-error', feedback?.state === 'error');
+      renderSeparatorFeedback(row, feedback, column?.contains(row) === true);
     }
   }
 
@@ -1245,8 +1260,9 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
     if (loadState?.separator == null) {
       return;
     }
-    const { timer, state, hunkIndex } = loadState.separator;
+    const { timer, state, hunkIndex, status } = loadState.separator;
     clearTimeout(timer);
+    status.remove();
     loadState.separator = undefined;
     if (state !== 'waiting') {
       this.syncSeparatorFeedback(hunkIndex);
@@ -1279,6 +1295,12 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
     );
     this.rerender();
   };
+
+  protected clearHunkExpansions(): void {
+    if (this.hunksRenderer.getExpandedHunksMap().size > 0) {
+      this.hunksRenderer.setExpandedHunksMap(new Map());
+    }
+  }
 
   protected loadFilesIfNecessary(): void {
     const fileDiff = this.getInputDiff();
@@ -1315,6 +1337,10 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
       return;
     }
     loadState.files = undefined;
+    // A retry should reveal only the lines requested by the new expansion.
+    if (failed && this.getWorkingDiff()?.isPartial === true) {
+      this.clearHunkExpansions();
+    }
     const { separator } = loadState;
     if (separator == null) {
       this.clearLoadStateIfIdle();
@@ -1323,6 +1349,7 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
     } else if (separator.state !== 'error') {
       clearTimeout(separator.timer);
       separator.state = 'error';
+      announceSeparatorFeedback(separator);
       this.syncSeparatorFeedback(separator.hunkIndex);
       separator.timer = setTimeout(() => {
         if (this.loadState?.separator === separator) {
@@ -1962,7 +1989,24 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
       this.pendingData = undefined;
     }
     const separator = this.loadState?.separator;
-    if (separator != null && separator.state !== 'waiting') {
+    if (separator == null || this.pre == null) {
+      return;
+    }
+    const { status } = separator;
+    if (status.parentNode !== this.pre.parentNode) {
+      // Attach the empty live region before filling it on the next frame.
+      const pending = status.textContent !== '';
+      status.textContent = '';
+      this.pre.after(status);
+      if (pending) {
+        queueRender(() => {
+          if (this.loadState?.separator === separator) {
+            announceSeparatorFeedback(separator);
+          }
+        });
+      }
+    }
+    if (separator.state !== 'waiting') {
       this.syncSeparatorFeedback(separator.hunkIndex);
     }
   }
@@ -3566,6 +3610,44 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
   private cleanupErrorWrapper() {
     this.errorWrapper?.remove();
     this.errorWrapper = undefined;
+  }
+}
+
+function separatorMessage(state: SeparatorFeedback['state']): string {
+  return i18n.t(
+    state === 'error' ? 'failedToLoadUnchangedLines' : 'loadingUnchangedLines'
+  );
+}
+
+// Writing the same text again can trigger a second screen reader announcement.
+function announceSeparatorFeedback({ status, state }: SeparatorFeedback): void {
+  const message = separatorMessage(state);
+  if (status.textContent !== message) {
+    status.textContent = message;
+  }
+}
+
+// Keep the original buttons and label so clicks still reach InteractionManager.
+function renderSeparatorFeedback(
+  row: HTMLElement,
+  feedback: SeparatorFeedback | undefined,
+  clickedColumn: boolean
+): void {
+  const loading = feedback?.state === 'loading' && clickedColumn;
+  const failed = feedback?.state === 'error';
+  row.toggleAttribute('data-separator-loading', loading);
+  row.toggleAttribute('data-separator-error', failed);
+  const label = row.querySelector<HTMLElement>('[data-unmodified-lines]');
+  if (label == null) return;
+  if (failed || loading) {
+    const message = separatorMessage(feedback.state);
+    label.dataset.originalLabel ??= label.textContent;
+    if (label.textContent !== message) {
+      label.textContent = message;
+    }
+  } else if (label.dataset.originalLabel != null) {
+    label.textContent = label.dataset.originalLabel;
+    delete label.dataset.originalLabel;
   }
 }
 

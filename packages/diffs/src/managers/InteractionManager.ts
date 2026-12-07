@@ -16,10 +16,6 @@ import { areObjectsEqual } from '../utils/areObjectsEqual';
 import { areSelectionPointsEqual } from '../utils/areSelectionPointsEqual';
 import { areSelectionsEqual } from '../utils/areSelectionsEqual';
 import { createGutterUtilityElement } from '../utils/createGutterUtilityElement';
-import {
-  getHunkExpansionControl,
-  type HunkExpansionControl,
-} from '../utils/getHunkExpansionControl';
 import { hastToHtml } from '../utils/hastToHtml';
 import { isGutterUtilityPath } from '../utils/isGutterUtilityPath';
 import { dequeueRender, queueRender } from './UniversalRenderingManager';
@@ -29,6 +25,12 @@ interface TokenCache {
   lineCharStart: number;
   lineCharEnd: number;
   tokenText: string;
+}
+
+interface ExpandCache {
+  hunkIndex: number | undefined;
+  direction: ExpansionDirections;
+  all: boolean;
 }
 
 export type LogTypes = 'click' | 'move' | 'both' | 'none';
@@ -87,7 +89,9 @@ export type OnTokenEventProps<TMode extends InteractionManagerMode> =
 interface ExpandoEventProps {
   type: 'line-info';
   hunkIndex: number;
-  control: HunkExpansionControl;
+  direction: ExpansionDirections;
+  all: boolean;
+  side: SelectionSide;
 }
 
 export type GetHoveredLineResult<TMode extends InteractionManagerMode> =
@@ -257,7 +261,7 @@ export interface InteractionManagerOptions<
     hunkIndex: number,
     direction: ExpansionDirections,
     expansionLineCountOverride?: number,
-    control?: HunkExpansionControl
+    side?: SelectionSide
   ): unknown;
   onMergeConflictActionClick?(target: MergeConflictActionTarget): void;
 }
@@ -697,13 +701,12 @@ export class InteractionManager<TMode extends InteractionManagerMode> {
           break;
         }
         if (isExpandoPointerTarget(target) && onHunkExpand != null) {
-          const { hunkIndex, control } = target;
-          const all = control === 'all' || event.shiftKey;
+          const all = target.all || event.shiftKey;
           onHunkExpand(
-            hunkIndex,
-            all || control === 'label' ? 'both' : control,
+            target.hunkIndex,
+            all ? 'both' : target.direction,
             all ? Number.POSITIVE_INFINITY : undefined,
-            control
+            target.side
           );
           break;
         }
@@ -2079,8 +2082,7 @@ export class InteractionManager<TMode extends InteractionManagerMode> {
     let numberElement: HTMLElement | undefined;
     let tokenElement: HTMLElement | undefined;
     let tokenInfo: TokenCache | undefined;
-    let expandControl: HunkExpansionControl | undefined;
-    let hunkIndex: number | undefined;
+    let expandInfo: ExpandCache | undefined;
     let lineExpansion: LineExpansion | undefined;
     let lineNumber: number | undefined;
     let mergeConflictActionTarget: MergeConflictActionTarget | undefined;
@@ -2176,13 +2178,37 @@ export class InteractionManager<TMode extends InteractionManagerMode> {
         continue;
       }
 
-      if (expandControl == null) {
-        expandControl = getHunkExpansionControl(element);
-      } else {
-        const expandIndex = element.getAttribute('data-expand-index');
-        if (expandIndex != null) {
-          hunkIndex = Number.parseInt(expandIndex, 10);
+      if (
+        expandInfo == null &&
+        (element.hasAttribute('data-expand-button') ||
+          element.hasAttribute('data-unmodified-lines'))
+      ) {
+        expandInfo = {
+          hunkIndex: undefined,
+          direction: (() => {
+            if (element.hasAttribute('data-expand-up')) {
+              return 'up';
+            }
+            if (element.hasAttribute('data-expand-down')) {
+              return 'down';
+            }
+            return 'both';
+          })(),
+          all: element.hasAttribute('data-expand-all-button'),
+        };
+        continue;
+      }
+
+      const expandIndexValue =
+        expandInfo != null
+          ? (element.getAttribute('data-expand-index') ?? undefined)
+          : undefined;
+      if (expandInfo != null && expandIndexValue != null) {
+        const expandIndex = Number.parseInt(expandIndexValue, 10);
+        if (!Number.isNaN(expandIndex)) {
+          expandInfo.hunkIndex = expandIndex;
         }
+        continue;
       }
 
       if (codeElement == null && element.hasAttribute('data-code')) {
@@ -2195,12 +2221,17 @@ export class InteractionManager<TMode extends InteractionManagerMode> {
       return mergeConflictActionTarget;
     }
 
-    if (
-      expandControl != null &&
-      hunkIndex != null &&
-      !Number.isNaN(hunkIndex)
-    ) {
-      return { type: 'line-info', hunkIndex, control: expandControl };
+    if (expandInfo?.hunkIndex != null) {
+      return {
+        type: 'line-info',
+        hunkIndex: expandInfo.hunkIndex,
+        direction: expandInfo.direction,
+        all: expandInfo.all,
+        side:
+          codeElement?.hasAttribute('data-additions') === true
+            ? 'additions'
+            : 'deletions',
+      };
     }
 
     lineElement ??=

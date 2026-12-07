@@ -589,61 +589,34 @@ describe('FileDiff partial hydration', () => {
     }
   });
 
-  for (const [control, selector, chunk] of [
-    ['label', '[data-unmodified-lines]', 3],
-    ['both', '[data-expand-both]', 3],
-    ['up', '[data-expand-up]', 1],
-    ['down', '[data-expand-down]', 1],
-  ] as const) {
-    test(`keeps the ${control} target when Shift expands the entire gap`, async () => {
-      const { cleanup, window } = installDom();
-      const partial = parseSinglePartialFile(
-        '--- a/file.txt\n+++ b/file.txt\n@@ -1 +1 @@\n-a\n+A\n@@ -5 +5 @@\n-b\n+B\n'
-      );
-      const fileContainer = document.createElement('div');
-      const deferred = createDeferred<FileDiffLoadedFiles>();
-      const instance = new TestFileDiff({
-        diffStyle: 'unified',
-        expansionLineCount: chunk,
-        loadDiffFiles: () => deferred.promise,
-      });
-      try {
-        instance.render({ fileContainer, fileDiff: partial });
-        await waitForSyntheticBottomSeparator(
-          fileContainer,
-          partial.hunks.length
-        );
-        const target = fileContainer.shadowRoot?.querySelector(
-          `[data-gutter] [data-expand-index="1"] ${selector}`
-        );
-        assertDefined(target, 'expected a middle separator control');
-        target.dispatchEvent(
-          new window.MouseEvent('click', {
-            bubbles: true,
-            composed: true,
-            shiftKey: true,
-          })
-        );
-        expect(instance.getLoadingStateForTest()?.separator).toMatchObject({
-          hunkIndex: 1,
-          control,
-          state: 'waiting',
-        });
-        // A pending click must not block a programmatic expansion.
-        instance.expandHunk(2, 'up', 1);
-        expect(instance.getExpandedHunkForTest(2).fromStart).toBe(1);
-        deferred.resolve({
-          oldFile: { name: 'file.txt', contents: 'a\n2\n3\n4\nb\n6\n' },
-          newFile: { name: 'file.txt', contents: 'A\n2\n3\n4\nB\n6\n' },
-        });
-        await instance.getPendingFileLoadPromiseForTest();
-        expect(instance.getLoadingStateForTest()).toBeUndefined();
-      } finally {
-        instance.cleanUp();
-        cleanup();
-      }
+  test('a pending separator click still allows programmatic expansion', async () => {
+    const { cleanup } = installDom();
+    const { partial, oldFile, newFile } = createPartialChange();
+    const deferred = createDeferred<FileDiffLoadedFiles>();
+    const instance = new TestFileDiff({
+      loadDiffFiles: () => deferred.promise,
     });
-  }
+    try {
+      instance.render({
+        fileContainer: document.createElement('div'),
+        fileDiff: partial,
+      });
+      instance.handleExpandHunk(0, 'down', 1);
+      const load = instance.getPendingFileLoadPromiseForTest();
+      assertDefined(load, 'expected the click to start loading');
+      instance.expandHunk(partial.hunks.length, 'up', 1);
+      expect(
+        instance.getExpandedHunkForTest(partial.hunks.length).fromStart
+      ).toBe(1);
+      expect(instance.getPendingFileLoadPromiseForTest()).toBe(load);
+      deferred.resolve({ oldFile, newFile });
+      await load;
+      expect(instance.getLoadingStateForTest()).toBeUndefined();
+    } finally {
+      instance.cleanUp();
+      cleanup();
+    }
+  });
 
   test('expandHunk hydrates once and preserves expansion state changes made while loading', async () => {
     const { cleanup } = installDom();
@@ -1378,6 +1351,9 @@ describe('FileDiff partial hydration', () => {
       const load = instance.getPendingFileLoadPromiseForTest();
       jest.advanceTimersByTime(250);
       expect(loading()).toBeNull();
+      expect(
+        fileContainer.shadowRoot?.querySelector('[role="status"]')
+      ).toBeNull();
       instance.handleExpandHunk(partial.hunks.length, 'up');
       expect(instance.getPendingFileLoadPromiseForTest()).toBe(load);
       jest.advanceTimersByTime(199);
@@ -1386,7 +1362,11 @@ describe('FileDiff partial hydration', () => {
       jest.advanceTimersByTime(1);
       instance.virtualizedSetup();
       instance.render({ fileContainer, fileDiff: partial, forceRender: true });
-      expect(loading()?.getAttribute('data-separator-loading')).toBe('up');
+      const label = loading()?.querySelector('[data-unmodified-lines]');
+      assertDefined(label, 'expected a loading label after recycling');
+      expect(label.textContent).toBe('Loading lines…');
+      instance.rerender();
+      expect(loading()?.querySelector('[data-unmodified-lines]')).toBe(label);
       deferred.resolve({ oldFile, newFile });
       await editing;
       expect(loading()).toBeNull();
@@ -1502,7 +1482,7 @@ describe('FileDiff partial hydration', () => {
           jest.advanceTimersByTime(200);
           expect(
             root.querySelectorAll('[data-separator-loading]')
-          ).toHaveLength(2);
+          ).toHaveLength(1);
           instance.setOptions({
             ...instance.options,
             hunkSeparators: () => null,
@@ -1513,7 +1493,7 @@ describe('FileDiff partial hydration', () => {
         }
         expect(
           root.querySelectorAll(
-            '[data-separator-loading], [data-separator-error]'
+            '[data-separator-loading], [data-separator-error], [data-separator-status]'
           )
         ).toHaveLength(0);
         expect(instance.getLoadingStateForTest()).toBeUndefined();
@@ -1688,6 +1668,10 @@ describe('FileDiff partial hydration', () => {
       expect(loadCalls).toBe(2);
       await waitForHydrated(instance);
 
+      expect(instance.getExpandedHunkForTest(0)).toEqual({
+        fromStart: 1,
+        fromEnd: 0,
+      });
       expect(instance.getInputDiffForTest()).toBe(partial);
       expect(instance.getInputDiffForTest()?.isPartial).toBe(false);
       expect(instance.getInputDiffForTest()?.additionLines).toEqual([

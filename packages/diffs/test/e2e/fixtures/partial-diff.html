@@ -13,6 +13,8 @@
   <body>
     <button id="resolve" disabled>Resolve load</button>
     <button id="reject" disabled>Reject load</button>
+    <button id="translate">Translate</button>
+    <button id="remove" hidden>Remove first file</button>
     Calls: <output>0</output>
     <main></main>
     <script type="module">
@@ -21,6 +23,7 @@
         CodeView,
         FileDiff,
         cloneFileDiffMetadata,
+        i18n,
         parseDiffFromFile,
         parsePatchFiles,
       } from '/dist/index.js';
@@ -30,6 +33,16 @@
       const calls = document.querySelector('output');
       const succeed = document.querySelector('#resolve');
       const fail = document.querySelector('#reject');
+      document.querySelector('#translate').onclick = () => {
+        i18n.set({
+          locale: 'fr',
+          messages: {
+            loadingUnchangedLines: 'Chargement des lignes',
+            failedToLoadUnchangedLines: 'Échec du chargement',
+            unmodifiedLines: '{count} lignes inchangées',
+          },
+        });
+      };
 
       // Changes at 1 and 16 leave a known middle gap and a trailing gap
       // whose size the patch alone cannot tell us.
@@ -64,16 +77,18 @@
       const options = {
         disableFileHeader: true,
         diffStyle: params.has('split') ? 'split' : 'unified',
+        overflow: params.has('wrap') ? 'wrap' : 'scroll',
         // Split view hides the duplicate controls by default. Expose the
         // built-in buttons in both gutters for cross-column clicks.
-        unsafeCSS: params.has('split')
+        unsafeCSS: params.has('bothSides')
           ? `
             [data-additions] [data-gutter] [data-separator-wrapper] { display: grid; }
+            [data-additions] [data-gutter] [data-separator-content],
             [data-additions] [data-gutter] [data-expand-up],
             [data-additions] [data-gutter] [data-expand-down] { display: flex; }
           `
           : undefined,
-        hunkSeparators: 'line-info',
+        hunkSeparators: params.has('basic') ? 'line-info-basic' : 'line-info',
         // A gap that fits in one chunk offers the both-directions icon.
         expansionLineCount: params.has('single') ? 14 : 5,
         loadDiffFiles({ name }) {
@@ -94,6 +109,16 @@
       };
       if (params.get('view') === 'CodeView') {
         const view = new CodeView(options);
+        if (params.has('scroll')) {
+          items.push({
+            id: 'tail',
+            type: 'file',
+            file: { name: 'tail.txt', contents: 'tail\n'.repeat(200) },
+          });
+        }
+        const remove = document.querySelector('#remove');
+        remove.hidden = items.length === 1;
+        remove.onclick = () => view.removeItem('partial');
         view.setup(root);
         view.setItems(items);
       } else {

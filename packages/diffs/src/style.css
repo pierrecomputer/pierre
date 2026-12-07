@@ -1200,6 +1200,57 @@
     transform: scaleY(-1);
   }
 
+  [data-separator-status] {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    [data-separator-loading] [data-unmodified-lines] {
+      color: transparent;
+      background-image: linear-gradient(
+        105deg,
+        var(--diffs-fg-number) 35%,
+        var(--diffs-fg) 50%,
+        var(--diffs-fg-number) 65%
+      );
+      background-clip: text;
+      background-size: 300% 100%;
+      animation: separator-shimmer 0.7s linear -0.5s infinite;
+    }
+  }
+
+  @keyframes separator-shimmer {
+    from {
+      background-position: 100% 0;
+    }
+    to {
+      background-position: 0 0;
+    }
+  }
+
+  [data-separator-error] [data-separator-content] {
+    color: var(--diffs-editor-error-fg, var(--diffs-deletion-base));
+  }
+
+  /* With line wrapping on, and a very narrow split view, the
+   * separator label can visually bleed into the other column, this
+   * is not good. This keeps the right column elements above.  */
+  [data-overflow='wrap'] [data-additions] {
+    [data-content] [data-expand-index] {
+      z-index: 3;
+    }
+
+    [data-gutter] {
+      z-index: 4;
+    }
+  }
+
   [data-separator-content] {
     flex: 1 1 auto;
     padding: 0 1ch;
