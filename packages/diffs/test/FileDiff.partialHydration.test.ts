@@ -53,6 +53,10 @@ class TestFileDiff extends FileDiff<undefined> {
     return this.pendingFiles?.promise;
   }
 
+  getPendingSeparatorForTest() {
+    return this.pendingFiles?.separator;
+  }
+
   handleFilesLoadedForTest(
     expectedDiff: FileDiffMetadata,
     files: FileDiffLoadedFiles
@@ -581,6 +585,61 @@ describe('FileDiff partial hydration', () => {
       cleanup();
     }
   });
+
+  for (const [control, selector, chunk] of [
+    ['label', '[data-unmodified-lines]', 3],
+    ['both', '[data-expand-both]', 3],
+    ['up', '[data-expand-up]', 1],
+    ['down', '[data-expand-down]', 1],
+  ] as const) {
+    test(`keeps the ${control} target when Shift expands the entire gap`, async () => {
+      const { cleanup, window } = installDom();
+      const partial = parseSinglePartialFile(
+        '--- a/file.txt\n+++ b/file.txt\n@@ -1 +1 @@\n-a\n+A\n@@ -5 +5 @@\n-b\n+B\n'
+      );
+      const fileContainer = document.createElement('div');
+      const deferred = createDeferred<FileDiffLoadedFiles>();
+      const instance = new TestFileDiff({
+        diffStyle: 'unified',
+        expansionLineCount: chunk,
+        loadDiffFiles: () => deferred.promise,
+      });
+      try {
+        instance.render({ fileContainer, fileDiff: partial });
+        await waitForSyntheticBottomSeparator(
+          fileContainer,
+          partial.hunks.length
+        );
+        const target = fileContainer.shadowRoot?.querySelector(
+          `[data-gutter] [data-expand-index="1"] ${selector}`
+        );
+        assertDefined(target, 'expected a middle separator control');
+        target.dispatchEvent(
+          new window.MouseEvent('click', {
+            bubbles: true,
+            composed: true,
+            shiftKey: true,
+          })
+        );
+        expect(instance.getPendingSeparatorForTest()).toEqual({
+          hunkIndex: 1,
+          control,
+        });
+        // A pending click must not block a programmatic expansion.
+        instance.expandHunk(2, 'up', 1);
+        expect(instance.getExpandedHunkForTest(2).fromStart).toBe(1);
+        deferred.resolve({
+          oldFile: { name: 'file.txt', contents: 'a\n2\n3\n4\nb\n6\n' },
+          newFile: { name: 'file.txt', contents: 'A\n2\n3\n4\nB\n6\n' },
+        });
+        await instance.getPendingFileLoadPromiseForTest();
+        expect(instance.getPendingSeparatorForTest()).toBeUndefined();
+      } finally {
+        instance.cleanUp();
+        cleanup();
+      }
+    });
+  }
 
   test('expandHunk hydrates once and preserves expansion state changes made while loading', async () => {
     const { cleanup } = installDom();

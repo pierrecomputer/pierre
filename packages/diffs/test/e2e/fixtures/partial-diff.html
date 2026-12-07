@@ -20,6 +20,7 @@
       import {
         CodeView,
         FileDiff,
+        cloneFileDiffMetadata,
         parseDiffFromFile,
         parsePatchFiles,
       } from '/dist/index.js';
@@ -53,14 +54,37 @@
             { throwOnError: true }
           )[0].files[0];
 
+      const items = [{ id: 'partial', type: 'diff', fileDiff }];
+      if (params.has('second')) {
+        const second = cloneFileDiffMetadata(fileDiff);
+        second.name = 'second.txt';
+        items.push({ id: 'second', type: 'diff', fileDiff: second });
+      }
+
       const options = {
         disableFileHeader: true,
-        diffStyle: 'unified',
+        diffStyle: params.has('split') ? 'split' : 'unified',
+        // Split view hides the duplicate controls by default. Expose the
+        // built-in buttons in both gutters for cross-column clicks.
+        unsafeCSS: params.has('split')
+          ? `
+            [data-additions] [data-gutter] [data-separator-wrapper] { display: grid; }
+            [data-additions] [data-gutter] [data-expand-up],
+            [data-additions] [data-gutter] [data-expand-down] { display: flex; }
+          `
+          : undefined,
         hunkSeparators: 'line-info',
         // A gap that fits in one chunk offers the both-directions icon.
         expansionLineCount: params.has('single') ? 14 : 5,
-        loadDiffFiles() {
+        loadDiffFiles({ name }) {
           calls.value++;
+          // The second file can finish while the first still waits for a button.
+          if (name === 'second.txt') {
+            return Promise.resolve({
+              oldFile: { ...oldFile, name },
+              newFile: { ...newFile, name },
+            });
+          }
           succeed.disabled = fail.disabled = false;
           return new Promise((resolve, reject) => {
             succeed.onclick = () => resolve({ oldFile, newFile });
@@ -71,9 +95,14 @@
       if (params.get('view') === 'CodeView') {
         const view = new CodeView(options);
         view.setup(root);
-        view.setItems([{ id: 'partial', type: 'diff', fileDiff }]);
+        view.setItems(items);
       } else {
-        new FileDiff(options).render({ fileDiff, containerWrapper: root });
+        for (const item of items) {
+          new FileDiff(options).render({
+            fileDiff: item.fileDiff,
+            containerWrapper: root,
+          });
+        }
       }
     </script>
   </body>

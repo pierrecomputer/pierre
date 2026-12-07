@@ -122,6 +122,7 @@ import { finishEditSessionForDiff } from '../utils/editSessionHunks';
 import { getDiffFileInput } from '../utils/getDiffFileInput';
 import { getDiffHunksRendererOptions } from '../utils/getDiffHunksRendererOptions';
 import { getFiletypeFromFileName } from '../utils/getFiletypeFromFileName';
+import type { HunkExpansionControl } from '../utils/getHunkExpansionControl';
 import { getLineAnnotationName } from '../utils/getLineAnnotationName';
 import { getLineIndexForDiff } from '../utils/getLineIndexForDiff';
 import { getOrCreateCodeNode } from '../utils/getOrCreateCodeNode';
@@ -310,6 +311,7 @@ interface ColumnElements {
 interface PendingFileLoad {
   fileDiff: FileDiffMetadata;
   promise: Promise<void>;
+  separator?: { hunkIndex: number; control: HunkExpansionControl };
 }
 
 // The wait before an editor may attach to the input diff: hydration of a
@@ -1136,9 +1138,28 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
   public handleExpandHunk = (
     hunkIndex: number,
     direction: ExpansionDirections,
-    expansionLineCountOverride?: number
+    expansionLineCountOverride?: number,
+    control: HunkExpansionControl = direction
   ): void => {
+    const fileDiff = this.getInputDiff();
+    if (typeof this.options.hunkSeparators === 'function') {
+      this.expandHunk(hunkIndex, direction, expansionLineCountOverride);
+      return;
+    }
+    if (
+      this.pendingFiles?.separator != null &&
+      this.pendingFiles.fileDiff === fileDiff
+    ) {
+      return;
+    }
     this.expandHunk(hunkIndex, direction, expansionLineCountOverride);
+
+    // A click may start a load or join one started by Edit. Keep its target
+    // on that request so settling or replacing it also releases the guard.
+    const pending = this.pendingFiles;
+    if (pending != null && pending.fileDiff === fileDiff) {
+      pending.separator = { hunkIndex, control };
+    }
   };
 
   public expandHunk = (
