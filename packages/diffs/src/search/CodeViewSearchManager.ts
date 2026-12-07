@@ -1065,8 +1065,7 @@ export class CodeViewSearchManager<LAnnotation, Caret> {
         ? pendingNavigation
         : 'jump';
     const picksMatch = pending === 'jump' || pending === 'select';
-    // A replace leaves an empty match at the end of the inserted text. The
-    // next match is the first one after it.
+    // After Replace, the collapsed match marks the end of the inserted text.
     const replacementEnd =
       current != null &&
       current.itemId === scope?.itemId &&
@@ -1077,12 +1076,14 @@ export class CodeViewSearchManager<LAnnotation, Caret> {
     if (picksMatch && scan != null) {
       if (replacementEnd != null) {
         const position = this.getItemPosition(replacementEnd.itemId);
+        // A later batch may contain a match after the replacement.
         if (position != null && !scan.isItemPending(position)) {
-          jumpTarget = scan.getFirstMatchAtOrAfter(
-            position,
-            replacementEnd.lineNumber,
-            replacementEnd.endCharacter
-          );
+          jumpTarget =
+            scan.getFirstMatchAtOrAfter(
+              position,
+              replacementEnd.lineNumber,
+              replacementEnd.endCharacter
+            ) ?? matches[0];
         }
       } else {
         jumpTarget = this.getStartingMatch(scan);

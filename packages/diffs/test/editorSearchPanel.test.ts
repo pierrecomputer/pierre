@@ -737,6 +737,10 @@ function mountReplaceHost(contents: string): ReplaceHostHarness {
           return index;
         }
       }
+      if (selection[0] === selection[1] && matches.length > 0) {
+        scrollToMatch(matches[0]);
+        return 0;
+      }
       return undefined;
     },
     onClose: () => {},
@@ -1032,9 +1036,11 @@ describe('replace progression through the search panel', () => {
 
       pressKey(host.replaceInput, 'Enter');
       expect(host.textDocument.getText()).toBe('ashash elm ashash');
-      expect(host.scrolled.at(-1)).toEqual([17, 17]);
-      // Nothing remains at or after the caret: the panel shows a bare count.
-      expect(host.matchesLabel()).toBe('4 results');
+      expect(host.scrolled.slice(-2)).toEqual([
+        [17, 17],
+        [0, 3],
+      ]);
+      expect(host.matchesLabel()).toBe('1/4');
     } finally {
       host.dispose();
     }
@@ -1054,7 +1060,7 @@ describe('replace progression through the search panel', () => {
       pressKey(host.replaceInput, 'Enter'); // 'ashash elm ash', caret past [3, 6]
       pressKey(host.replaceInput, 'Enter'); // 'ashash elm ashash', caret at doc end
 
-      pressKey(host.replaceInput, 'Enter'); // wraps: replaces [0, 3] again
+      pressKey(host.replaceInput, 'Enter'); // replaces [0, 3] again
 
       expect(host.textDocument.getText()).toBe('ashashash elm ashash');
       expect(host.scrolled).toEqual([
@@ -1062,7 +1068,7 @@ describe('replace progression through the search panel', () => {
         [6, 6],
         [11, 14],
         [17, 17],
-        [0, 3], // the wrap target selected by the third replace
+        [0, 3], // the second replace wraps here
         [6, 6],
         [6, 9],
       ]);

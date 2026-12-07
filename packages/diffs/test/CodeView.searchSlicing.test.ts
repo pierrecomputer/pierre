@@ -375,6 +375,30 @@ describe('CodeView sliced find', () => {
     );
   });
 
+  test('Replace waits for a later batch before wrapping within the editor', async () => {
+    const gap = `${'x'.repeat(80)}\n`.repeat(2000);
+    await withViewer(
+      [fileItem('edit', `target target\n${gap}target`, true)],
+      async ({ viewer, root, states, finish }) => {
+        viewer.openSearch({ query: 'target', scope: { itemId: 'edit' } });
+        await finish();
+        pressSearchEnter(root);
+        expect(label(root)).toBe('2/3');
+        fillReplace(root, 'new');
+        replaceFromPanel(root);
+        expect(states.at(-1)?.searching).toBe(true);
+        await finish();
+        expect(label(root)).toBe('2/2');
+        replaceFromPanel(root);
+        await finish();
+        expect(label(root)).toBe('1/1');
+        expect(viewer.getEditor('edit')!.getText()).toBe(
+          `target new\n${gap}new`
+        );
+      }
+    );
+  });
+
   test('next before replacement results keeps the next-after-anchor jump', async () => {
     await withViewer(
       [fileItem('edit', undefined, true)],
