@@ -26,7 +26,7 @@ import {
   PATH_STORE_CHILD_INDEX_CHUNK_THRESHOLD_EXTERNAL,
   rebuildVisibleChildChunks,
 } from './child-index';
-import { validateDirectChildAdds } from './child-page';
+import { validateChildPage } from './child-page';
 import {
   cleanupPathStoreState,
   hasActiveCleanupBlockingLoads,
@@ -1235,26 +1235,25 @@ export class PathStore {
     directoryPath: string,
     patch: PathStoreChildPatch
   ): void {
-    // The validation store accepts paths outside the subtree as new roots.
-    for (const operation of patch.operations) {
-      assertOperationTargetsDirectory(directoryPath, operation);
-    }
-
     if (
-      this.#state.snapshot.options.sort === 'default' &&
-      validateDirectChildAdds(directoryPath, patch.operations, (path) => {
-        const id = findNodeId(this.#state, path);
-        if (id == null) {
-          return null;
+      validateChildPage(
+        directoryPath,
+        patch.operations,
+        this.#state.snapshot.options.sort,
+        (path) => {
+          const id = findNodeId(this.#state, path);
+          if (id == null) {
+            return null;
+          }
+          const node = requireNode(this.#state, id);
+          if (!isDirectoryNode(node)) {
+            return 'file';
+          }
+          return hasNodeFlag(node, PATH_STORE_NODE_FLAG_EXPLICIT)
+            ? 'directory'
+            : 'implicit-directory';
         }
-        const node = requireNode(this.#state, id);
-        if (!isDirectoryNode(node)) {
-          return 'file';
-        }
-        return hasNodeFlag(node, PATH_STORE_NODE_FLAG_EXPLICIT)
-          ? 'directory'
-          : 'implicit-directory';
-      })
+      )
     ) {
       return;
     }
@@ -1294,36 +1293,5 @@ function forEachMutation(
     if (pending != null && pending.size > 0) {
       flushChildOrder(state, pending);
     }
-  }
-}
-
-function assertOperationTargetsDirectory(
-  directoryPath: string,
-  operation: PathStoreOperation
-): void {
-  switch (operation.type) {
-    case 'add':
-    case 'remove':
-      if (
-        !operation.path.startsWith(directoryPath) ||
-        operation.path === directoryPath
-      ) {
-        throw new Error(
-          `Child patch operation must stay within ${directoryPath}: "${operation.path}"`
-        );
-      }
-      break;
-    case 'move':
-      if (
-        !operation.from.startsWith(directoryPath) ||
-        !operation.to.startsWith(directoryPath) ||
-        operation.from === directoryPath ||
-        operation.to === directoryPath
-      ) {
-        throw new Error(
-          `Child patch move must stay within ${directoryPath}: "${operation.from}" -> "${operation.to}"`
-        );
-      }
-      break;
   }
 }

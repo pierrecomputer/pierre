@@ -11,6 +11,7 @@ import {
   preparePathEntries,
   preparePaths,
   preparePresortedInput,
+  validateChildPage,
 } from '@pierre/path-store';
 import type {
   PathStoreAddEvent,
@@ -1384,20 +1385,28 @@ export class PathStore {
     }
 
     const directoryPath = this.#materializePath(id);
-    // The validation store accepts new roots, so check the scope of every
-    // operation before making any edits to the live subtree.
-    for (const operation of patch.operations) {
-      assertOperationTargetsDirectory(directoryPath, operation);
+    const validated = validateChildPage(
+      directoryPath,
+      patch.operations,
+      this.#options.sort,
+      (path) => {
+        const child = this.#lookup(path);
+        if (child === -1) return null;
+        if (!this.#isDir(child)) return 'file';
+        return (this.#meta(child) & FLAG_EXPLICIT) !== 0
+          ? 'directory'
+          : 'implicit-directory';
+      }
+    );
+    if (!validated) {
+      const validationStore = new PathStore({
+        module: this.#module,
+        paths: this.list(directoryPath),
+        presorted: true,
+        sort: this.#options.sort,
+      });
+      validationStore.batch(patch.operations);
     }
-    // Validate against a throwaway subtree store first so the live store
-    // stays atomic when a later operation would fail.
-    const validationStore = new PathStore({
-      module: this.#module,
-      paths: this.list(directoryPath),
-      presorted: true,
-      sort: this.#options.sort,
-    });
-    validationStore.batch(patch.operations);
 
     const previousVisibleCount = this.getVisibleCount();
     const childEvents: PathStoreSemanticEvent[] = [];
@@ -1719,36 +1728,5 @@ export class PathStore {
       }
     }
     return { collapsedPaths, expandedPaths };
-  }
-}
-
-function assertOperationTargetsDirectory(
-  directoryPath: string,
-  operation: PathStoreOperation
-): void {
-  switch (operation.type) {
-    case 'add':
-    case 'remove':
-      if (
-        !operation.path.startsWith(directoryPath) ||
-        operation.path === directoryPath
-      ) {
-        throw new Error(
-          `Child patch operation must stay within ${directoryPath}: "${operation.path}"`
-        );
-      }
-      break;
-    case 'move':
-      if (
-        !operation.from.startsWith(directoryPath) ||
-        !operation.to.startsWith(directoryPath) ||
-        operation.from === directoryPath ||
-        operation.to === directoryPath
-      ) {
-        throw new Error(
-          `Child patch move must stay within ${directoryPath}: "${operation.from}" -> "${operation.to}"`
-        );
-      }
-      break;
   }
 }
