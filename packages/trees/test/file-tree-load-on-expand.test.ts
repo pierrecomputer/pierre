@@ -164,6 +164,44 @@ for (const engine of [undefined, wasmEngine]) {
       model.cleanUp();
     });
 
+    for (const batched of [false, true]) {
+      test(`restores implicit ancestors after a delayed ${batched ? 'batch' : 'add'}`, async () => {
+        const FileTree = await loadFileTree();
+        const changes: string[] = [];
+        const requests: string[] = [];
+        const model = new FileTree({
+          ...options,
+          preparedInput: preparePresortedFileTreeInput(['README.md']),
+          unloadedDirectories: [],
+          onExpandedChange: (path) => changes.push(path),
+        });
+        model.loadOnExpand((path) => {
+          requests.push(path);
+          return Promise.resolve({ paths: [] });
+        });
+        const open = ['src/', 'src/lib/'];
+        model.setExpandedPaths(batched ? [...open].reverse() : open);
+        await Promise.resolve();
+        const path = batched ? 'src/lib/generated/' : 'src/lib/file.ts';
+        if (batched) {
+          model.batch([
+            { type: 'add', path: 'src-old/other.ts' },
+            { type: 'add', path },
+          ]);
+        } else {
+          model.add(path);
+        }
+        await Promise.resolve();
+        expect(model.getExpandedPaths()).toEqual(open);
+        expect(model.getVisibleRows(0, 5).map((row) => row.path)).toContain(
+          path
+        );
+        expect(changes).toEqual([]);
+        expect(requests).toEqual([]);
+        model.cleanUp();
+      });
+    }
+
     test('marking folders unloaded during search respects saved expansion', async () => {
       const FileTree = await loadFileTree();
       const model = new FileTree({

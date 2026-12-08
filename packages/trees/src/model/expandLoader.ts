@@ -35,11 +35,12 @@ export class ExpandLoader {
   public restore(paths: readonly string[]): void {
     this.#pending.clear();
     const store = this.host.store();
+    const missing: string[] = [];
     for (const path of paths) {
       if (path === '') continue;
       const info = store.getPathInfo(path);
       if (info == null) {
-        this.#pending.add(path.endsWith('/') ? path : path + '/');
+        missing.push(path.endsWith('/') ? path : path + '/');
       } else if (info.kind === 'directory') {
         const state = store.getDirectoryLoadState(info.path);
         // A reopened nested path may represent a failed parent even when
@@ -52,6 +53,9 @@ export class ExpandLoader {
         }
       }
     }
+    // One add can create a whole chain. Restore parents before children so
+    // each child is visible when wake reaches it, regardless of input order.
+    for (const path of missing.sort()) this.#pending.add(path);
     this.wake();
   }
 
@@ -94,7 +98,10 @@ export class ExpandLoader {
     if (this.#pending.size === 0 && this.#cursors.size === 0) return;
     for (const edit of edits) {
       if (edit.operation === 'add') {
-        if (this.#pending.has(edit.path)) this.wake();
+        if (this.#queued || this.#pending.size === 0) continue;
+        if (this.#addsPendingPath(edit.path, edit.affectedNodeIds.length)) {
+          this.wake();
+        }
       } else if (edit.operation === 'move' || edit.operation === 'remove') {
         for (const path of this.#pending) {
           if (remapPathThroughMutation(path, edit) !== path)
@@ -108,6 +115,19 @@ export class ExpandLoader {
         }
       }
     }
+  }
+
+  // An add affects the leaf and any directories it implicitly creates.
+  // Existing parents need no lookup, including for direct-child pages.
+  #addsPendingPath(path: string, count: number): boolean {
+    if (this.#pending.has(path)) return true;
+    for (let i = 1; i < count; i++) {
+      const slash = path.lastIndexOf('/', path.length - 2);
+      if (slash < 0) break;
+      path = path.slice(0, slash + 1);
+      if (this.#pending.has(path)) return true;
+    }
+    return false;
   }
 
   // Defer starts until the triggering model update has finished notifying
