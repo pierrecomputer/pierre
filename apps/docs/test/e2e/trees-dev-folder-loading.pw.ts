@@ -1,27 +1,50 @@
 import { expect, test } from '@playwright/test';
 
+test('changing the engine query resets the demo during a folder load', async ({
+  page,
+}) => {
+  await page.goto('/trees-dev/folder-loading?engine=wasm');
+  const src = page.locator('button[data-type="item"][data-item-path="src/"]');
+  await src.click();
+  await expect(page.getByText('Page 2 paused')).toBeVisible();
+
+  // Change the query without reloading the document, as the sidebar does.
+  await page.evaluate(() =>
+    window.history.replaceState(null, '', window.location.pathname)
+  );
+  await expect(page.getByText('0 requests', { exact: true })).toBeVisible();
+  await expect(src).toHaveAttribute('aria-expanded', 'false');
+  await src.click();
+  await expect(page.getByText('Page 2 paused')).toBeVisible();
+});
+
 for (const engine of ['JS', 'Wasm']) {
   for (const workload of ['idle', 'streaming']) {
     test(`${engine} navigates a partial folder while ${workload}`, async ({
       page,
     }) => {
-      await page.goto('/trees-dev/folder-loading');
       const row = (path: string) =>
         page.locator(`button[data-type="item"][data-item-path="${path}"]`);
-      await expect(row('src/')).toBeVisible();
       if (engine === 'Wasm') {
         // A silent fallback would turn this into a second JS measurement.
-        await page.evaluate(() => {
+        await page.addInitScript(() => {
           WebAssembly.Instance = new Proxy(WebAssembly.Instance, {
             construct(target, args) {
-              const instance = Reflect.construct(target, args);
+              const instance = Reflect.construct(
+                target,
+                args
+              ) as WebAssembly.Instance;
               if ('ingest' in instance.exports)
                 performance.mark('trees:wasm-instance');
               return instance;
             },
           });
         });
-        await page.getByLabel('Store engine').selectOption(engine);
+      }
+      await page.goto(
+        '/trees-dev/folder-loading' + (engine === 'Wasm' ? '?engine=wasm' : '')
+      );
+      if (engine === 'Wasm') {
         await page.waitForFunction(
           () => performance.getEntriesByName('trees:wasm-instance').length > 0
         );
