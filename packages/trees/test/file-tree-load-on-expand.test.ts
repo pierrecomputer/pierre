@@ -164,6 +164,38 @@ for (const engine of [undefined, wasmEngine]) {
       model.cleanUp();
     });
 
+    test('marking folders unloaded during search respects saved expansion', async () => {
+      const FileTree = await loadFileTree();
+      const model = new FileTree({
+        ...options,
+        unloadedDirectories: [],
+        initialExpandedPaths: ['src/'],
+      });
+      const requests: string[] = [];
+      model.loadOnExpand((path) => {
+        requests.push(path);
+        return Promise.resolve({ paths: [path + 'a.ts'] });
+      });
+
+      model.setSearch('tmp');
+      expect(model.getVisibleRows(0, 0)[0]).toMatchObject({
+        path: 'tmp/',
+        isExpanded: true,
+      });
+      model.markDirectoryUnloaded('src/');
+      model.markDirectoryUnloaded('tmp/');
+      await Bun.sleep(0);
+      expect(requests).toEqual([]);
+
+      model.closeSearch();
+      await Bun.sleep(0);
+      expect(requests).toEqual(['src/']);
+      expect(model.getDirectoryLoadState('src/')).toBe('loaded');
+      expect(model.getDirectoryLoadState('tmp/')).toBe('unloaded');
+      expect(model.getExpandedPaths()).toEqual(['src/']);
+      model.cleanUp();
+    });
+
     for (const searching of [false, true]) {
       test(`loads a newly published default-open child${searching ? ' after search ends' : ''}`, async () => {
         const FileTree = await loadFileTree();

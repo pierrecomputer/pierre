@@ -7,6 +7,7 @@ import type { FileTreeChildLoad, FileTreeChildLoader } from './publicTypes';
 interface LoaderHost {
   store(): FileTreeStore;
   filtering(): boolean;
+  isExpanded(path: string): boolean;
   begin(path: string): FileTreeChildLoad;
 }
 
@@ -69,7 +70,7 @@ export class ExpandLoader {
   public changed(event: PathStoreEvent): void {
     if (event.operation === 'mark-directory-unloaded') {
       this.#cursors.delete(event.path);
-      if (!this.host.filtering() && this.host.store().isExpanded(event.path)) {
+      if (this.host.isExpanded(event.path)) {
         this.toggle(event.path, true);
       }
       return;

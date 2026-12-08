@@ -182,7 +182,7 @@ export class FileTreeController
   #searchMatchPathSet = new Set<string>();
   #searchMatchingPaths: readonly string[] = [];
   #searchMode: FileTreeSearchMode;
-  #searchPreviousExpandedPaths: readonly string[] | null = null;
+  #searchPreviousExpandedPaths = new Set<string>();
   #searchValue: string | null = null;
   #searchVisiblePathSet: Set<string> | null = null;
   #searchVisibleIndexByPath: Map<string, number> | null = null;
@@ -438,6 +438,7 @@ export class FileTreeController
       {
         store: () => this.#store,
         filtering: () => Boolean(this.#searchValue),
+        isExpanded: (path) => this.#isExpandedForLoad(path),
         begin: (path) => this.beginChildLoad(path),
       },
       loader
@@ -457,16 +458,19 @@ export class FileTreeController
     };
   }
 
-  // Only check unloaded folders. During search, use the saved intent, not
-  // the temporary expansion used to reveal matching rows.
+  // Search temporarily changes which rows are open. Schedule loads from
+  // the expansion that will be restored when search ends.
+  #isExpandedForLoad(path: string): boolean {
+    return this.#searchValue
+      ? this.#searchPreviousExpandedPaths.has(path)
+      : this.#store.isExpanded(path);
+  }
+
   #loadInitiallyExpanded(): void {
     if (this.#expandLoader == null) return;
-    const saved = this.#searchValue
-      ? new Set(this.#searchPreviousExpandedPaths)
-      : null;
     const open = this.#store
       .getUnloadedDirectories()
-      .filter((path) => saved?.has(path) ?? this.#store.isExpanded(path));
+      .filter((path) => this.#isExpandedForLoad(path));
     this.#expandLoader.restore(open);
   }
 
@@ -493,7 +497,7 @@ export class FileTreeController
   }
 
   public getExpandedPaths(): readonly string[] {
-    if (this.#searchValue && this.#searchPreviousExpandedPaths != null) {
+    if (this.#searchValue) {
       return [...this.#searchPreviousExpandedPaths];
     }
     return this.#getExpandedDirectoryPaths();
@@ -512,10 +516,11 @@ export class FileTreeController
       }
     }
     if (this.#searchValue) {
-      if (arePathSetsEqual(expanded, this.#searchPreviousExpandedPaths ?? [])) {
+      const pathsToRestore = [...expanded];
+      if (arePathSetsEqual(this.#searchPreviousExpandedPaths, pathsToRestore)) {
         return;
       }
-      this.#searchPreviousExpandedPaths = [...expanded].sort();
+      this.#searchPreviousExpandedPaths = new Set(pathsToRestore.sort());
     } else if (!this.#setExpandedPaths(expanded)) {
       return;
     }
@@ -1348,7 +1353,9 @@ export class FileTreeController
     }
     // Closing an active search should restore the new store's expansion.
     if (this.#searchValue != null) {
-      this.#searchPreviousExpandedPaths = this.#getExpandedDirectoryPaths();
+      this.#searchPreviousExpandedPaths = new Set(
+        this.#getExpandedDirectoryPaths()
+      );
     }
     this.#rebuildVisibleProjection(
       this.#refreshSearchAfterMutation(previousFocusedPath),
@@ -1717,7 +1724,7 @@ export class FileTreeController
   }
 
   #restoreSearchExpandedPaths(keepSelectedOpen: boolean): void {
-    const expandedPaths = new Set(this.#searchPreviousExpandedPaths ?? []);
+    const expandedPaths = new Set(this.#searchPreviousExpandedPaths);
     if (keepSelectedOpen) {
       for (const selectedPath of this.#selectedPaths) {
         for (const ancestorPath of getAncestorDirectoryPaths(selectedPath)) {
@@ -1848,7 +1855,9 @@ export class FileTreeController
 
     // An open but empty search field still allows ordinary folder toggles.
     if (!previousSearch) {
-      this.#searchPreviousExpandedPaths = this.#getExpandedDirectoryPaths();
+      this.#searchPreviousExpandedPaths = new Set(
+        this.#getExpandedDirectoryPaths()
+      );
     }
 
     this.#searchValue = normalizedValue;
@@ -1856,7 +1865,7 @@ export class FileTreeController
     if (normalizedValue == null) {
       this.#searchCollapsedOverrides.clear();
       this.#restoreSearchExpandedPaths(true);
-      this.#searchPreviousExpandedPaths = null;
+      this.#searchPreviousExpandedPaths.clear();
       this.#searchMatchPathSet.clear();
       this.#searchMatchingPaths = [];
       this.#searchVisiblePathSet = null;
@@ -1948,7 +1957,7 @@ export class FileTreeController
     this.#searchVisiblePathSet = searchVisiblePathSet;
     const expandedPaths =
       this.#searchMode === 'expand-matches'
-        ? new Set(this.#searchPreviousExpandedPaths ?? [])
+        ? new Set(this.#searchPreviousExpandedPaths)
         : new Set<string>();
 
     for (const matchingPath of matchingPaths) {
@@ -2156,9 +2165,9 @@ export class FileTreeController
       return next;
     };
     this.#searchCollapsedOverrides = remap(this.#searchCollapsedOverrides);
-    this.#searchPreviousExpandedPaths = [
-      ...remap(this.#searchPreviousExpandedPaths ?? []),
-    ].sort();
+    this.#searchPreviousExpandedPaths = new Set(
+      [...remap(this.#searchPreviousExpandedPaths)].sort()
+    );
   }
 
   #applyMutationState(
