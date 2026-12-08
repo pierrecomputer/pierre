@@ -7,7 +7,7 @@ import {
 import { FileTree, useFileTree } from '@pierre/trees/react';
 import { useEffect, useRef, useState } from 'react';
 
-import { useDemoInput } from '../_lib/useDemoInput';
+import { useDemoEngineMode, useDemoInput } from '../_lib/useDemoInput';
 
 const paths = prepareFileTreeInput(['src/', 'vendor/', 'README.md']).paths;
 const folders = {
@@ -20,6 +20,7 @@ type Stage = 'Ready' | 'Page 2 paused' | 'Page 2 failed' | 'Complete';
 const streamSize = 16384;
 
 export function FolderLoadingDemo() {
+  const engineMode = useDemoEngineMode();
   return (
     <section className="mx-auto w-full max-w-xl space-y-4 p-4">
       <h1 className="text-lg font-semibold">Folder loading</h1>
@@ -27,7 +28,7 @@ export function FolderLoadingDemo() {
         Open <code>src/</code> and navigate the first page. Close the folder
         before releasing the second page, or fail it and retry.
       </p>
-      <FolderExample />
+      <FolderExample key={engineMode} />
     </section>
   );
 }
