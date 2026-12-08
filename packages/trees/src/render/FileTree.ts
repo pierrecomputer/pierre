@@ -45,6 +45,9 @@ import type {
   FileTreeMutationEventType,
   FileTreeMutationHandle,
   FileTreeOptions,
+  FileTreePathSource,
+  FileTreePathStream,
+  FileTreePathStreamOptions,
   FileTreePublicId,
   FileTreeRemoveOptions,
   FileTreeRenderOptions,
@@ -331,6 +334,14 @@ export class FileTree
     end: number
   ): readonly FileTreeVisibleRow[] {
     return this.#controller.getVisibleRows(start, end);
+  }
+
+  /** Stream ordered paths into the current model while keeping committed rows readable. */
+  public streamPaths(
+    source: FileTreePathSource,
+    options?: FileTreePathStreamOptions
+  ): FileTreePathStream {
+    return this.#controller.streamPaths(source, options);
   }
 
   /** Attach a caller-owned page source. Dispose the connection to stop automatic requests. */

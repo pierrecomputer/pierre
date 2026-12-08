@@ -39,6 +39,7 @@ import {
   isCanonicalDirectoryPath,
   toLowerCaseSearchPath,
 } from './pathHelpers';
+import { startPathStream } from './pathStream';
 import type {
   FileTreeBatchOperation,
   FileTreeChildLoad,
@@ -56,6 +57,9 @@ import type {
   FileTreeMutationEventForType,
   FileTreeMutationEventType,
   FileTreeMutationHandle,
+  FileTreePathSource,
+  FileTreePathStream,
+  FileTreePathStreamOptions,
   FileTreeRemoveOptions,
   FileTreeRenameEvent,
   FileTreeRenamingConfig,
@@ -149,6 +153,7 @@ export class FileTreeController
     'dragAndDrop' | 'engine' | 'paths' | 'preparedInput'
   >;
   readonly #childLoads = new ChildLoads();
+  #pathStream: FileTreePathStream | null = null;
   #expandLoader: ExpandLoader | null = null;
   readonly #engine: FileTreeEngineImpl;
   readonly #listeners = new Set<FileTreeControllerListener>();
@@ -259,6 +264,7 @@ export class FileTreeController
   public destroy(): void {
     this.#unsubscribe?.();
     this.#unsubscribe = null;
+    this.#pathStream?.cancel();
     this.#childLoads.clear();
     this.#expandLoader?.clear();
     this.#expandLoader = null;
@@ -427,6 +433,22 @@ export class FileTreeController
     }
 
     return this.#focusedPath ?? currentVisiblePaths[0] ?? null;
+  }
+
+  public streamPaths(
+    source: FileTreePathSource,
+    options?: FileTreePathStreamOptions
+  ): FileTreePathStream {
+    if (this.#unsubscribe == null) throw new Error('FileTree is not active');
+    if (this.#pathStream != null)
+      throw new Error('A path stream is already active');
+    if (typeof this.#baseOptions.sort === 'function')
+      throw new Error('Ordered path streams require the default sort');
+    const stream = startPathStream(this.#store, source, options?.after, () => {
+      if (this.#pathStream === stream) this.#pathStream = null;
+    });
+    this.#pathStream = stream;
+    return stream;
   }
 
   public loadOnExpand(loader: FileTreeChildLoader): FileTreeLoadConnection {
@@ -1328,6 +1350,8 @@ export class FileTreeController
     for (const path of options.unloadedDirectories ?? [])
       nextStore.markDirectoryUnloaded(path);
     this.#unsubscribe?.();
+    this.#unsubscribe = null;
+    this.#pathStream?.cancel();
     this.#childLoads.clear();
     this.#expandLoader?.clear();
     this.#store = nextStore;
@@ -2228,6 +2252,18 @@ export class FileTreeController
     return this.#store.on('*', (storeEvent) => {
       if (this.#suppressStoreNotifications) {
         return;
+      }
+      // A late listing must never undo a local delete or rename.
+      if (
+        this.#pathStream != null &&
+        (storeEvent.operation === 'remove' ||
+          storeEvent.operation === 'move' ||
+          (storeEvent.operation === 'batch' &&
+            storeEvent.events.some(
+              (edit) => edit.operation === 'remove' || edit.operation === 'move'
+            )))
+      ) {
+        this.#pathStream.cancel();
       }
       this.#expandLoader?.changed(storeEvent);
       const event = unwrapLoadBatch(storeEvent);
