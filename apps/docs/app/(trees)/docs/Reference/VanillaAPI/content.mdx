@@ -111,6 +111,34 @@ committed page. Beginning an active load returns the same handle. Pass
 reset or teardown. Late calls on an obsolete or finished handle return `false`.
 Closing a folder leaves the attempt active and later pages won't reopen it.
 
+#### Streaming ordered paths
+
+Use `model.streamPaths()` to add paths while the user navigates. The source
+returns an async iterable of path arrays sorted in Trees' default order
+(directories first, natural sibling order). Existing paths can be parents. The
+stream itself must be strictly ordered across chunks and add new entries. Custom
+sort functions are unsupported.
+
+```ts
+const run = model.streamPaths(async function* ({ signal, after }) {
+  for await (const chunk of readListing({ signal, after })) yield chunk;
+});
+const result = await run.done;
+```
+
+The model pulls one chunk at a time and publishes at most 128 paths per
+synchronous batch. Each chunk can contain up to 4,096 paths and 262,144 UTF-16
+code units. Paths may contain up to 256 nonempty segments. Each batch is
+validated before publication. A short chunk is readable before the next pull.
+
+`run.cancel()`, reset, teardown or a local removal or move stops the stream.
+Previously committed batches survive cancellation or failure. `done` resolves
+with `status` (complete, cancelled or error), `committed` and `lastPath`. An
+error result also contains `error`. Resume the same listing on the same tree
+with `model.streamPaths(source, { after: result.lastPath })`. The source must
+resume strictly after that entry. After reset or a conflicting edit, reconcile
+the tree and source before restarting. Only one path stream can be active.
+
 #### Fetching on expand
 
 Attach one page source with `model.loadOnExpand()` on the client. In React,

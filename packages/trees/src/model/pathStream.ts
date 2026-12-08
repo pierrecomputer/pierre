@@ -1,0 +1,144 @@
+import { comparePreparedPaths, parseInputPath } from '@pierre/path-store';
+
+import type { FileTreeStore } from './engine';
+import type {
+  FileTreePathSource,
+  FileTreePathStream,
+  FileTreePathStreamResult,
+} from './publicTypes';
+
+const COMMIT_PATHS = 128;
+const CHUNK_PATHS = 4096;
+const CHUNK_CHARACTERS = 256 * 1024;
+
+// Own only one bounded source chunk. Copy it before yielding so changes to
+// the producer's array cannot invalidate validation or the resume cursor.
+function readChunk(value: readonly string[]): string[] {
+  if (!Array.isArray(value) || value.length > CHUNK_PATHS) {
+    throw new Error('Expected a chunk of at most 4096 paths');
+  }
+  let remaining = CHUNK_CHARACTERS;
+  const paths: string[] = [];
+  for (const path of value) {
+    if (typeof path !== 'string' || path.length > remaining)
+      throw new Error('Invalid or oversized path chunk');
+    remaining -= path.length;
+    paths.push(path);
+  }
+  return paths;
+}
+
+// Ordinary batches can retain earlier writes on failure. Preflight each
+// commit against the live store and names created by this commit.
+function publish(store: FileTreeStore, paths: string[], after?: string): void {
+  let previous = after == null ? undefined : parseInputPath(after);
+  const names = new Map<string, 'directory' | 'file'>();
+  for (const path of paths) {
+    const entry = parseInputPath(path);
+    if (entry.segments.length > 256 || entry.segments.includes(''))
+      throw new Error(`Invalid stream path: "${path}"`);
+    if (previous != null && comparePreparedPaths(previous, entry) >= 0)
+      throw new Error(`Out-of-order stream path: "${path}"`);
+    previous = entry;
+    let prefix = '';
+    for (const [i, segment] of entry.segments.entries()) {
+      prefix += segment;
+      const leaf = i === entry.segments.length - 1;
+      const existing = names.get(prefix) ?? store.getPathInfo(prefix)?.kind;
+      if (existing === 'file' || (leaf && existing != null))
+        throw new Error(`Conflicting stream path: "${path}"`);
+      names.set(prefix, leaf && !entry.isDirectory ? 'file' : 'directory');
+      prefix += '/';
+    }
+  }
+  store.batch(paths.map((path) => ({ type: 'add', path })));
+}
+
+// Cancellation must also settle when next() never resolves. Remove the
+// abort listener after every pull instead of retaining one per source chunk.
+async function pull(
+  iterator: AsyncIterator<readonly string[]>,
+  signal: AbortSignal
+) {
+  let stop!: () => void;
+  try {
+    return await new Promise<IteratorResult<readonly string[]>>(
+      (resolve, reject) => {
+        stop = () => resolve({ done: true, value: undefined });
+        signal.addEventListener('abort', stop, { once: true });
+        void Promise.resolve(iterator.next()).then(resolve, reject);
+      }
+    );
+  } finally {
+    signal.removeEventListener('abort', stop);
+  }
+}
+
+export function startPathStream(
+  store: FileTreeStore,
+  source: FileTreePathSource,
+  after: string | undefined,
+  release: () => void
+): FileTreePathStream {
+  const abort = new AbortController();
+  const { signal } = abort;
+  let settled = false;
+  let lastPath = after;
+  let committed = 0;
+
+  // Defer calling the source until the controller has registered the run.
+  const done = Promise.resolve().then(
+    async (): Promise<FileTreePathStreamResult> => {
+      let iterator: AsyncIterator<readonly string[]> | undefined;
+      try {
+        if (after != null && store.getPathInfo(after)?.path !== after)
+          throw new Error('Resume path is absent from this tree');
+        if (!signal.aborted)
+          iterator = source({ after, signal })[Symbol.asyncIterator]();
+        while (iterator != null && !signal.aborted) {
+          const item = await pull(iterator, signal);
+          if (signal.aborted) break;
+          if (item.done === true)
+            return { status: 'complete', committed, lastPath };
+          const chunk = readChunk(item.value);
+          // Yield even for empty chunks from an immediately ready source.
+          for (
+            let offset = 0;
+            offset < Math.max(1, chunk.length);
+            offset += COMMIT_PATHS
+          ) {
+            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+            if (signal.aborted || chunk.length === 0) break;
+            const page = chunk.slice(offset, offset + COMMIT_PATHS);
+            publish(store, page, lastPath);
+            committed += page.length;
+            lastPath = page[page.length - 1];
+          }
+        }
+      } catch (error) {
+        if (!signal.aborted) {
+          abort.abort();
+          return { status: 'error', error, committed, lastPath };
+        }
+      } finally {
+        settled = true;
+        release();
+        if (signal.aborted && iterator != null) {
+          // Best effort. A stalled async generator can also block return().
+          void Promise.resolve()
+            .then(() => iterator?.return?.())
+            .catch(() => {});
+        }
+      }
+      return { status: 'cancelled', committed, lastPath };
+    }
+  );
+  return {
+    done,
+    cancel() {
+      if (settled || signal.aborted) return;
+      release();
+      abort.abort();
+    },
+  };
+}

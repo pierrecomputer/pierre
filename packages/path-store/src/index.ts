@@ -22,7 +22,12 @@ export {
   unescapePath,
   type PresortedPathBytes,
 } from './path-bytes';
-export { compareSegmentSortKeys, createSegmentSortKey } from './sort';
+export { parseInputPath } from './path';
+export {
+  comparePreparedPaths,
+  compareSegmentSortKeys,
+  createSegmentSortKey,
+} from './sort';
 export type { SegmentSortKey } from './internal-types';
 export type {
   PathStoreAddEvent,

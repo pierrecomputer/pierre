@@ -140,6 +140,30 @@ export type FileTreeChildLoader = (
   request: { cursor?: string; signal: AbortSignal }
 ) => Promise<FileTreeChildPageResult>;
 
+export interface FileTreePathStreamOptions {
+  /** The last committed path from an earlier run of this ordered source. */
+  after?: string;
+}
+
+export type FileTreePathSource = (
+  request: FileTreePathStreamOptions & {
+    signal: AbortSignal;
+  }
+) => AsyncIterable<readonly string[]>;
+
+export type FileTreePathStreamResult = {
+  committed: number;
+  lastPath: string | undefined;
+} & (
+  | { status: 'complete' | 'cancelled' }
+  | { status: 'error'; error: unknown }
+);
+
+export interface FileTreePathStream {
+  done: Promise<FileTreePathStreamResult>;
+  cancel(): void;
+}
+
 export interface FileTreeLoadConnection {
   retry(path: FileTreePublicId): void;
   dispose(): void;
