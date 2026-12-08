@@ -101,6 +101,11 @@ const setScrollTop = async (page: Page, scrollTop: number): Promise<void> => {
   await nextFrames(page);
 };
 
+const waitForScrollToSettle = (page: Page) =>
+  expect(page.locator('[data-file-tree-virtualized-list]')).not.toHaveAttribute(
+    'data-is-scrolling'
+  );
+
 const focusStickyPath = async (page: Page, path: string): Promise<void> => {
   await page.evaluate((nextPath) => {
     return window.__stickyKeyboardNavigationProbe?.focusStickyPath(nextPath);
@@ -226,7 +231,7 @@ const prepareRowReplacement = async (page: Page) => {
   const replacement = page.locator(
     'button[data-item-path="a2/b2/c1/d2/file_12"]'
   );
-  await expect(source).toHaveCSS('pointer-events', 'auto');
+  await waitForScrollToSettle(page);
   const [x, y, height] = await source.evaluate((row) => {
     const box = row.getBoundingClientRect();
     return [box.x + box.width / 2, box.y + box.height / 2, box.height] as const;
@@ -242,6 +247,28 @@ const prepareRowReplacement = async (page: Page) => {
 };
 
 test.describe('sticky keyboard navigation fixture', () => {
+  test('blocks pointer hits on moving rows and accepts clicks after scrolling', async ({
+    page,
+  }) => {
+    const { source, x, y } = await prepareRowReplacement(page);
+    await source.focus();
+    const hitsRow = await source.evaluate(
+      (row, { x, y, top }) => {
+        window.__stickyKeyboardNavigationProbe!.setScrollTop(top);
+        const root = row.getRootNode() as ShadowRoot;
+        return (
+          root.elementFromPoint(x, y)?.closest('[data-type="item"]') != null
+        );
+      },
+      { x, y, top: syntheticBranchScrollTop + 1 }
+    );
+    expect(hitsRow).toBe(false);
+    await expect(source).toHaveAttribute('aria-selected', 'false');
+    await waitForScrollToSettle(page);
+    await page.mouse.click(x, y);
+    await expect(source).toHaveAttribute('aria-selected', 'true');
+  });
+
   for (const modifier of ['Control', 'Meta'] as const) {
     test(`${modifier}+Space cancels only its own row click`, async ({
       page,
@@ -340,7 +367,7 @@ test.describe('sticky keyboard navigation fixture', () => {
     await page.mouse.move(x, y);
     await page.mouse.down({ button: 'left' });
     await setScrollTop(page, jumpTop);
-    await expect(replacement).toHaveCSS('pointer-events', 'auto');
+    await waitForScrollToSettle(page);
     await page.mouse.up({ button: 'left' });
     await page.mouse.up({ button: 'middle' });
 
@@ -365,7 +392,7 @@ test.describe('sticky keyboard navigation fixture', () => {
 
     await source.click();
     await expect(replacement).toHaveAttribute('aria-selected', 'false');
-    await expect(replacement).toHaveCSS('pointer-events', 'auto');
+    await waitForScrollToSettle(page);
     await replacement.click();
     await expect(replacement).toHaveAttribute('aria-selected', 'true');
   });
@@ -422,7 +449,7 @@ test.describe('sticky keyboard navigation fixture', () => {
     const source = page.locator('button[data-item-path="a1/b2/c1/d2/file_12"]');
     const path = 'a2/b2/c1/d2/file_12';
     const target = page.locator(`button[data-item-path="${path}"]`);
-    await expect(source).toHaveCSS('pointer-events', 'auto');
+    await waitForScrollToSettle(page);
     const { x, y, height } = await source.evaluate((row) => {
       const box = row.getBoundingClientRect();
       return {
@@ -438,7 +465,7 @@ test.describe('sticky keyboard navigation fixture', () => {
     // the second branch lands at the same point under the mouse.
     await setScrollTop(page, syntheticBranchScrollTop + 255 * height);
     await expect(source).toHaveCount(0);
-    await expect(target).toHaveCSS('pointer-events', 'auto');
+    await waitForScrollToSettle(page);
     const trigger = page.locator('[data-type="context-menu-trigger"]');
     await expect
       .poll(

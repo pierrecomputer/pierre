@@ -815,8 +815,13 @@
     width: 100%;
     overflow-anchor: none;
 
-    &[data-is-scrolling] {
-      pointer-events: none;
+    /* Catch pointer hits above the moving rows. Changing pointer-events on the
+     * list itself would make every row inherit a new value on scroll start and end. */
+    &[data-is-scrolling]::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: 1;
     }
   }
 
