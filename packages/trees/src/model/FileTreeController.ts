@@ -563,6 +563,16 @@ export class FileTreeController
     }
 
     const boundedLength = boundedEnd - boundedStart + 1;
+    if (this.#searchVisibleIndices != null && !this.#hasFullProjection) {
+      return this.#searchVisibleIndices
+        .slice(boundedStart, boundedEnd + 1)
+        .map((rawIndex, offset) =>
+          this.#createVisibleRowFromContext(
+            this.#store.getVisibleRowContext(rawIndex)!,
+            boundedStart + offset
+          )
+        );
+    }
     if (
       this.#searchVisibleIndices == null &&
       !this.#hasFullProjection &&
@@ -1493,9 +1503,10 @@ export class FileTreeController
   }
 
   #createVisibleRowFromContext(
-    context: PathStoreVisibleRowContext | PathStoreVisibleAncestorRow
+    context: PathStoreVisibleRowContext | PathStoreVisibleAncestorRow,
+    visibleIndex = context.index
   ): FileTreeVisibleRow {
-    return this.#createVisibleRow(context.row, context.index, context.index, {
+    return this.#createVisibleRow(context.row, visibleIndex, context.index, {
       ancestorPaths: context.ancestorPaths,
       path: context.row.path,
       posInSet: context.posInSet,
@@ -1786,14 +1797,30 @@ export class FileTreeController
     const visiblePaths: string[] = [];
     const visibleIndexByPath = new Map<string, number>();
     const searchVisiblePathSet = this.#searchVisiblePathSet;
-    for (const [index, path] of currentVisiblePaths.entries()) {
-      if (searchVisiblePathSet?.has(path) !== true) {
-        continue;
+    // For a small filter, resolve just its candidates. Exact indexes omit
+    // collapsed children and nonterminal flattened segments as a full scan does.
+    if (!this.#hasFullProjection && searchVisiblePathSet != null) {
+      const pathsByIndex = new Map<number, string>();
+      for (const path of searchVisiblePathSet) {
+        const index = this.#store.getVisibleIndex(path);
+        if (index != null) pathsByIndex.set(index, path);
       }
+      for (const index of [...pathsByIndex.keys()].sort((a, b) => a - b)) {
+        const path = pathsByIndex.get(index)!;
+        visibleIndexByPath.set(path, visiblePaths.length);
+        visibleIndices.push(index);
+        visiblePaths.push(path);
+      }
+    } else {
+      for (const [index, path] of currentVisiblePaths.entries()) {
+        if (searchVisiblePathSet?.has(path) !== true) {
+          continue;
+        }
 
-      visibleIndexByPath.set(path, visiblePaths.length);
-      visibleIndices.push(index);
-      visiblePaths.push(path);
+        visibleIndexByPath.set(path, visiblePaths.length);
+        visibleIndices.push(index);
+        visiblePaths.push(path);
+      }
     }
 
     this.#searchVisibleIndices = visibleIndices;
@@ -1896,15 +1923,79 @@ export class FileTreeController
 
   // Recompute matches after the paths change, keeping focus on a surviving
   // match or a row that search has made visible.
-  #refreshSearchAfterMutation(fallback: string | null): string | null {
+  #refreshSearchAfterMutation(
+    fallback: string | null,
+    reuseMatches = false
+  ): string | null {
     if (this.#searchValue == null) return fallback;
     if (this.#searchValue === '') return this.#focusedPath;
-    const bestMatch = this.#refreshActiveSearchState();
+    const bestMatch = reuseMatches
+      ? (this.#searchMatchingPaths[0] ?? this.#focusedPath)
+      : this.#refreshActiveSearchState();
     const visibleMatches =
       this.#searchVisiblePathSet ?? this.#searchMatchPathSet;
     return this.#focusedPath != null && visibleMatches.has(this.#focusedPath)
       ? this.#focusedPath
       : bestMatch;
+  }
+
+  // Ordinary file additions leave existing file matches intact. Directory
+  // edits can change which entries list() returns and need the full search.
+  #extendSearch(event: PathStoreEvent): boolean {
+    const query = this.#searchValue;
+    if (
+      !query ||
+      this.#searchCollapsedOverrides.size > 0 ||
+      this.#searchMatchingPaths.length > INITIAL_PROJECTION_ROW_LIMIT ||
+      this.#searchMatchingPaths.some((path) => path.endsWith('/'))
+    )
+      return false;
+    const edits = event.operation === 'batch' ? event.events : [event];
+    const added: string[] = [];
+    for (const edit of edits) {
+      if (
+        edit.operation !== 'add' ||
+        edit.path.endsWith('/') ||
+        edit.affectedNodeIds.length !== 1
+      )
+        return false;
+      if (edit.path.toLowerCase().includes(query)) added.push(edit.path);
+    }
+    if (added.length === 0) return true;
+    if (
+      added.length + this.#searchMatchingPaths.length >
+      INITIAL_PROJECTION_ROW_LIMIT
+    )
+      return false;
+
+    const visible =
+      this.#searchMode === 'hide-non-matches'
+        ? (this.#searchVisiblePathSet ??= new Set())
+        : null;
+    this.#suppressStoreNotifications = true;
+    try {
+      for (const path of added) {
+        this.#searchMatchPathSet.add(path);
+        visible?.add(path);
+        for (const parent of getAncestorDirectoryPaths(path)) {
+          visible?.add(parent);
+          if (!this.#store.isExpanded(parent)) this.#store.expand(parent);
+        }
+      }
+    } finally {
+      this.#suppressStoreNotifications = false;
+    }
+    // With no overrides, matching files are visible. Store order also
+    // preserves custom sibling comparators and flattened directory chains.
+    const matches = [...this.#searchMatchingPaths, ...added].map((path) => ({
+      path,
+      index: this.#store.getVisibleIndex(path),
+    }));
+    if (matches.some((match) => match.index == null)) return false;
+    this.#searchMatchingPaths = matches
+      .sort((a, b) => a.index! - b.index!)
+      .map((match) => match.path);
+    return true;
   }
 
   #refreshActiveSearchState(): string | null {
@@ -2253,9 +2344,13 @@ export class FileTreeController
       const focusPathCandidate = isPathMutationEvent(event)
         ? this.#applyMutationState(event)
         : this.#focusedPath;
+      const incremental = this.#extendSearch(event);
       this.#rebuildVisibleProjection(
-        this.#refreshSearchAfterMutation(focusPathCandidate),
-        this.#searchValue != null
+        this.#refreshSearchAfterMutation(focusPathCandidate, incremental),
+        this.#searchValue != null &&
+          (!incremental ||
+            (this.#searchVisiblePathSet?.size ?? 0) >
+              INITIAL_PROJECTION_ROW_LIMIT)
       );
       this.#childLoads.invalidate(this.#store, event);
       this.#emit();
