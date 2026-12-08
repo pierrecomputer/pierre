@@ -9,6 +9,7 @@ interface LoaderHost {
   filtering(): boolean;
   isExpanded(path: string): boolean;
   begin(path: string): FileTreeChildLoad;
+  wait(signal: AbortSignal, path: string): Promise<void> | undefined;
 }
 
 // Resolve saved expansion only as directories arrive. Keep fetching out of
@@ -199,14 +200,17 @@ export class ExpandLoader {
         if (page.nextCursor != null && page.nextCursor === cursor) {
           throw new Error('Child page cursor did not advance');
         }
-        if (!handle.append(page) || signal.aborted) return;
+        const turn = this.host.wait(signal, path);
+        if (turn != null) await turn;
+        if (signal.aborted || !handle.append(page) || signal.aborted) return;
         if (page.nextCursor == null) {
           this.#cursors.delete(path);
           handle.complete();
           return;
         }
         this.#cursors.set(path, page.nextCursor);
-        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        if (turn == null)
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
       }
     } catch (error) {
       if (!signal.aborted)

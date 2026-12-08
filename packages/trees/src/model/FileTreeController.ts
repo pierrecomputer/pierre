@@ -72,6 +72,7 @@ import type {
   FileTreeSearchSessionHandle,
   FileTreeVisibleRow,
 } from './publicTypes';
+import { ReadyCommits } from './readyCommits';
 import {
   getRenameLeafName,
   toCanonicalRenamePath,
@@ -153,6 +154,11 @@ export class FileTreeController
     'dragAndDrop' | 'engine' | 'paths' | 'preparedInput'
   >;
   readonly #childLoads = new ChildLoads();
+  readonly #readyCommits = new ReadyCommits(
+    (path) =>
+      this.#store.getVisibleIndex(path, true) != null &&
+      this.#isExpandedForLoad(path)
+  );
   #pathStream: FileTreePathStream | null = null;
   #expandLoader: ExpandLoader | null = null;
   readonly #engine: FileTreeEngineImpl;
@@ -444,9 +450,15 @@ export class FileTreeController
       throw new Error('A path stream is already active');
     if (typeof this.#baseOptions.sort === 'function')
       throw new Error('Ordered path streams require the default sort');
-    const stream = startPathStream(this.#store, source, options?.after, () => {
-      if (this.#pathStream === stream) this.#pathStream = null;
-    });
+    const stream = startPathStream(
+      this.#store,
+      source,
+      options?.after,
+      (signal) => this.#readyCommits.wait(signal),
+      () => {
+        if (this.#pathStream === stream) this.#pathStream = null;
+      }
+    );
     this.#pathStream = stream;
     return stream;
   }
@@ -462,6 +474,10 @@ export class FileTreeController
         filtering: () => Boolean(this.#searchValue),
         isExpanded: (path) => this.#isExpandedForLoad(path),
         begin: (path) => this.beginChildLoad(path),
+        wait: (signal, path) =>
+          this.#pathStream == null
+            ? undefined
+            : this.#readyCommits.wait(signal, path),
       },
       loader
     );

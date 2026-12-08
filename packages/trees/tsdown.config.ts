@@ -13,6 +13,7 @@ const config: UserConfig[] = defineConfig([
       '!src/model/childLoads.ts',
       '!src/model/expandLoader.ts',
       '!src/model/pathStream.ts',
+      '!src/model/readyCommits.ts',
     ],
     loader: {
       '.css': 'text',
