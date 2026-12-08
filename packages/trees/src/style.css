@@ -810,7 +810,6 @@
   }
 
   [data-file-tree-virtualized-list='true'] {
-    background-color: var(--trees-bg);
     position: relative;
     min-height: 100%;
     width: 100%;
@@ -826,6 +825,8 @@
   }
 
   [data-file-tree-virtualized-sticky='true'] {
+    /* Keep background paint within the rendered rows instead of the full scroll height. */
+    background-color: var(--trees-bg);
     position: sticky;
     top: 0;
     width: 100%;
