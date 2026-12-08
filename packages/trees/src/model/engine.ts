@@ -18,6 +18,7 @@ type StoreMethods = Pick<
   | 'completeChildLoad'
   | 'failChildLoad'
   | 'getDirectoryLoadState'
+  | 'getUnloadedDirectories'
   | 'markDirectoryUnloaded'
   | 'collapse'
   | 'expand'

@@ -130,6 +130,21 @@ export interface FileTreeChildPage {
   unloadedDirectories?: readonly FileTreePublicId[];
 }
 
+export interface FileTreeChildPageResult extends FileTreeChildPage {
+  /** Omit on the final page. The next request receives this opaque cursor. */
+  nextCursor?: string;
+}
+
+export type FileTreeChildLoader = (
+  directory: FileTreePublicId,
+  request: { cursor?: string; signal: AbortSignal }
+) => Promise<FileTreeChildPageResult>;
+
+export interface FileTreeLoadConnection {
+  retry(path: FileTreePublicId): void;
+  dispose(): void;
+}
+
 export interface FileTreeChildLoad {
   readonly signal: AbortSignal;
   append(page: FileTreeChildPage): boolean;

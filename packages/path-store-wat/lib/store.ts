@@ -565,12 +565,18 @@ export class PathStore {
     return this.#engine.exports.isExpanded(id) !== 0;
   }
 
-  public getVisibleIndex(path: string): number | null {
+  public getVisibleIndex(
+    path: string,
+    includeFlattened = false
+  ): number | null {
     const id = this.#lookup(path);
     if (id === -1 || id === ROOT_ID) {
       return null;
     }
-    const index = this.#engine.exports.visibleIndexOf(id);
+    const exports = this.#engine.exports;
+    const index = exports.visibleIndexOf(
+      includeFlattened ? exports.flattenTerminal(id) : id
+    );
     return index === -1 ? null : index;
   }
 
@@ -1303,6 +1309,16 @@ export class PathStore {
     };
     this.#loadInfoById.set(nodeId, info);
     return info;
+  }
+
+  // Only directories with load metadata can be unloaded. Avoid a full path
+  // listing when connecting a loader to an otherwise fully populated tree.
+  public getUnloadedDirectories(): string[] {
+    const paths: string[] = [];
+    for (const [id, info] of this.#loadInfoById) {
+      if (info.state === 'unloaded') paths.push(this.#materializePath(id));
+    }
+    return paths;
   }
 
   public getDirectoryLoadState(path: string): PathStoreDirectoryLoadState {

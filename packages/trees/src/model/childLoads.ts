@@ -40,6 +40,20 @@ function appendPage(
       for (const path of page.unloadedDirectories ?? []) {
         store.markDirectoryUnloaded(path);
       }
+      // A sole directory can replace the parent as the flattened row's
+      // terminal. Carry a collapse across that change before notifying anyone.
+      const child = page.paths[0];
+      if (
+        page.paths.length === 1 &&
+        child.endsWith('/') &&
+        !store.isExpanded(parent) &&
+        store.isExpanded(child)
+      ) {
+        const index = store.getVisibleIndex(child);
+        if (index != null && index === store.getVisibleIndex(parent, true)) {
+          store.collapse(child);
+        }
+      }
     }
   });
   return applied;
@@ -85,7 +99,9 @@ export class ChildLoads {
       fail: (message) => {
         if (!active()) return false;
         this.#active.delete(path);
-        return store.failChildLoad(attempt, message);
+        const failed = store.failChildLoad(attempt, message);
+        abort.abort();
+        return failed;
       },
     };
     let attempt: PathStoreLoadAttempt;

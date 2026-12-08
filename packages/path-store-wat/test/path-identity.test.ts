@@ -50,6 +50,23 @@ describe('Wasm path identity', () => {
     }
   });
 
+  test('flattened segment lookup respects hidden rows and leaves exact lookup unchanged', () => {
+    const options = {
+      paths: ['root/a/b/c/', 'root/file'],
+      flattenEmptyDirectories: true,
+      initialExpansion: 'closed' as const,
+    };
+    for (const store of [new JsPathStore(options), new PathStore(options)]) {
+      expect(store.getVisibleIndex('root/a/', true)).toBeNull();
+      store.expand('root/');
+      expect(store.getVisibleIndex('root/a/')).toBeNull();
+      expect(store.getVisibleIndex('root/a/', true)).toBe(1);
+      expect(store.getVisibleIndex('root/a/b/', true)).toBe(1);
+      expect(store.getVisibleIndex('root/a/b/c/')).toBe(1);
+      expect(store.getVisibleIndex('root/missing/', true)).toBeNull();
+    }
+  });
+
   test('keeps exceptional paths distinct and sorted during mutation', () => {
     const options = { paths: ['plain'], initialExpansion: 'open' as const };
     const js = new JsPathStore(options);

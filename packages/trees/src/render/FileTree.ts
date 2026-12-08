@@ -31,6 +31,7 @@ import type { FileTreeViewProps } from '../model/internalTypes';
 import type {
   FileTreeBatchOperation,
   FileTreeChildLoad,
+  FileTreeChildLoader,
   FileTreeCompositionOptions,
   FileTreeDirectoryLoadState,
   FileTreeGitStatusPatch,
@@ -38,6 +39,7 @@ import type {
   FileTreeItemHandle,
   FileTreeLabels,
   FileTreeListener,
+  FileTreeLoadConnection,
   FileTreeMoveOptions,
   FileTreeMutationEventForType,
   FileTreeMutationEventType,
@@ -329,6 +331,11 @@ export class FileTree
     end: number
   ): readonly FileTreeVisibleRow[] {
     return this.#controller.getVisibleRows(start, end);
+  }
+
+  /** Attach a caller-owned page source. Dispose the connection to stop automatic requests. */
+  public loadOnExpand(loader: FileTreeChildLoader): FileTreeLoadConnection {
+    return this.#controller.loadOnExpand(loader);
   }
 
   public markDirectoryUnloaded(path: string): void {

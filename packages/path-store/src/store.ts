@@ -580,13 +580,17 @@ export class PathStore {
 
   /**
    * Resolves a path to its visible row index without building a full projection
-   * index. Returns null when the path is unknown or currently hidden.
+   * index. By default only the terminal path identifies a flattened row.
+   * With includeFlattened, each segment resolves to that same visible index.
    */
-  public getVisibleIndex(path: string): number | null {
+  public getVisibleIndex(
+    path: string,
+    includeFlattened = false
+  ): number | null {
     return withBenchmarkPhase(
       this.#state.instrumentation,
       'store.getVisibleIndex',
-      () => getVisibleIndexByPath(this.#state, path)
+      () => getVisibleIndexByPath(this.#state, path, includeFlattened)
     );
   }
 
@@ -658,6 +662,17 @@ export class PathStore {
     handler: (event: PathStoreEventForType<TType>) => void
   ): () => void {
     return subscribe(this.#state, type, handler);
+  }
+
+  // Only directories with load metadata can be unloaded. Avoid a full path
+  // listing when connecting a loader to an otherwise fully populated tree.
+  public getUnloadedDirectories(): string[] {
+    const paths: string[] = [];
+    for (const [id, info] of this.#state.directoryLoadInfoById) {
+      if (info.state === 'unloaded')
+        paths.push(materializeNodePath(this.#state, id));
+    }
+    return paths;
   }
 
   public getDirectoryLoadState(path: string): PathStoreDirectoryLoadState {
