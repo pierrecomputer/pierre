@@ -78,6 +78,7 @@ export function startPathStream(
   store: FileTreeStore,
   source: FileTreePathSource,
   after: string | undefined,
+  wait: (signal: AbortSignal) => Promise<void>,
   release: () => void
 ): FileTreePathStream {
   const abort = new AbortController();
@@ -107,7 +108,7 @@ export function startPathStream(
             offset < Math.max(1, chunk.length);
             offset += COMMIT_PATHS
           ) {
-            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+            await wait(signal);
             if (signal.aborted || chunk.length === 0) break;
             const page = chunk.slice(offset, offset + COMMIT_PATHS);
             publish(store, page, lastPath);
