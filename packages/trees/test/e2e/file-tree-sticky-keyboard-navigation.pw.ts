@@ -269,6 +269,26 @@ test.describe('sticky keyboard navigation fixture', () => {
     await expect(source).toHaveAttribute('aria-selected', 'true');
   });
 
+  test('scrolls a retained row without rewriting its translation', async ({
+    page,
+  }) => {
+    const { source, height } = await prepareRowReplacement(page);
+    const position = () =>
+      source.evaluate((row) => ({
+        top: row.getBoundingClientRect().top,
+        translate: row.style.translate,
+      }));
+
+    const before = await position();
+    await setScrollTop(page, syntheticBranchScrollTop + height);
+    expect(await position()).toEqual({
+      top: before.top - height,
+      translate: before.translate,
+    });
+    await setScrollTop(page, syntheticBranchScrollTop - height);
+    expect((await position()).top).toBe(before.top + height);
+  });
+
   for (const modifier of ['Control', 'Meta'] as const) {
     test(`${modifier}+Space cancels only its own row click`, async ({
       page,

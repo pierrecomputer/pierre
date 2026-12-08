@@ -1,5 +1,5 @@
 /** @jsxImportSource preact */
-import { Fragment } from 'preact';
+import { Component, Fragment } from 'preact';
 import type { JSX } from 'preact';
 import {
   useCallback,
@@ -1352,54 +1352,145 @@ function renderStyledRow(
   );
 }
 
-function renderRangeChildren(
-  frame: FileTreeRenderRowFrame,
-  range: { start: number; end: number },
-  hiddenRowPaths: ReadonlySet<string>,
-  keyOffset: number
-): JSX.Element[] {
-  if (range.end < range.start) {
-    return [];
+// Keep the overlapping slice by identity so only incoming rows need a store
+// lookup and a render. Keep sticky rows in the slice until after this step
+// so the array indices always correspond to the controller's visible order.
+function getWindowRows(
+  controller: FileTreeController,
+  { start, end }: { start: number; end: number },
+  previous: readonly FileTreeVisibleRow[]
+): readonly FileTreeVisibleRow[] {
+  const first = previous[0];
+  const last = previous.at(-1);
+  if (
+    first == null ||
+    last == null ||
+    end < first.index ||
+    start > last.index
+  ) {
+    return controller.getVisibleRows(start, end);
   }
+  if (start === first.index && end === last.index) return previous;
 
-  // Range-fetch the window slice directly so we stay O(window) per scroll
-  // even when the layout state is not carrying the full visible-row array.
-  return frame.controller
-    .getVisibleRows(range.start, range.end)
-    .filter((row) => !hiddenRowPaths.has(getFileTreeRowPath(row)))
-    .map((row, slotIndex) =>
-      renderStyledRow(frame, row, row.index + keyOffset, {
-        style: {
-          translate: `0 calc(${slotIndex} * max(var(--trees-row-height), ${frame.itemHeight}px))`,
-        },
-      })
-    );
+  const overlapStart = Math.max(start, first.index);
+  const overlapEnd = Math.min(end, last.index);
+  return [
+    ...controller.getVisibleRows(start, overlapStart - 1),
+    ...previous.slice(overlapStart - first.index, overlapEnd - first.index + 1),
+    ...controller.getVisibleRows(overlapEnd + 1, end),
+  ];
 }
 
-export function FileTreeView({
-  composition,
-  controller,
-  gitStatusByPath,
-  ignoredGitDirectories,
-  directoriesWithGitChanges,
-  icons,
-  instanceId,
-  itemHeight = FILE_TREE_DEFAULT_ITEM_HEIGHT,
-  labels = DEFAULT_FILE_TREE_LABELS,
-  overscan = FILE_TREE_DEFAULT_OVERSCAN,
-  renamingEnabled = false,
-  renderRowDecoration,
-  searchBlurBehavior = 'close',
-  searchEnabled = false,
-  searchFakeFocus = false,
-  slotHost,
-  stickyFolders = false,
-  flattenedSegmentsTruncation,
-  nameTruncationPriority,
-  estimatedVisibleRowCount = 0,
-  initialViewportHeight = FILE_TREE_DEFAULT_VIEWPORT_HEIGHT,
-}: FileTreeViewProps): JSX.Element {
+type FlowRowProps = {
+  frame: FileTreeRenderRowFrame;
+  row: FileTreeVisibleRow;
+  slot: number;
+  position: number;
+};
+
+// Retained rows can skip Preact's subtree diff until their position or visual
+// state changes.
+class FlowRow extends Component<FlowRowProps> {
+  override shouldComponentUpdate(next: FlowRowProps): boolean {
+    const { frame, row, position } = this.props;
+    return (
+      row !== next.row ||
+      position !== next.position ||
+      frame.visualFocusPath !== next.frame.visualFocusPath ||
+      frame.contextHoverPath !== next.frame.contextHoverPath
+    );
+  }
+
+  // Even when the button stays put, input must use the latest viewport and sticky rows.
+  override render({ frame, row, slot, position }: FlowRowProps): JSX.Element {
+    return renderStyledRow(
+      {
+        ...frame,
+        onKeyDown: (event) => this.props.frame.onKeyDown(event),
+        onRowClick: (event, item, path, mode) =>
+          this.props.frame.onRowClick(event, item, path, mode),
+      },
+      row,
+      slot,
+      {
+        style: {
+          translate: `0 calc(${position} * max(var(--trees-row-height), ${frame.itemHeight}px))`,
+        },
+      }
+    );
+  }
+}
+
+const ROW_POSITION_BLOCK_SIZE = 256;
+
+// Shift the group as the window scrolls so rows that stay in view can keep
+// their own translations. Restart the coordinates every 256 slots to keep
+// the CSS offsets small even in very large trees.
+function renderFlowRows(
+  frame: FileTreeRenderRowFrame,
+  windowRows: readonly FileTreeVisibleRow[],
+  hiddenRowPaths: ReadonlySet<string>,
+  keyOffset: number
+): JSX.Element | null {
+  const rows = windowRows.filter(
+    (row) => !hiddenRowPaths.has(getFileTreeRowPath(row))
+  );
+  const firstRow = rows[0];
+  if (firstRow == null) {
+    return null;
+  }
+
+  const firstKey = firstRow.index + keyOffset;
+  const blockStart =
+    Math.floor(firstKey / ROW_POSITION_BLOCK_SIZE) * ROW_POSITION_BLOCK_SIZE;
+  const groupOffset = firstKey - blockStart;
+  const rowHeight = `max(var(--trees-row-height), ${frame.itemHeight}px)`;
+  return (
+    <div
+      data-file-tree-virtualized-rows="true"
+      style={{ translate: `0 calc(${-groupOffset} * ${rowHeight})` }}
+    >
+      {rows.map((row, slotIndex) => {
+        const slot = row.index + keyOffset;
+        return (
+          <FlowRow
+            key={slot}
+            frame={frame}
+            row={row}
+            slot={slot}
+            position={groupOffset + slotIndex}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
   'use no memo';
+  const {
+    composition,
+    controller,
+    gitStatusByPath,
+    ignoredGitDirectories,
+    directoriesWithGitChanges,
+    icons,
+    instanceId,
+    itemHeight = FILE_TREE_DEFAULT_ITEM_HEIGHT,
+    labels = DEFAULT_FILE_TREE_LABELS,
+    overscan = FILE_TREE_DEFAULT_OVERSCAN,
+    renamingEnabled = false,
+    renderRowDecoration,
+    searchBlurBehavior = 'close',
+    searchEnabled = false,
+    searchFakeFocus = false,
+    slotHost,
+    stickyFolders = false,
+    flattenedSegmentsTruncation,
+    nameTruncationPriority,
+    estimatedVisibleRowCount = 0,
+    initialViewportHeight = FILE_TREE_DEFAULT_VIEWPORT_HEIGHT,
+  } = viewProps;
   const contextMenuAnchorRef = useRef<HTMLDivElement>(null);
   const contextMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const isScrollingRef = useRef(false);
@@ -1460,7 +1551,7 @@ export function FileTreeView({
         : undefined,
     [ignoredGitDirectories]
   );
-  const [, setControllerRevision] = useState(0);
+  const [controllerRevision, setControllerRevision] = useState(0);
   // Persists across re-subscribes of the controller-subscription effect so the
   // genuine initial snapshot is suppressed only once per component instance.
   // A local `let` reset on every effect re-run and swallowed the first real
@@ -1728,8 +1819,14 @@ export function FileTreeView({
   );
   // A full-window jump can reuse each button in place. During a drag, keep
   // the source button mounted even when the old and new windows overlap.
-  const rowKeysRef = useRef({ range, offset: 0 });
-  const previous = rowKeysRef.current;
+  const windowRef = useRef({
+    range,
+    offset: 0,
+    viewProps,
+    controllerRevision,
+    rows: [] as readonly FileTreeVisibleRow[],
+  });
+  const previous = windowRef.current;
   const windowsAreDisjoint = isDisjointWindow(
     previous.range,
     layoutSnapshot.window
@@ -1740,9 +1837,23 @@ export function FileTreeView({
     (dragSession != null || windowsAreDisjoint
       ? previous.range.start - range.start
       : 0);
+  // Controller updates and external renders can change any row. A custom
+  // decoration may also depend on state outside the tree.
+  const windowRows =
+    previous.viewProps === viewProps &&
+    previous.controllerRevision === controllerRevision &&
+    renderRowDecoration == null
+      ? getWindowRows(controller, range, previous.rows)
+      : controller.getVisibleRows(range.start, range.end);
   useLayoutEffect(() => {
-    rowKeysRef.current = { range, offset: rowKeyOffset };
-  }, [range, rowKeyOffset]);
+    windowRef.current = {
+      range,
+      offset: rowKeyOffset,
+      viewProps,
+      controllerRevision,
+      rows: windowRows,
+    };
+  }, [range, rowKeyOffset, viewProps, controllerRevision, windowRows]);
   // The overlay DOM mirrors `overlayRows` (which includes the scrollTop=0
   // preview). The virtualized scroll content, on the other hand, must only
   // hide rows that the overlay is *actually* sticky-covering — at rest the
@@ -4223,9 +4334,9 @@ export function FileTreeView({
               bottom: `${windowStickyBottomInset}px`,
             }}
           >
-            {renderRangeChildren(
+            {renderFlowRows(
               flowRowFrame,
-              range,
+              windowRows,
               stickyRowPathSet,
               rowKeyOffset
             )}

@@ -843,11 +843,16 @@
      * browser re-paints the window (and its text) at every scroll frame,
      * which produces visible 1px shake / character tearing. */
     will-change: transform;
+  }
 
-    /* The window handles fast scrolls with its sticky insets. Place flow rows
-     * with a translation so advancing the window keeps each overlapping row's
-     * layout box in place. DOM order still follows the tree's reading order. */
-    > [data-type='item']:not([data-item-parked]) {
+  /* The sticky window handles fast scrolls. Its row group and buttons use
+   * translations so their layout boxes stay in place and DOM order still
+   * follows the tree's reading order. */
+  [data-file-tree-virtualized-rows='true'] {
+    height: 0;
+
+    &,
+    > [data-type='item'] {
       position: absolute;
       inset-inline: 0;
       top: 0;

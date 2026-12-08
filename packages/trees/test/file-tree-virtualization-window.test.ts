@@ -133,6 +133,17 @@ describe('file-tree virtualization windows', () => {
         previous = current;
       }
 
+      // This button was in overscan when it rendered. Clicking it after it
+      // scrolls into view must use the current viewport to show focus.
+      const incoming = getItemButton(shadowRoot, dom, 'item056.ts');
+      viewport.scrollTop = 53 * 30;
+      viewport.dispatchEvent(new dom.window.Event('scroll'));
+      await flushDom();
+      expect(getItemButton(shadowRoot, dom, 'item056.ts')).toBe(incoming);
+      incoming.click();
+      await flushDom(2);
+      expect(incoming.dataset.itemFocused).toBe('true');
+
       fileTree.cleanUp();
     } finally {
       cleanup();

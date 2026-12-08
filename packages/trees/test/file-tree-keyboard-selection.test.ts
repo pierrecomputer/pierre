@@ -390,6 +390,7 @@ describe('file-tree keyboard and selection', () => {
       );
       const fileTree = new FileTree({
         flattenEmptyDirectories: false,
+        icons: { byPath: { 'item119.ts': 'last-file' } },
         paths,
         initialVisibleRowCount: 120 / 30,
       });
@@ -446,6 +447,10 @@ describe('file-tree keyboard and selection', () => {
       pressKey(lastVisible, dom, 'End');
       await flushDom(2);
       expect(getItemButton(shadowRoot, dom, 'item119.ts')).toBe(lastVisible);
+      expect(lastVisible.textContent).toBe('item119.ts');
+      expect(lastVisible.querySelector('use')?.getAttribute('href')).toBe(
+        '#last-file'
+      );
       expect(lastVisible.dataset.itemFocused).toBe('true');
 
       viewport.scrollTop = 1500;
