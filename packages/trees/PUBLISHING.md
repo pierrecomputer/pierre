@@ -28,6 +28,16 @@ Releases must come from merged commits on `main`.
 
 Run `moon run root:format root:lint trees:typecheck trees:test` before merging.
 
+When Trees is affected, CI runs the Chromium suite and WebKit and Firefox checks
+for search, rename, scrolling, mutations, styles, streaming and engine fallback.
+To repeat the checks locally before releasing, run the following from
+`packages/trees`.
+
+```bash
+pnpm exec playwright install chromium webkit firefox
+TREES_CROSS_BROWSER=1 moon run trees:test-e2e
+```
+
 ## 1. Confirm auth for uploads
 
 A local dry run does not require npm login. Before uploading, verify the
