@@ -16,22 +16,19 @@ function childName(parent: string, path: string): string {
   return name;
 }
 
-// A sole directory can replace its parent as the flattened row's terminal.
-// Keep a closed row closed even if newly created folders default to open.
+// A single remaining branch can flatten into a closed parent's row. The
+// last directory in the chain now controls whether descendants are visible.
 function preserveCollapse(
   store: FileTreeStore,
   parent: string,
   child: string
 ): void {
-  if (
-    !child.endsWith('/') ||
-    store.isExpanded(parent) ||
-    !store.isExpanded(child)
-  )
-    return;
-  const index = store.getVisibleIndex(child);
-  if (index != null && index === store.getVisibleIndex(parent, true)) {
-    store.collapse(child);
+  if (!child.endsWith('/') || store.isExpanded(parent)) return;
+  const index = store.getVisibleIndex(parent, true);
+  if (index == null) return;
+  const row = store.getVisibleSlice(index, index)[0];
+  if (row.isExpanded && row.path.startsWith(child)) {
+    store.collapse(row.path);
   }
 }
 
@@ -147,9 +144,11 @@ export class ChildLoads {
     let abort: AbortController | undefined;
     try {
       store.batch(() => {
-        if (edits.length > 0) store.batch(edits);
-        if (parent !== null && listing.paths.length === 1 && next.size === 1) {
-          preserveCollapse(store, parent, listing.paths[0]);
+        if (edits.length > 0) {
+          store.batch(edits);
+          if (parent !== null && listing.paths.length === 1) {
+            preserveCollapse(store, parent, listing.paths[0]);
+          }
         }
         for (const path of next.values()) {
           if (unloaded.has(path)) store.markDirectoryUnloaded(path);

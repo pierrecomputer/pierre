@@ -150,6 +150,42 @@ for (const engine of [undefined, wasmEngine]) {
       tree.cleanUp();
     });
 
+    test.each([
+      { flatten: true, terminal: 'src/a/' },
+      { flatten: true, terminal: 'src/a/deep/' },
+      { flatten: false, terminal: 'src/a/' },
+    ])(
+      'keeps a closed row closed when a sibling disappears (%o)',
+      async ({ flatten, terminal }) => {
+        const FileTree = await loadFileTree();
+        const file = terminal + 'file';
+        const tree = new FileTree({
+          engine,
+          preparedInput: preparePresortedFileTreeInput([file, 'src/b/file']),
+          initialExpansion: 'open',
+          flattenEmptyDirectories: flatten,
+        });
+        const parent = tree.getItem('src/');
+        if (parent == null || !('collapse' in parent))
+          throw new Error('Missing src/');
+        parent.collapse();
+        tree.replaceChildren('src/', { paths: ['src/a/'] });
+        expect(tree.getVisibleCount()).toBe(1);
+        const row = tree.getVisibleRows(0, 0)[0];
+        expect(row).toMatchObject({
+          path: flatten ? terminal : 'src/',
+          isExpanded: false,
+        });
+        const folder = tree.getItem(row.path);
+        if (folder == null || !('expand' in folder)) throw new Error(row.path);
+        folder.expand();
+        expect(tree.getVisibleRows(0, 2).map((row) => row.path)).toContain(
+          file
+        );
+        tree.cleanUp();
+      }
+    );
+
     test('handles implicit folders, kind changes, and an empty root', async () => {
       const FileTree = await loadFileTree();
       const tree = new FileTree(options);

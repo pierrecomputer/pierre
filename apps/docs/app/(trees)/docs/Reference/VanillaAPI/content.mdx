@@ -133,6 +133,10 @@ can include every returned folder in `unloadedDirectories`. Only new folders get
 marked. Repeating an unchanged listing on a loaded folder is a no-op. Use
 `move()` for known renames to preserve state across a change of path.
 
+With `flattenEmptyDirectories`, removing siblings can combine a closed folder
+and its remaining branch into one row. The combined row stays closed, even if
+the last folder in that branch was previously expanded.
+
 Git status stays keyed by the paths you supplied, even before a folder loads or
 after a file disappears. Neither a refresh nor a move rewrites it. Use
 `setGitStatus()` for a fresh snapshot or `applyGitStatusPatch()` to remove
