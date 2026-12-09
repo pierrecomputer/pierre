@@ -120,9 +120,12 @@ Import the following types from `@pierre/trees`.
 - `FileTreeChildLoad` exposes `signal`, `append(page)`, `complete()` and
   `fail(message?)`. `FileTreeDirectoryLoadState` is `unloaded`, `loading`,
   `loaded` or `error`. Mark known empty folders in `unloadedDirectories`.
-- `FileTreeExpandedChangeListener` observes a directory path and its open state.
-  `FileTreeLabelsOption` overrides entries in `FileTreeLabels`, including
-  `folderLoading` and `folderLoadError`.
+- Pass `onExpandedChange(path, expanded)` to track individual toggles. Bulk
+  restores and toggles during a nonempty query do not emit these callbacks.
+- Set `searchBlurBehavior: 'keep'` to keep filtering after typing and blur.
+  Escape or `closeSearch()` ends the session. Use `labels.searchAriaLabel` for
+  the accessible name of the field. `FileTreeLabelsOption` overrides entries in
+  `FileTreeLabels`, including `folderLoading` and `folderLoadError`.
 
 Import `wasmEngine` from `@pierre/trees/wasm` and pass it as the
 `FileTreeEngine` option `engine`. Use a nonempty presorted prepared input with
@@ -191,6 +194,7 @@ presorted listing.
 | `FileTreeGitStatusPatch`           | Adds, changes, or removes git status entries.               |
 | `FileTreeBuiltInIconSet`           | Names a built-in icon set.                                  |
 | `FileTreeIconConfig`               | Configures built-in and custom icon rules.                  |
+| `FileTreeFolderIcon`               | A static icon or a pair for open and closed folders.        |
 | `FileTreeIcons`                    | Accepts an icon set name or icon configuration.             |
 | `RemappedIcon`                     | Names or defines a replacement SVG symbol.                  |
 | `FileTreeDensity`                  | Accepts a density keyword or numeric factor.                |
@@ -199,19 +203,24 @@ presorted listing.
 | `TreeThemeInput`                   | Defines the resolved theme accepted by `themeToTreeStyles`. |
 | `TreeThemeStyles`                  | Maps tree CSS property names to values.                     |
 
+Use `icons.byPath` for exact file overrides and `folder` or `byFolderName` for
+folder icons. Set `icons.set` explicitly to keep built-in file mappings
+alongside custom sprites or file overrides. Enable the `pierre-trees-minimal`
+resolution condition in both builds to omit standard and complete artwork.
+
 ## Constants
 
-| Export                                         | Purpose                                                         |
-| ---------------------------------------------- | --------------------------------------------------------------- |
-| `FILE_TREE_TAG_NAME`                           | Provides the `file-tree-container` element name.                |
-| `FILE_TREE_STYLE_ATTRIBUTE`                    | Provides the core style marker attribute.                       |
-| `FILE_TREE_UNSAFE_CSS_ATTRIBUTE`               | Provides the custom style marker attribute.                     |
-| `FILE_TREE_SCROLLBAR_MEASURE_ATTRIBUTE`        | Provides the scrollbar measurement attribute.                   |
-| `FILE_TREE_SCROLLBAR_GUTTER_STYLE_ATTRIBUTE`   | Provides the measured scrollbar style attribute.                |
-| `FILE_TREE_SCROLLBAR_GUTTER_MEASURED_PROPERTY` | Provides the measured scrollbar CSS property.                   |
-| `FILE_TREE_DEFAULT_ITEM_HEIGHT`                | Provides the default row height.                                |
-| `FILE_TREE_DENSITY_PRESETS`                    | Maps each density keyword to its preset.                        |
-| `FLATTENED_PREFIX`                             | Provides the identifier prefix for a flattened directory chain. |
-| `HEADER_SLOT_NAME`                             | Provides the header slot name.                                  |
-| `CONTEXT_MENU_SLOT_NAME`                       | Provides the context-menu slot name.                            |
-| `CONTEXT_MENU_TRIGGER_TYPE`                    | Provides the context-menu trigger type.                         |
+| Export                                         | Purpose                                                      |
+| ---------------------------------------------- | ------------------------------------------------------------ |
+| `FILE_TREE_TAG_NAME`                           | Provides the `file-tree-container` element name.             |
+| `FILE_TREE_STYLE_ATTRIBUTE`                    | Provides the core style marker attribute.                    |
+| `FILE_TREE_UNSAFE_CSS_ATTRIBUTE`               | Provides the custom style marker attribute.                  |
+| `FILE_TREE_SCROLLBAR_MEASURE_ATTRIBUTE`        | Provides the scrollbar measurement attribute.                |
+| `FILE_TREE_SCROLLBAR_GUTTER_STYLE_ATTRIBUTE`   | Provides the measured scrollbar style attribute.             |
+| `FILE_TREE_SCROLLBAR_GUTTER_MEASURED_PROPERTY` | Provides the measured scrollbar CSS property.                |
+| `FILE_TREE_DEFAULT_ITEM_HEIGHT`                | Provides the default row height.                             |
+| `FILE_TREE_DENSITY_PRESETS`                    | Maps each density keyword to its preset.                     |
+| `FLATTENED_PREFIX`                             | Deprecated. Flattened rows use the canonical directory path. |
+| `HEADER_SLOT_NAME`                             | Provides the header slot name.                               |
+| `CONTEXT_MENU_SLOT_NAME`                       | Provides the context-menu slot name.                         |
+| `CONTEXT_MENU_TRIGGER_TYPE`                    | Provides the context-menu trigger type.                      |

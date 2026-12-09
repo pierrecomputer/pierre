@@ -27,4 +27,17 @@ for (const minimal of [false, true]) {
   }
 }
 
+// A bare import must still register the custom element after tree shaking.
+const registration = await Bun.build({
+  entrypoints: ['register.js'],
+  files: { 'register.js': "import '@pierre/trees/web-components'" },
+  target: 'browser',
+  minify: true,
+});
+if (!(await registration.outputs[0].text()).includes('customElements.define')) {
+  throw new Error(
+    'The web-components import lost its registration side effect'
+  );
+}
+
 export {};

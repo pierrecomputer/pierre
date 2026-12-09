@@ -5,8 +5,8 @@ trees, packs a source tarball, rewrites the package metadata, repacks a final
 tarball, verifies that tarball, and uploads it to npm.
 
 Both path stores are bundled. Their code is inlined into `@pierre/trees`'
-`dist/` at build time via tsdown's `noExternal` configuration, so consumers only
-ever install `@pierre/trees`.
+`dist/` at build time via tsdown's `deps.alwaysBundle` configuration, so
+consumers only ever install `@pierre/trees`.
 
 ## 0. Bump the version
 
@@ -28,7 +28,10 @@ Releases must come from merged commits on `main`.
 
 Run `moon run root:format root:lint trees:typecheck trees:test` before merging.
 
-## 1. Confirm auth
+## 1. Confirm auth for uploads
+
+A local dry run does not require npm login. Before uploading, verify the
+configured registry and the account that will publish the release.
 
 ```bash
 pnpm whoami            # must print an npm username with @pierre publish access
@@ -57,18 +60,20 @@ The script will:
 
 1. Verify the working tree is clean (override with `--dirty` only if you know
    what you're doing).
-2. `moonx trees:build` (runs the V3 `assert-no-path-store` gate automatically).
+2. `moonx trees:build` (checks private imports, icon selection, Wasm isolation
+   and custom element registration).
 3. `pnpm pack --pack-destination` to a tempdir, untar, strip both internal
    path-store dependencies from the unpacked `package.json`, and remove
-   release-only lifecycle scripts.
+   development dependencies and release-only lifecycle scripts.
 4. Repack that rewritten package into a final tarball.
 5. Verify the final tarball has no internal path-store references and no
    `*.tsbuildinfo` files.
 6. Run `pnpm publish --dry-run` against the final tarball, print the
    `package.json` diff and final tarball listing, then stop without uploading.
 
-Inspect the diff. It should delete both internal path-store dependencies and the
-release-only scripts that are meaningless inside the packed artifact.
+Inspect the diff. It should remove both private stores, the development
+dependencies and the release-only scripts. Runtime dependencies and optional
+React peers remain.
 
 ## 3. Consumer smoke tests
 
@@ -114,6 +119,10 @@ Verify on npm:
 pnpm view @pierre/trees@<version> version
 pnpm view @pierre/trees dist-tags --json
 ```
+
+A registry mirror with a release cooldown may still report the previous version
+as `latest`. Check the registry used for the upload before retrying a publish or
+changing a dist-tag.
 
 ## 5. Prereleases and existing uploads
 

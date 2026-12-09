@@ -38,6 +38,9 @@ Base set and color mode:
 - `set?: 'minimal' | 'standard' | 'complete' | 'none'`
 - `colored?: boolean`
 
+If you omit `set`, supplying `spriteSheet`, `remap` or any file override selects
+`none`. A folder-only configuration defaults to `complete`.
+
 `set: 'none'` turns off the built-in file-type mappings. File rows still fall
 back to the generic file icon. Remaps can replace that icon.
 

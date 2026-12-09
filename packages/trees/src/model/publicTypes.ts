@@ -14,22 +14,8 @@ import type { FileTreeDensity } from './density';
  */
 export type FileTreePublicId = string;
 
-// The types below intentionally duplicate shapes from `@pierre/path-store`
-// (PathStoreCompareEntry, PathStorePathComparator, PathStoreInitialExpansion,
-// PathStoreRemoveOptions, PathStoreCollisionStrategy, PathStoreMoveOptions,
-// PathStoreOperation, and the relevant PathStoreConstructorOptions fields).
-//
-// They are NOT re-exports. Keeping a parallel set of `FileTree*` types lets
-// `@pierre/trees` present a self-contained public API: consumers never need to
-// import from `@pierre/path-store` to call `controller.batch(...)`,
-// `controller.move(...)`, etc. Path-store remains a runtime dependency but is
-// not part of the documented surface.
-//
-// Trade-off: there is no compile-time link between the two. If `path-store`
-// changes one of these shapes, update the matching `FileTree*` type here by
-// hand. The structural equivalence is exercised in tests via the values that
-// flow between the two layers.
-
+// Mirror the bundled stores' input and mutation types here so published
+// declarations can be used without either private package.
 export interface FileTreeSortEntry {
   basename: string;
   depth: number;
@@ -69,13 +55,11 @@ export interface FileTreeGitStatusPatch {
   set?: readonly GitStatusEntry[];
 }
 
-// Mirrors the subset of PathStoreConstructorOptions that trees forwards to its
-// underlying store, plus the engine that builds it. See the duplication note
-// above the FileTree* type cluster.
 interface FileTreeStoreOptions {
   /**
    * Pass `wasmEngine` from `@pierre/trees/wasm` to prefer WebAssembly
-   * for presorted prepared input. JavaScript is the default and fallback.
+   * for nonempty presorted prepared input with the default sort. JavaScript
+   * is the default and fallback. Each reset re-evaluates the preference.
    */
   engine?: FileTreeEngine;
   flattenEmptyDirectories?: boolean;
@@ -151,6 +135,10 @@ export interface FileTreePathStreamOptions {
   after?: string;
 }
 
+/**
+ * Yield new canonical paths in default tree order, also across chunks.
+ * Each chunk may contain up to 4,096 paths and 262,144 UTF-16 code units.
+ */
 export type FileTreePathSource = (
   request: Pick<FileTreePathStreamOptions, 'after'> & {
     signal: AbortSignal;
@@ -159,6 +147,7 @@ export type FileTreePathSource = (
 
 export type FileTreePathStreamResult = {
   committed: number;
+  /** Last committed path, or the supplied `after` if nothing was committed. */
   lastPath: string | undefined;
 } & (
   | { status: 'complete' | 'cancelled' }
@@ -166,6 +155,7 @@ export type FileTreePathStreamResult = {
 );
 
 export interface FileTreePathStream {
+  /** Resolves on completion, cancellation or failure. Earlier commits remain. */
   done: Promise<FileTreePathStreamResult>;
   cancel(): void;
 }
@@ -253,8 +243,9 @@ export type FileTreeSearchMode =
   | 'collapse-non-matches'
   | 'hide-non-matches';
 
-// On blur, 'close' ends search, 'retain' protects the initial query until
-// interaction, and 'keep' leaves the filter active even after typing.
+/** On blur, 'close' ends search, 'retain' protects the initial query until
+ * interaction, and 'keep' leaves the filter active even after typing.
+ */
 export type FileTreeSearchBlurBehavior = 'close' | 'retain' | 'keep';
 
 export type FileTreeExpandedChangeListener = (
@@ -304,6 +295,7 @@ export interface FileTreeRenamingItem {
   path: FileTreePublicId;
 }
 
+/** Rename callbacks omit the trailing slash on directory paths. */
 export interface FileTreeRenameEvent {
   destinationPath: FileTreePublicId;
   isFolder: boolean;
@@ -323,7 +315,7 @@ export interface FileTreeRenamingConfig {
 export interface FileTreeLabels {
   /** Placeholder of the built-in search input. */
   searchPlaceholder: string;
-  /** Accessible name of the built-in search input. */
+  /** Defaults to the supplied searchPlaceholder or "Search files". */
   searchAriaLabel?: string;
   /** Accessible name of the row action button that opens the context menu. */
   contextMenuTrigger: string;
@@ -333,7 +325,9 @@ export interface FileTreeLabels {
   gitStatusTitles: Readonly<Record<GitStatus, string>>;
   /** Tooltip of the dot on a directory that contains git status changes. */
   containsGitStatusTitle: string;
+  /** Status text while a directory is loading. */
   folderLoading?: string;
+  /** Status text when a directory load fails. */
   folderLoadError?: string;
 }
 
@@ -476,7 +470,7 @@ export interface FileTreeMutationHandle {
     handler: (event: FileTreeMutationEventForType<TType>) => void
   ): () => void;
   remove(path: FileTreePublicId, options?: FileTreeRemoveOptions): void;
-  // Exactly one of `paths` or `preparedInput` is required. Pass raw `paths`
+  // At least one of `paths` or `preparedInput` is required. Pass raw `paths`
   // (optionally with a matching `preparedInput`), or pass `preparedInput`
   // alone to skip the parse + sort that raw `paths` would otherwise require.
   resetPaths(

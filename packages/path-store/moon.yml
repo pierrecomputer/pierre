@@ -58,6 +58,14 @@ tasks:
       cache: false
       runInCI: 'always'
 
+  test-benchmark:
+    command: 'bun test ./test/benchmark.test.ts'
+    env:
+      PATH_STORE_BENCHMARK_TESTS: '1'
+    options:
+      cache: false
+      runInCI: 'always'
+
   benchmark-child-pages:
     command: 'bun scripts/benchmarkChildPages.ts'
     options:

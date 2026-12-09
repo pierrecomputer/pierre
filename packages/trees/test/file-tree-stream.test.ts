@@ -4,6 +4,11 @@ import { preparePresortedFileTreeInput } from '../src';
 import { wasmEngine } from '../src/wasm';
 import { loadFileTree } from './helpers/loadFileTree';
 
+// Feed fixed chunks through the same async iterator contract as a remote source.
+async function* chunks(...pages: string[][]) {
+  for (const page of pages) yield await Promise.resolve(page);
+}
+
 for (const engine of [undefined, wasmEngine]) {
   describe(engine == null ? 'JS streaming' : 'Wasm streaming', () => {
     const options = {
@@ -28,11 +33,7 @@ for (const engine of [undefined, wasmEngine]) {
         await resume.promise;
         yield ['tail'];
       });
-      expect(() =>
-        tree.streamPaths(async function* () {
-          yield [];
-        })
-      ).toThrow('already active');
+      expect(() => tree.streamPaths(() => chunks())).toThrow('already active');
       await stalled.promise;
       expect(sizes).toEqual([128, 128, 45]);
       tree.getItem('src/file200')?.focus();
@@ -62,10 +63,9 @@ for (const engine of [undefined, wasmEngine]) {
     test('failed commits keep their checkpoint and resume in natural order', async () => {
       const FileTree = await loadFileTree();
       const tree = new FileTree(options);
-      const result = await tree.streamPaths(async function* () {
-        yield ['src/f2'];
-        yield ['src/f10', 'src/f3'];
-      }).done;
+      const result = await tree.streamPaths(() =>
+        chunks(['src/f2'], ['src/f10', 'src/f3'])
+      ).done;
       expect(result).toMatchObject({
         status: 'error',
         committed: 1,
@@ -73,9 +73,9 @@ for (const engine of [undefined, wasmEngine]) {
       });
       expect(tree.getItem('src/f10')).toBeNull();
       const resumed = await tree.streamPaths(
-        async function* ({ after }) {
+        ({ after }) => {
           expect(after).toBe('src/f2');
-          yield ['src/f3', 'src/f10'];
+          return chunks(['src/f3', 'src/f10']);
         },
         { after: result.lastPath }
       ).done;
@@ -100,9 +100,7 @@ for (const engine of [undefined, wasmEngine]) {
         ['a'.repeat(262145)],
         Array<string>(4097).fill('a'),
       ]) {
-        const run = tree.streamPaths(async function* () {
-          yield paths;
-        });
+        const run = tree.streamPaths(() => chunks(paths));
         expect(await run.done).toMatchObject({ status: 'error', committed: 0 });
         expect(tree.getVisibleCount()).toBe(1);
       }

@@ -22,7 +22,7 @@ test('connecting, resetting and publishing a child page avoid full-tree reads', 
   const list = spyOn(PathStore.prototype, 'list');
   const project = spyOn(PathStore.prototype, 'getVisibleTreeProjectionData');
   try {
-    model.loadOnExpand(async () => ({ paths: ['src/a'] }));
+    model.loadOnExpand(() => Promise.resolve({ paths: ['src/a'] }));
     await Bun.sleep(0);
     model.resetPaths(options);
     await Bun.sleep(0);
@@ -95,15 +95,18 @@ for (const engine of [undefined, wasmEngine]) {
         });
         const failed = Promise.withResolvers<void>();
         const calls: [string, string | undefined][] = [];
-        model.loadOnExpand(async (path, { cursor }) => {
+        model.loadOnExpand((path, { cursor }) => {
           calls.push([path, cursor]);
           if (cursor == null)
-            return { paths: ['src/lib/'], nextCursor: 'second' };
+            return Promise.resolve({
+              paths: ['src/lib/'],
+              nextCursor: 'second',
+            });
           if (calls.length === 2) {
             failed.resolve();
-            throw new Error('offline');
+            return Promise.reject(new Error('offline'));
           }
-          return { paths: ['src/b.ts'] };
+          return Promise.resolve({ paths: ['src/b.ts'] });
         });
         await failed.promise;
         await Bun.sleep(0);
@@ -142,11 +145,13 @@ for (const engine of [undefined, wasmEngine]) {
         onExpandedChange: (path) => changes.push(path),
       });
       const requests: string[] = [];
-      const connection = model.loadOnExpand(async (path) => {
+      const connection = model.loadOnExpand((path) => {
         requests.push(path);
-        if (path === 'src/')
-          return { paths: ['src/lib/'], unloadedDirectories: ['src/lib/'] };
-        return { paths: [path + 'index.ts'] };
+        return Promise.resolve(
+          path === 'src/'
+            ? { paths: ['src/lib/'], unloadedDirectories: ['src/lib/'] }
+            : { paths: [path + 'index.ts'] }
+        );
       });
       model.setSearch('tmp');
       model.setExpandedPaths(['src', 'src/lib']);

@@ -39,8 +39,9 @@ Examples are new commits, branches, comparison views, or status visibility.
 
 <DocsCodeExample {...GIT_STATUS_SET} />
 
-This step keeps the runtime accurate. It does not promise a filesystem watcher
-or a repo-sync framework.
+For a partial update, call `model.applyGitStatusPatch({ remove, set })`. Pass
+paths to `remove` and status entries to `set`. The model applies removals first
+and preserves statuses that neither list mentions.
 
 #### Add custom row annotations with `renderRowDecoration`
 

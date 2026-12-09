@@ -1,15 +1,24 @@
 {
   "name": "@pierre/trees",
-  "version": "1.1.1",
+  "version": "1.2.0",
+  "description": "Virtualized file trees for React and vanilla JavaScript with SSR, streaming and on-demand folder loading.",
+  "homepage": "https://trees.software",
   "license": "apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pierrecomputer/pierre.git",
+    "directory": "packages/trees"
+  },
   "files": [
     "dist",
+    "CHANGELOG.md",
     "LICENSE.md",
     "NOTICE.md",
     "README.md"
   ],
   "type": "module",
   "sideEffects": [
+    "./dist/web-components.js",
     "./dist/components/web-components.js"
   ],
   "typesVersions": {

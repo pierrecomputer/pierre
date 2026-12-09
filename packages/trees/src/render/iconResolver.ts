@@ -46,8 +46,7 @@ function remapEntryToIcon(
   return { ...entry, remappedFrom };
 }
 
-// Mirrors the legacy file-icon priority order so the current file tree can gain
-// icon tiers without creating a second icon rule system.
+/** Resolve file overrides before built-in artwork and folder glyphs before chevrons. */
 export function createFileTreeIconResolver(icons?: FileTreeIcons): {
   resolveIcon: (
     name: SVGSpriteNames,

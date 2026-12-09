@@ -442,8 +442,7 @@ function createDragPreviewElement(sourceElement: HTMLElement): HTMLElement {
   return preview;
 }
 
-// Safari mis-renders detached custom drag images, so keep its pointer drags on
-// the native preview path that the legacy tree already used successfully.
+// Keep Safari’s native drag preview because detached custom images render incorrectly.
 function shouldUseCustomPointerDragImage(): boolean {
   return navigator.vendor !== 'Apple Computer, Inc.';
 }
@@ -504,9 +503,9 @@ function getBuiltInGitStatusDecoration(
 function getInheritedIgnoredGitStatus(
   path: string,
   ignoredDirectoryPaths: ReadonlySet<string> | undefined,
-  ignoredInheritanceCache: Map<string, boolean>
+  ignoredInheritanceCache: Map<string, boolean> | undefined
 ): GitStatus | null {
-  if (ignoredDirectoryPaths == null || ignoredDirectoryPaths.size === 0) {
+  if (ignoredDirectoryPaths == null || ignoredInheritanceCache == null) {
     return null;
   }
 
@@ -1049,7 +1048,7 @@ type FileTreeRenderRowFrame = {
   itemHeight: number;
   gitStatusByPath: ReadonlyMap<string, GitStatus> | undefined;
   ignoredGitDirectories: ReadonlySet<string> | undefined;
-  ignoredInheritanceCache: Map<string, boolean>;
+  ignoredInheritanceCache: Map<string, boolean> | undefined;
   directoriesWithGitChanges: ReadonlySet<string> | undefined;
   gitLaneActive: boolean;
   labels: FileTreeLabels;
@@ -1403,7 +1402,10 @@ export function FileTreeView({
     null
   );
   const ignoredInheritanceCache = useMemo(
-    () => new Map<string, boolean>(),
+    () =>
+      (ignoredGitDirectories?.size ?? 0) > 0
+        ? new Map<string, boolean>()
+        : undefined,
     [ignoredGitDirectories]
   );
   const [, setControllerRevision] = useState(0);
@@ -1496,11 +1498,7 @@ export function FileTreeView({
     pendingStickyKeyboardScrollTopRef.current = null;
   };
 
-  // Trees that mount with an already-open search session (because a caller
-  // passed `initialSearchQuery`) should not steal focus from sibling trees
-  // during mount when the consumer opted into `'retain'` blur behavior. The
-  // legacy `'close'` behavior still auto-focuses so that existing keybind-driven
-  // search sessions continue to work.
+  // A retained initial query can filter a tree without taking focus on mount.
   const skipInitialSearchAutoFocusRef = useRef(
     searchBlurBehavior === 'retain' && controller.isSearchOpen()
   );

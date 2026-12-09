@@ -38,7 +38,7 @@ moonx trees:test
 moonx trees:test-e2e
 ```
 
-`test:e2e` automatically:
+`trees:test-e2e` automatically:
 
 1. builds `packages/trees/dist`
 2. installs Chromium binary if missing
