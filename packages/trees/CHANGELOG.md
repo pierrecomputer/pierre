@@ -12,8 +12,10 @@
   `beginChildLoad()`. Ready pages for visible, open folders take priority
   between stream commits. A retry after a move resumes after the last committed
   page.
-- Refresh a folder or the root with `replaceChildren()`. Complete listings
-  preserve unchanged subtrees and remove missing entries in one batch.
+- Refresh a folder with `replaceChildren(directory, listing)`, or pass `null`
+  for the root. Supply a complete listing of direct children. Missing entries
+  are removed in one batch, and an empty listing clears the folder. Retained
+  folders keep their children, expansion and load state.
 - Opt into `wasmEngine` from `@pierre/trees/wasm` for nonempty presorted
   prepared input with the default sort. JavaScript remains the default and
   fallback. Transfer presorted data with `encodePresortedFileTreePaths()` and
@@ -22,13 +24,18 @@
 - Save and restore expansion with `getExpandedPaths()` and `setExpandedPaths()`.
   Observe individual toggles with `onExpandedChange`. Temporary toggles during
   search stay out of saved expansion.
+- Reduce rendering work and layout shifts while scrolling. Rows and pinned
+  folders that stay in view skip redundant renders. Large scroll jumps reuse row
+  buttons.
 
 ### Icons, search and accessibility
 
 - Override file icons by exact path with `icons.byPath`. Use `icons.folder` and
-  `icons.byFolderName` for static or open/closed folder icons. Built-in artwork
-  uses VS Code Icons 0.0.13. Enable the `pierre-trees-minimal` resolution
-  condition to omit the standard and complete artwork.
+  `icons.byFolderName` for static or open/closed folder icons.
+- Update built-in artwork to `@pierre/vscode-icons` 0.0.14. The complete icon
+  set now uses the package's MCP artwork and `.mcp` file association. Enable the
+  `pierre-trees-minimal` resolution condition to omit the standard and complete
+  artwork.
 - Set `searchBlurBehavior: 'keep'` to keep filtering after focus leaves the
   input. Search survives resets. Most file additions update matches
   incrementally, including when the query matches a parent folder.
@@ -41,6 +48,10 @@
 
 - Prevent a WebKit crash when selecting rows with multiple trees on the page.
   Keep context menu button clicks on the button in WebKit.
+- Prevent a click from selecting a different file if scrolling or an edit
+  changes the row under the pointer before the mouse button is released.
+- Treat paths beneath a file as missing in the JavaScript engine. Looking up
+  such a path no longer throws when the child name exists elsewhere in the tree.
 - Escape directory names in focus-guide CSS to prevent style injection.
 - Keep row projection bounded during navigation, resets and edits. Preserve
   depth-based expansion when moving folders and reach the last row even when the
