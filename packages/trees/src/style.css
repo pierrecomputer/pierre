@@ -1601,6 +1601,12 @@
     display: flex;
   }
 
+  /* Keep hit testing on the button. WebKit can retarget a sprite <use>
+   * inside the shadow root to the tree host. */
+  [data-type='context-menu-trigger'] > svg {
+    pointer-events: none;
+  }
+
   [data-type='context-menu-trigger']:hover,
   [data-type='context-menu-trigger'][aria-expanded='true'] {
     color: var(--trees-fg);

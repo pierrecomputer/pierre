@@ -10,7 +10,8 @@
 - Mark empty folders in `unloadedDirectories`. Fetch pages with
   `loadOnExpand()`, retry failed requests, or publish direct children with
   `beginChildLoad()`. Ready pages for visible, open folders take priority
-  between stream commits.
+  between stream commits. A retry after a move resumes after the last committed
+  page.
 - Refresh a folder or the root with `replaceChildren()`. Complete listings
   preserve unchanged subtrees and remove missing entries in one batch.
 - Opt into `wasmEngine` from `@pierre/trees/wasm` for nonempty presorted
@@ -29,8 +30,8 @@
   uses VS Code Icons 0.0.13. Enable the `pierre-trees-minimal` resolution
   condition to omit the standard and complete artwork.
 - Set `searchBlurBehavior: 'keep'` to keep filtering after focus leaves the
-  input. Search now survives resets and updates incrementally as files and
-  folders arrive.
+  input. Search survives resets. Most file additions update matches
+  incrementally, including when the query matches a parent folder.
 - Name the search field with `labels.searchAriaLabel` and localize folder
   loading and failure messages. Screen readers announce row annotations and Git
   status. Ignored folders, including flattened chains, still indicate explicitly
@@ -38,6 +39,8 @@
 
 ### Fixes
 
+- Prevent a WebKit crash when selecting rows with multiple trees on the page.
+  Keep context menu button clicks on the button in WebKit.
 - Escape directory names in focus-guide CSS to prevent style injection.
 - Keep row projection bounded during navigation, resets and edits. Preserve
   depth-based expansion when moving folders and reach the last row even when the

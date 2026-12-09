@@ -24,7 +24,13 @@ for (const mode of ['allowed', 'blocked', 'missing'] as const) {
               construct(target, args) { attempts++; return new target(...args); }
             });
             WebAssembly.Instance = new Proxy(WebAssembly.Instance, {
-              construct(target, args) { instances++; return new target(...args); }
+              // A policy can block compilation or instantiation. Count only
+              // instances that were constructed successfully.
+              construct(target, args) {
+                const instance = new target(...args);
+                instances++;
+                return instance;
+              }
             });
           }
           const { FileTree, preparePresortedFileTreeBytes, preparePresortedFileTreeInput } = await import('/dist/index.js');

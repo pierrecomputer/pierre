@@ -68,6 +68,7 @@ tasks:
     inputs:
       - 'src/**/*'
       - 'test/e2e/**/*'
+      - '$TREES_CROSS_BROWSER'
     options:
       envFile: '/.env.worktree'
 

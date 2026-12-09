@@ -3,7 +3,9 @@ import rawStyles from '../style.css?inline';
 import { wrapCoreCSS } from '../utils/cssWrappers';
 import { ensureMeasuredScrollbarGutter } from '../utils/scrollbarGutter';
 
-let sheet: CSSStyleSheet | undefined;
+// WebKit can crash on row attribute changes when multiple shadow roots
+// share a sheet with nested selectors. Reuse the sheet only within its host.
+const sheets = new WeakMap<ShadowRoot, CSSStyleSheet>();
 
 export function ensureFileTreeStyles(shadowRoot: ShadowRoot): void {
   const hasReplaceSync =
@@ -14,9 +16,11 @@ export function ensureFileTreeStyles(shadowRoot: ShadowRoot): void {
   const canAdopt = hasReplaceSync && 'adoptedStyleSheets' in shadowRoot;
 
   if (canAdopt) {
+    let sheet = sheets.get(shadowRoot);
     if (sheet == null) {
       sheet = new CSSStyleSheet();
       sheet.replaceSync(wrapCoreCSS(rawStyles));
+      sheets.set(shadowRoot, sheet);
     }
     let adopted = false;
     try {

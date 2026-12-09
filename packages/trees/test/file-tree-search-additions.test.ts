@@ -5,10 +5,102 @@ import { preparePresortedFileTreeInput } from '../src';
 import { wasmEngine } from '../src/wasm';
 import { loadFileTree } from './helpers/loadFileTree';
 
+test('an empty search keeps reset and selection reveal bounded', async () => {
+  const FileTree = await loadFileTree();
+  const preparedInput = preparePresortedFileTreeInput([
+    'src/selected',
+    ...Array.from({ length: 1024 }, (_, i) => 'row' + i),
+  ]);
+  const list = spyOn(PathStore.prototype, 'list');
+  const project = spyOn(PathStore.prototype, 'getVisibleTreeProjectionData');
+  const tree = new FileTree({ preparedInput });
+  try {
+    tree.openSearch();
+    tree.resetPaths({ preparedInput });
+    tree.getItem('src/selected')?.select();
+    tree.closeSearch();
+    expect(tree.getVisibleCount()).toBe(1026);
+    expect(list).not.toHaveBeenCalled();
+    expect(project.mock.calls.every(([limit]) => limit === 512)).toBe(true);
+  } finally {
+    list.mockRestore();
+    project.mockRestore();
+    tree.cleanUp();
+  }
+});
+
 for (const engine of [undefined, wasmEngine]) {
+  test(`${engine == null ? 'JS' : 'Wasm'} keeps directory search incremental and matches in listing order`, async () => {
+    const FileTree = await loadFileTree();
+    const tree = new FileTree({
+      engine,
+      flattenEmptyDirectories: true,
+      preparedInput: preparePresortedFileTreeInput([
+        'src/empty/',
+        ...Array.from({ length: 600 }, (_, i) => 'src/f' + i),
+      ]),
+    });
+    tree.setSearch('src');
+    const snapshot = tree.getSearchMatchingPaths();
+    const list = spyOn(PathStore.prototype, 'list');
+    const projection = spyOn(
+      PathStore.prototype,
+      'getVisibleTreeProjectionData'
+    );
+    try {
+      tree.add('src/f600');
+      tree.batch([
+        { type: 'add', path: 'src/pkg/lib/a' },
+        { type: 'add', path: 'not-matched' },
+      ]);
+      tree.add('src/pkg/b');
+      expect(snapshot.length).toBe(602);
+      expect(tree.getSearchMatchingPaths().slice(-4)).toEqual([
+        'src/f600',
+        'src/',
+        'src/pkg/',
+        'src/pkg/lib/',
+      ]);
+      expect(list).not.toHaveBeenCalled();
+      expect(projection.mock.calls.every(([limit]) => limit === 512)).toBe(
+        true
+      );
+    } finally {
+      list.mockRestore();
+      projection.mockRestore();
+    }
+
+    const matches = tree.getSearchMatchingPaths();
+    const visible = tree.getVisibleRows(0, tree.getVisibleCount() - 1);
+    tree.setSearch('other');
+    tree.setSearch('src');
+    expect(tree.getSearchMatchingPaths()).toEqual(matches);
+    expect(tree.getVisibleRows(0, tree.getVisibleCount() - 1)).toEqual(visible);
+    // Once it has a child, the empty directory moves to the implicit matches.
+    tree.add('src/empty/file');
+    expect(tree.getSearchMatchingPaths()[0]).toBe('src/empty/file');
+    expect(tree.getSearchMatchingPaths().slice(-4)).toEqual([
+      'src/',
+      'src/empty/',
+      'src/pkg/',
+      'src/pkg/lib/',
+    ]);
+    tree.add('src/f601');
+    const closeList = spyOn(PathStore.prototype, 'list');
+    try {
+      tree.closeSearch();
+      expect(closeList).not.toHaveBeenCalled();
+    } finally {
+      closeList.mockRestore();
+    }
+    expect(tree.getExpandedPaths()).toEqual([]);
+    tree.cleanUp();
+  });
+
   for (const fileTreeSearchMode of [
     'hide-non-matches',
     'expand-matches',
+    'collapse-non-matches',
   ] as const) {
     test(`${engine != null ? 'Wasm' : 'JS'} merges broad ${fileTreeSearchMode} matches across new folders`, async () => {
       const FileTree = await loadFileTree();

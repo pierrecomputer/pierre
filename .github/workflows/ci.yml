@@ -43,19 +43,21 @@ jobs:
 
       # Skip the expensive browser + system-deps install when moon will skip
       # the e2e target anyway. Fail-open: any query error installs.
-      - name: Check whether trees e2e is affected
+      - name: Select browsers for affected e2e tests
         id: e2e-affected
         run: |
-          out="$(moon query tasks --affected --downstream deep 2>/dev/null)" || out="test-e2e"
+          out="$(moon query tasks --affected --downstream deep 2>/dev/null)" || out="trees:test-e2e"
           case "$out" in
-            *test-e2e*) echo "run=true" >> "$GITHUB_OUTPUT" ;;
-            *) echo "run=false" >> "$GITHUB_OUTPUT" ;;
+            *trees:test-e2e*) echo "browsers=chromium webkit firefox" >> "$GITHUB_OUTPUT" ;;
+            *test-e2e*) echo "browsers=chromium" >> "$GITHUB_OUTPUT" ;;
           esac
 
       # System libraries are per-runner and not covered by the browser cache.
-      - name: Install Playwright browser
-        if: steps.e2e-affected.outputs.run == 'true'
-        run: pnpm dlx playwright@1.51.1 install --with-deps chromium
+      - name: Install Playwright browsers
+        if: steps.e2e-affected.outputs.browsers != ''
+        run:
+          pnpm dlx playwright@1.51.1 install --with-deps ${{
+          steps.e2e-affected.outputs.browsers }}
 
       # Note on targets: moon ci executes every affected runInCI-enabled
       # task — the target list adds entry points (so cold runs are explicit)
@@ -84,6 +86,8 @@ jobs:
           moon run root:check-licenses
 
       - name: Run affected tasks
+        env:
+          TREES_CROSS_BROWSER: '1'
         run: >-
           moon ci --include-relations --summary detailed :build demo:build
           diffshub:build docs:build docs:build-trees-site path-store:build-demo

@@ -29,12 +29,13 @@ export function searchInsertionIndex(
 
 // Adding files preserves the relative order of old matches. Find each
 // insertion point in the current store without resolving every old row.
+// Both callers own their arrays, so ordered batches can append in place.
 export function mergeSearchPaths(
-  previous: readonly string[],
+  previous: string[],
   added: string[],
   indexOf: (path: string) => number,
   positions?: Map<string, number>
-): readonly string[] {
+): string[] {
   if (added.length === 0) return previous;
   const entries = added
     .map((path) => ({ path, index: indexOf(path) }))
@@ -42,9 +43,11 @@ export function mergeSearchPaths(
   const last =
     previous.length === 0 ? -1 : indexOf(previous[previous.length - 1]);
   if (entries[0].index > last) {
-    const tail = entries.map((entry) => entry.path);
-    tail.forEach((path, i) => positions?.set(path, previous.length + i));
-    return previous.concat(tail);
+    for (const { path } of entries) {
+      positions?.set(path, previous.length);
+      previous.push(path);
+    }
+    return previous;
   }
 
   const merged = new Array<string>(previous.length + entries.length);
