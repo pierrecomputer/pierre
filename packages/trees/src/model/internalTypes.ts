@@ -54,6 +54,7 @@ export interface FileTreeViewProps extends Omit<
 > {
   composition?: FileTreeCompositionOptions;
   controller: import('./FileTreeController').FileTreeController;
+  estimatedVisibleRowCount?: number;
   directoriesWithGitChanges?: ReadonlySet<FileTreePublicId>;
   gitStatusByPath?: ReadonlyMap<FileTreePublicId, GitStatus>;
   ignoredGitDirectories?: ReadonlySet<FileTreePublicId>;

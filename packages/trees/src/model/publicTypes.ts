@@ -141,12 +141,14 @@ export type FileTreeChildLoader = (
 ) => Promise<FileTreeChildPageResult>;
 
 export interface FileTreePathStreamOptions {
+  /** Reserve scroll space for the expected final number of visible rows. */
+  estimatedVisibleRowCount?: number;
   /** The last committed path from an earlier run of this ordered source. */
   after?: string;
 }
 
 export type FileTreePathSource = (
-  request: FileTreePathStreamOptions & {
+  request: Pick<FileTreePathStreamOptions, 'after'> & {
     signal: AbortSignal;
   }
 ) => AsyncIterable<readonly string[]>;

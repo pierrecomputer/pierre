@@ -119,6 +119,14 @@ returns an async iterable of path arrays sorted in Trees' default order
 stream itself must be strictly ordered across chunks and add new entries. Custom
 sort functions are unsupported.
 
+If you know approximately how many rows the completed listing will show, pass
+`{ estimatedVisibleRowCount }` to reserve the scrollbar range during the stream.
+Include visible folders and account for expansion and flattening. Scrolling past
+committed rows shows a loading indicator while ordered ingestion catches up. The
+estimate stays fixed as folders open or close. Search uses actual results and
+the reservation ends on completion, error or cancellation. Item counts, keyboard
+navigation and selection always use committed data.
+
 While streaming, ready pages from `loadOnExpand` take priority when their folder
 is expanded and visible in the tree. After four consecutive foreground commits,
 waiting background work gets a turn. Priority is checked between batches. It

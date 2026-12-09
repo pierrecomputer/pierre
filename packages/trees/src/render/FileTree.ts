@@ -336,12 +336,35 @@ export class FileTree
     return this.#controller.getVisibleRows(start, end);
   }
 
+  #reservedStream?: { run: FileTreePathStream; rows: number };
+
+  // Reserve only viewport space. Item, selection and keyboard APIs continue
+  // to operate on committed paths. A cancelled run may settle after a restart.
+  #refreshStreamView(): void {
+    const mounted = this.#getMountedTreeElements();
+    if (mounted != null)
+      renderFileTreeRoot(mounted.wrapper, this.#getViewProps());
+  }
+
   /** Stream ordered paths into the current model while keeping committed rows readable. */
   public streamPaths(
     source: FileTreePathSource,
     options?: FileTreePathStreamOptions
   ): FileTreePathStream {
-    return this.#controller.streamPaths(source, options);
+    const rows = options?.estimatedVisibleRowCount;
+    if (rows != null && (!Number.isSafeInteger(rows) || rows < 0))
+      throw new RangeError('Expected a non-negative visible row count');
+    const run = this.#controller.streamPaths(source, options);
+    if (rows != null) {
+      this.#reservedStream = { run, rows };
+      this.#refreshStreamView();
+      void run.done.then(() => {
+        if (this.#reservedStream?.run !== run) return;
+        this.#reservedStream = undefined;
+        this.#refreshStreamView();
+      });
+    }
+    return run;
   }
 
   /** Attach a caller-owned page source. Dispose the connection to stop automatic requests. */
@@ -653,6 +676,7 @@ export class FileTree
     return {
       composition: this.#composition,
       controller: this.#controller,
+      estimatedVisibleRowCount: this.#reservedStream?.rows,
       gitStatusByPath: this.#gitStatusState?.statusByPath,
       ignoredGitDirectories: this.#gitStatusState?.ignoredDirectoryPaths,
       directoriesWithGitChanges: this.#gitStatusState?.directoriesWithChanges,
