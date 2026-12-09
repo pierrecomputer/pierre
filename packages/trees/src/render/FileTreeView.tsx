@@ -233,17 +233,24 @@ function hasSameScrollLayout(
   );
 }
 
-// The window includes all rendered rows. A jump from rows 0–19 to 40–59 is
-// disjoint because the two ranges share no rows.
-function isDisjointWindow(
+// Recycle buttons in place when retaining the overlap would still replace
+// at least half the rows. Use the smaller window so resizing alone doesn't
+// reassign buttons when one range contains the other.
+function shouldRecycleWindow(
   previous: { start: number; end: number },
   next: FileTreeLayoutRange
 ): boolean {
-  return (
-    previous.start >= 0 &&
-    next.startIndex >= 0 &&
-    (next.startIndex > previous.end || next.endIndex < previous.start)
+  if (previous.start < 0 || next.startIndex < 0) return false;
+
+  const overlap =
+    Math.min(previous.end, next.endIndex) -
+    Math.max(previous.start, next.startIndex) +
+    1;
+  const smallerWindow = Math.min(
+    previous.end - previous.start + 1,
+    next.endIndex - next.startIndex + 1
   );
+  return overlap * 2 <= smallerWindow;
 }
 
 function getEventRowButton(
@@ -1866,8 +1873,6 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
     }),
     [layoutSnapshot.window.endIndex, layoutSnapshot.window.startIndex]
   );
-  // A full-window jump can reuse each button in place. During a drag, keep
-  // the source button mounted even when the old and new windows overlap.
   const windowRef = useRef({
     range,
     offset: 0,
@@ -1876,14 +1881,14 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
     rows: [] as readonly FileTreeVisibleRow[],
   });
   const previous = windowRef.current;
-  const windowsAreDisjoint = isDisjointWindow(
-    previous.range,
-    layoutSnapshot.window
-  );
-  const recyclingWindow = windowsAreDisjoint && dragSession == null;
+  const recyclingWindow =
+    dragSession == null &&
+    shouldRecycleWindow(previous.range, layoutSnapshot.window);
+  // Keep the drag source mounted even on small scrolls. Outside a drag,
+  // only reassign slots on large jumps, with pressed buttons protected.
   const rowKeyOffset =
     previous.offset +
-    (dragSession != null || windowsAreDisjoint
+    (dragSession != null || recyclingWindow
       ? previous.range.start - range.start
       : 0);
   // Controller updates and external renders can change any row. A custom

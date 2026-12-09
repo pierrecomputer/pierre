@@ -102,7 +102,18 @@ describe('file-tree virtualization windows', () => {
       }
       cancelled.dispatchEvent(contactEvent('touchcancel', held));
 
-      for (const offset of [1, 0, 10, 40, 0]) {
+      // A shift of 11 retains rows by path. At 12, half the 24-row
+      // window changes and unpressed buttons can be reused in place.
+      expect(windowSize).toBe(24);
+      for (const [offset, recycle] of [
+        [1, false],
+        [0, false],
+        [11, false],
+        [23, true],
+        [11, true],
+        [40, true],
+        [0, true],
+      ] as const) {
         viewport.scrollTop = 1500 + offset * 30;
         viewport.dispatchEvent(new dom.window.Event('scroll'));
         await flushDom();
@@ -112,10 +123,7 @@ describe('file-tree virtualization windows', () => {
         expect([...current.keys()]).toEqual(
           paths.slice(start, start + windowSize)
         );
-        const pathsOverlap = [...previous.keys()].some((path) =>
-          current.has(path)
-        );
-        if (pathsOverlap) {
+        if (!recycle) {
           for (const [path, button] of previous) {
             if (current.has(path)) {
               expect(current.get(path)).toBe(button);

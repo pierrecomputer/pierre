@@ -377,6 +377,32 @@ test.describe('sticky keyboard navigation fixture', () => {
     expect((await sample(page)).focusedPath).toBe(path);
   });
 
+  test('a held click cannot select another file after a partially overlapping jump', async ({
+    page,
+  }) => {
+    const { source, x, y, height } = await prepareRowReplacement(page);
+    const pressed = await source.evaluateHandle((row) => row);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+
+    // Each sibling folder has 16 files. Jump back one folder so its
+    // matching file is under the pointer and the source stays in overscan.
+    await setScrollTop(page, syntheticBranchScrollTop - 17 * height);
+    await waitForScrollToSettle(page);
+    expect((await sample(page)).mountedFlowPaths).toContain(
+      'a1/b2/c1/d2/file_12'
+    );
+    expect(await pressed.evaluate((row) => row.isConnected)).toBe(false);
+    await page.mouse.up();
+
+    const replacement = page.locator(
+      'button[data-item-path="a1/b2/c1/d1/file_12"]'
+    );
+    await expect(replacement).toHaveAttribute('aria-selected', 'false');
+    await page.mouse.click(x, y);
+    await expect(replacement).toHaveAttribute('aria-selected', 'true');
+  });
+
   test('a second mouse button press cannot click a replacement file after a jump', async ({
     page,
   }) => {
