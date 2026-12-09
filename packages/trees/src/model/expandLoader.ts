@@ -202,13 +202,23 @@ export class ExpandLoader {
         }
         const turn = this.host.wait(signal, path);
         if (turn != null) await turn;
-        if (signal.aborted || !handle.append(page) || signal.aborted) return;
-        if (page.nextCursor == null) {
-          this.#cursors.delete(path);
-          handle.complete();
-          return;
-        }
-        this.#cursors.set(path, page.nextCursor);
+        if (signal.aborted) return;
+        // Publish the cursor or completion with the page. A subscriber can
+        // move the folder or throw as soon as the batch is delivered.
+        let more = false;
+        const commit = () => {
+          if (!handle.append(page)) return;
+          if (page.nextCursor == null) {
+            this.#cursors.delete(path);
+            handle.complete();
+          } else {
+            this.#cursors.set(path, page.nextCursor);
+            more = true;
+          }
+        };
+        if (page.paths.length === 0) commit();
+        else this.host.store().batch(commit);
+        if (!more || signal.aborted) return;
         if (turn == null)
           await new Promise<void>((resolve) => setTimeout(resolve, 0));
       }
