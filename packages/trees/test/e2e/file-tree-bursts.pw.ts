@@ -3,8 +3,15 @@ import { expect, test } from '@playwright/test';
 // Run serially with --workers=1 --repeat-each=5 for comparable timings.
 // Timing ends after the next rendering opportunity and is a paint proxy.
 for (const engine of ['js', 'wasm']) {
-  for (const order of ['tail', 'scattered']) {
-    test(`@diagnostic ${engine} ${order} bursts during search and expansion`, async ({
+  for (const [order, query] of [
+    ['tail', 'f10000'],
+    ['scattered', 'f10000'],
+    ['folders', 'f10000'],
+    ['tail', '.ts'],
+    ['scattered', '.ts'],
+    ['folders', '.ts'],
+  ]) {
+    test(`@diagnostic ${engine} ${order} bursts during ${query} search and expansion`, async ({
       page,
     }) => {
       await page.route('**/bursts.html', (route) =>
@@ -15,7 +22,7 @@ for (const engine of ['js', 'wasm']) {
       );
       await page.goto('/bursts.html');
       const fixture = await page.evaluateHandle(
-        async ({ engine, order }) => {
+        async ({ engine, order, query }) => {
           const url = '/dist/index.js';
           const wasmUrl = '/dist/wasm.js';
           const { FileTree, preparePresortedFileTreeInput } = (await import(
@@ -43,17 +50,20 @@ for (const engine of ['js', 'wasm']) {
             requests++;
             return Promise.resolve({ paths: ['remote/page.ts'] });
           });
-          tree.openSearch('f1000');
+          tree.openSearch(query.slice(0, -1));
           const groups = Array.from({ length: 32 }, (_, p) =>
             Array.from({ length: 128 }, (_, i) => {
               const j = 128 * p + i;
               return {
                 type: 'add' as const,
-                path: path(
-                  order === 'tail'
-                    ? 2 * count + j
-                    : 2 * ((j * 7919) % count) + 1
-                ),
+                path:
+                  order === 'folders'
+                    ? `vendor${p}/${i === 0 ? 'f10000' : 'file'}${i}.ts`
+                    : path(
+                        order === 'tail'
+                          ? 2 * count + j
+                          : 2 * ((j * 7919) % count) + 1
+                      ),
               };
             })
           );
@@ -94,7 +104,7 @@ for (const engine of ['js', 'wasm']) {
           }
           return { arm, finish: () => result, tree, requests: () => requests };
         },
-        { engine, order }
+        { engine, order, query }
       );
       await expect(page.locator('file-tree-container')).toHaveAttribute(
         'data-file-tree-engine',
@@ -103,9 +113,9 @@ for (const engine of ['js', 'wasm']) {
       const input = page.locator('[data-file-tree-search-input]');
       await fixture.evaluate((f) => f.arm('input', 8));
       await input.press('End');
-      await input.press('0');
+      await input.press(query.slice(-1));
       const typing = await fixture.evaluate((f) => f.finish());
-      await expect(input).toHaveValue('f10000');
+      await expect(input).toHaveValue(query);
       const before = await fixture.evaluate((f) => f.tree.getFocusedPath());
       await fixture.evaluate((f) => f.arm('keydown', 8));
       await input.press('ArrowDown');
@@ -114,6 +124,16 @@ for (const engine of ['js', 'wasm']) {
       expect(await fixture.evaluate((f) => f.tree.getFocusedPath())).not.toBe(
         before
       );
+      if (query === '.ts')
+        expect(
+          await fixture.evaluate((f) => f.tree.getSearchMatchingPaths().length)
+        ).toBe(102048);
+      if (order === 'folders')
+        expect(
+          await fixture.evaluate((f) =>
+            f.tree.getSearchMatchingPaths().includes('vendor15/f100000.ts')
+          )
+        ).toBe(true);
       await fixture.evaluate((f) => {
         f.tree.closeSearch();
         f.tree.getItem('remote/')?.focus();
@@ -126,9 +146,11 @@ for (const engine of ['js', 'wasm']) {
       ).toBeVisible();
       expect(await fixture.evaluate((f) => f.requests())).toBe(1);
       expect(await fixture.evaluate((f) => f.tree.getVisibleCount())).toBe(
-        104099
+        order === 'folders' ? 100035 : 104099
       );
-      console.log(JSON.stringify({ engine, order, typing, navigation, open }));
+      console.log(
+        JSON.stringify({ engine, order, query, typing, navigation, open })
+      );
     });
   }
 }
