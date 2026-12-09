@@ -45,6 +45,14 @@ const config: PlaywrightTestConfig = defineConfig({
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
     },
+    ...(process.env.TREES_CROSS_BROWSER === '1'
+      ? (['webkit', 'firefox'] as const).map((browserName) => ({
+          name: browserName,
+          use: { browserName },
+          testMatch:
+            /file-tree-(git-status|large-scroll|mutations|rename|search|stream|style-isolation|wasm)\.pw\.ts$/,
+        }))
+      : []),
   ],
 });
 

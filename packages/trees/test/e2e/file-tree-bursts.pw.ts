@@ -8,6 +8,7 @@ for (const engine of ['js', 'wasm']) {
     ['scattered', 'f10000'],
     ['folders', 'f10000'],
     ['tail', '.ts'],
+    ['tail', 'src'],
     ['scattered', '.ts'],
     ['folders', '.ts'],
   ]) {
@@ -124,10 +125,10 @@ for (const engine of ['js', 'wasm']) {
       expect(await fixture.evaluate((f) => f.tree.getFocusedPath())).not.toBe(
         before
       );
-      if (query === '.ts')
+      if (query === '.ts' || query === 'src')
         expect(
           await fixture.evaluate((f) => f.tree.getSearchMatchingPaths().length)
-        ).toBe(102048);
+        ).toBe(query === 'src' ? 102049 : 102048);
       if (order === 'folders')
         expect(
           await fixture.evaluate((f) =>

@@ -79,6 +79,51 @@ for (const engine of [undefined, wasmEngine]) {
       model.cleanUp();
     });
 
+    test('a move during page notification resumes after the committed children', async () => {
+      const FileTree = await loadFileTree();
+      const model = new FileTree({
+        ...options,
+        initialExpandedPaths: ['src/'],
+      });
+      const calls: [string, string | undefined][] = [];
+      model.onMutation('batch', () => {
+        if (model.getItem('src/a') != null) model.move('src/', 'lib/');
+      });
+      const connection = model.loadOnExpand((path, { cursor }) => {
+        calls.push([path, cursor]);
+        return Promise.resolve(
+          cursor == null
+            ? { paths: [path + 'a'], nextCursor: 'next' }
+            : { paths: [path + 'b'] }
+        );
+      });
+      await Bun.sleep(0);
+      connection.retry('lib/');
+      await Bun.sleep(0);
+      expect(calls).toEqual([
+        ['src/', undefined],
+        ['lib/', 'next'],
+      ]);
+      expect(model.getDirectoryLoadState('lib/')).toBe('loaded');
+      expect(model.getItem('lib/a')).not.toBeNull();
+      expect(model.getItem('lib/b')).not.toBeNull();
+      model.cleanUp();
+    });
+
+    test('a final page is loaded before subscribers move the folder', async () => {
+      const FileTree = await loadFileTree();
+      const model = new FileTree({
+        ...options,
+        initialExpandedPaths: ['src/'],
+      });
+      model.onMutation('batch', () => model.move('src/', 'lib/'));
+      model.loadOnExpand(() => Promise.resolve({ paths: ['src/a'] }));
+      await Bun.sleep(0);
+      expect(model.getDirectoryLoadState('lib/')).toBe('loaded');
+      expect(model.getItem('lib/a')).not.toBeNull();
+      model.cleanUp();
+    });
+
     for (const reopen of [
       'restore',
       'flattened row',
