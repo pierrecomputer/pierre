@@ -31,6 +31,7 @@ type StoreMethods = Pick<
   | 'getVisibleTreeProjectionData'
   | 'isExpanded'
   | 'list'
+  | 'listChildren'
   | 'move'
   | 'on'
   | 'remove'

@@ -32,6 +32,7 @@ import type {
   FileTreeBatchOperation,
   FileTreeChildLoad,
   FileTreeChildLoader,
+  FileTreeChildPage,
   FileTreeCompositionOptions,
   FileTreeDirectoryLoadState,
   FileTreeGitStatusPatch,
@@ -370,6 +371,17 @@ export class FileTree
   /** Attach a caller-owned page source. Dispose the connection to stop automatic requests. */
   public loadOnExpand(loader: FileTreeChildLoader): FileTreeLoadConnection {
     return this.#controller.loadOnExpand(loader);
+  }
+
+  /** Apply a complete listing of direct children. Use null for the root.
+   * Missing entries are removed recursively. Matching directories retain
+   * their children and load state, even if listed in unloadedDirectories.
+   */
+  public replaceChildren(
+    path: string | null,
+    listing: FileTreeChildPage
+  ): void {
+    this.#controller.replaceChildren(path, listing);
   }
 
   public markDirectoryUnloaded(path: string): void {

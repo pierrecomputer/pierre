@@ -80,22 +80,30 @@ export class ExpandLoader {
       }
       return;
     }
-    let edits = event.operation === 'batch' ? event.events : [event];
+    const edits = event.operation === 'batch' ? event.events : [event];
     const first = edits[0];
-    if (first?.operation === 'apply-child-patch') {
-      // Page hints describe new folders before search can temporarily open
-      // them. Remember default expansion now and let wake wait out search.
-      const store = this.host.store();
-      for (const edit of edits) {
-        if (
-          edit.operation === 'mark-directory-unloaded' &&
-          store.isExpanded(edit.path)
-        ) {
-          this.#pending.add(edit.path);
-        }
+    this.#pathsChanged(
+      first?.operation === 'apply-child-patch' ? first.childEvents : edits
+    );
+    // Process new folder hints after removals, since a directory can replace
+    // a file with the same name. Capture expansion before search opens rows.
+    for (let i = edits.length - 1; i >= 0; i--) {
+      const edit = edits[i];
+      if (edit.operation === 'complete-child-load') {
+        this.#cursors.delete(edit.path);
+      } else if (edit.operation === 'mark-directory-unloaded') {
+        if (this.host.store().isExpanded(edit.path))
+          this.toggle(edit.path, true);
+      } else if (
+        edit.operation !== 'begin-child-load' &&
+        edit.operation !== 'collapse'
+      ) {
+        break;
       }
-      edits = first.childEvents;
     }
+  }
+
+  #pathsChanged(edits: readonly PathStoreEvent[]): void {
     if (this.#pending.size === 0 && this.#cursors.size === 0) return;
     for (const edit of edits) {
       if (edit.operation === 'add') {

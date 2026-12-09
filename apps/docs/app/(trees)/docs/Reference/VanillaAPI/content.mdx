@@ -112,6 +112,38 @@ committed page. Beginning an active load returns the same handle. Pass
 reset or teardown. Late calls on an obsolete or finished handle return `false`.
 Closing a folder leaves the attempt active and later pages won't reopen it.
 
+#### Refreshing a folder
+
+Use `model.replaceChildren(directory, listing)` when a cache or filesystem
+returns a **complete** listing of one folder. Pass `null` for the tree root.
+Apply only successful, current reads. If several folders arrive together, apply
+parents first. A section within a larger tree can use its own folder path as the
+parent.
+
+```ts
+model.replaceChildren('src/', {
+  paths: ['src/lib/', 'src/main.ts'],
+  unloadedDirectories: ['src/lib/'],
+});
+```
+
+This adds new entries and recursively removes missing ones in one batch. If
+`src/lib/` already exists, it keeps its children, expansion and load state. You
+can include every returned folder in `unloadedDirectories`. Only new folders get
+marked. Repeating an unchanged listing on a loaded folder is a no-op. Use
+`move()` for known renames to preserve state across a change of path.
+
+The call completes the parent and supersedes any pending child load there.
+Requests inside retained folders continue. To show the inline loading status on
+a first read, call `beginChildLoad()` and check the handle's abort signal before
+applying the result. For a background refresh, keep the previous listing visible
+and call `replaceChildren()` only when fresh data arrives. The app owns ordering
+between independent reads and local edits.
+
+An empty listing clears the folder. Never pass pending, filtered or partial
+results. Use `append()` for individual pages. Duplicate names, nested paths and
+listings with a `nextCursor` are rejected before removing entries.
+
 #### Streaming ordered paths
 
 Use `model.streamPaths()` to add paths while the user navigates. The source

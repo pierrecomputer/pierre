@@ -388,6 +388,17 @@ export class PathStore {
     return count;
   }
 
+  // Include implicit folders without walking their descendants.
+  public listChildren(path: string | null): string[] {
+    const id =
+      path === null
+        ? this.#state.snapshot.rootId
+        : this.requireDirectoryNodeId(path);
+    return getDirectoryIndex(this.#state, id).childIds.map((child) =>
+      materializeNodePath(this.#state, child)
+    );
+  }
+
   public list(path?: string): string[] {
     return withBenchmarkPhase(this.#state.instrumentation, 'store.list', () =>
       listPaths(this.#state, path)
