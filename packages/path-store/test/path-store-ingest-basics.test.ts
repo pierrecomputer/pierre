@@ -16,6 +16,18 @@ import {
 } from './helpers/storeHarness';
 
 describe('path-store ingest and basics', () => {
+  test('a file has no children even when the next name exists elsewhere', () => {
+    const store = new PathStore({
+      preparedInput: PathStore.preparePresortedInput(['other', 'plain']),
+    });
+    expect(store.getPathInfo('plain/other')).toBeNull();
+    expect(store.getVisibleIndex('plain/other')).toBeNull();
+    expect(() => store.move('other', 'plain/other')).toThrow(
+      'Destination parent does not exist: "plain/other"'
+    );
+    expect(store.list()).toEqual(['other', 'plain']);
+  });
+
   test('both prepared formats cross a plain-object boundary without symbol keys', () => {
     const paths = ['a/file.ts', 'b.txt'];
     for (const input of [

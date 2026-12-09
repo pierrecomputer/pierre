@@ -432,7 +432,9 @@ export function findNodeIdBySegments(
       return null;
     }
 
-    const currentIndex = getDirectoryIndex(state, currentNodeId);
+    // A known segment can occur elsewhere, even if this parent is a file.
+    const currentIndex = state.snapshot.directories.get(currentNodeId);
+    if (currentIndex == null) return null;
     const nextNodeId = ensureChildIdByNameId(
       state.snapshot.nodes,
       currentIndex
