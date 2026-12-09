@@ -127,6 +127,11 @@ estimate stays fixed as folders open or close. Search uses actual results and
 the reservation ends on completion, error or cancellation. Item counts, keyboard
 navigation and selection always use committed data.
 
+While you scroll through loaded rows, Trees paces stream commits and combines
+view updates on animation frames. It resumes full speed when scrolling stops or
+the viewport approaches unloaded rows. Model updates and mutation notifications
+still occur per batch.
+
 While streaming, ready pages from `loadOnExpand` take priority when their folder
 is expanded and visible in the tree. After four consecutive foreground commits,
 waiting background work gets a turn. Priority is checked between batches. It

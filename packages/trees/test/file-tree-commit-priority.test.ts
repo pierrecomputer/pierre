@@ -4,9 +4,9 @@ import {
   type FileTreeChildPageResult,
   preparePresortedFileTreeInput,
 } from '../src';
-import { ReadyCommits } from '../src/model/readyCommits';
+import { ReadyCommits, StreamScrollBudget } from '../src/model/readyCommits';
 import { wasmEngine } from '../src/wasm';
-import { loadFileTree } from './helpers/loadFileTree';
+import { loadFileTree, loadFileTreeController } from './helpers/loadFileTree';
 
 test('promotes reopened rows, preserves FIFO and bounds foreground streaks', async () => {
   const open = new Set<string>();
@@ -87,3 +87,51 @@ for (const engine of [undefined, wasmEngine]) {
     tree.cleanUp();
   });
 }
+
+test('scroll pacing yields between bursts, wakes for missing rows, and releases on abort or idle', async () => {
+  let time = 0;
+  const budget = new StreamScrollBudget(() => time);
+  const abort = new AbortController();
+  const wait = () => budget.wait(abort.signal);
+  expect(wait()).toBeUndefined();
+  budget.scroll(true);
+  expect(wait()).toBeUndefined();
+  time += 3;
+  const next = wait();
+  expect(next).toBeDefined();
+  budget.scroll(true);
+  await next;
+  expect(wait()).toBeUndefined();
+  time += 3;
+  const jump = wait();
+  budget.scroll(false);
+  await jump;
+  expect(wait()).toBeUndefined();
+  budget.scroll(true);
+  time += 40;
+  expect(wait()).toBeUndefined();
+  budget.scroll(true);
+  expect(wait()).toBeUndefined();
+  time += 3;
+  const cancelled = wait();
+  expect(cancelled).toBeDefined();
+  abort.abort();
+  await cancelled;
+  expect(wait()).toBeUndefined();
+});
+
+test('a synchronous edit from a stream subscriber keeps its own immediate view update', async () => {
+  const FileTreeController = await loadFileTreeController();
+  const model = new FileTreeController({ paths: ['seed'] });
+  const updates: boolean[] = [];
+  model.subscribe((streamPage = false) => {
+    updates.push(streamPage);
+    if (streamPage) model.add('local');
+  });
+  const run = model.streamPaths(async function* () {
+    yield await Promise.resolve(['added']);
+  });
+  expect((await run.done).status).toBe('complete');
+  expect(updates).toEqual([false, true, false]);
+  model.destroy();
+});

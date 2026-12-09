@@ -79,6 +79,7 @@ export function startPathStream(
   source: FileTreePathSource,
   after: string | undefined,
   wait: (signal: AbortSignal) => Promise<void>,
+  batch: (commit: () => void) => void,
   release: () => void
 ): FileTreePathStream {
   const abort = new AbortController();
@@ -114,7 +115,7 @@ export function startPathStream(
             // The outer batch delays notifications until the inner ordered
             // writes and their checkpoint agree. A throwing subscriber can
             // stop the run, but cannot roll those writes back.
-            store.batch(() => {
+            batch(() => {
               publish(store, page, lastPath);
               committed += page.length;
               lastPath = page[page.length - 1];

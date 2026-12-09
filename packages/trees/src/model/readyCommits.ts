@@ -78,3 +78,49 @@ export class ReadyCommits {
     this.#channel.port2.postMessage(null);
   }
 }
+
+const SCROLL_BURST_MS = 2;
+const SCROLL_IDLE_MS = 32;
+
+// Native scroll events run with the display's frame cadence. Give the stream
+// a short burst between updates while a few viewports of data are ready.
+// The timeout releases a stationary or hidden tree without depending on rAF.
+export class StreamScrollBudget {
+  #deadline = 0;
+  #burstEnd = 0;
+  #wake?: () => void;
+
+  constructor(private readonly now: () => number = () => performance.now()) {}
+
+  public scroll(ahead: boolean): void {
+    const now = this.now();
+    this.#deadline = ahead ? now + SCROLL_IDLE_MS : 0;
+    // A woken producer has already requested its first turn.
+    this.#burstEnd = this.#wake == null ? 0 : now + SCROLL_BURST_MS;
+    this.#wake?.();
+  }
+
+  // At most one stream producer waits here. Folder pages go straight to
+  // ReadyCommits, and one slow synchronous commit can exceed the budget.
+  public wait(signal: AbortSignal): Promise<void> | undefined {
+    if (this.#deadline === 0 || signal.aborted) return;
+    const now = this.now();
+    if (now >= this.#deadline) {
+      this.#deadline = 0;
+      return;
+    }
+    if (this.#burstEnd === 0) this.#burstEnd = now + SCROLL_BURST_MS;
+    if (now < this.#burstEnd) return;
+    return new Promise((resolve) => {
+      const wake = () => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', wake);
+        this.#wake = undefined;
+        resolve();
+      };
+      const timer = setTimeout(wake, Math.ceil(this.#deadline - now));
+      this.#wake = wake;
+      signal.addEventListener('abort', wake, { once: true });
+    });
+  }
+}

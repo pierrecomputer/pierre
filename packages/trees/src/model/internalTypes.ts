@@ -11,7 +11,7 @@ import type {
   FileTreeVisibleRow,
 } from './publicTypes';
 
-export type FileTreeControllerListener = () => void;
+export type FileTreeControllerListener = (streamPage?: boolean) => void;
 
 export interface FileTreeStickyRowCandidate {
   row: FileTreeVisibleRow;

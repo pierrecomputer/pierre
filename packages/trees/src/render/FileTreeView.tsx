@@ -2778,7 +2778,16 @@ export function FileTreeView({
       initialViewportHeight
     );
 
+    // Stream commits and public observers stay synchronous. Only the view
+    // merges consecutive pages into one refresh. Scroll, focus or a local
+    // edit can consume the pending revision before the frame callback.
+    let streamFrame: number | undefined;
     const update = (): void => {
+      if (streamFrame != null) {
+        cancelAnimationFrame(streamFrame);
+        streamFrame = undefined;
+        setControllerRevision((revision) => revision + 1);
+      }
       const nextItemCount = Math.max(
         controller.getVisibleCount(),
         controller.getSearchValue().length > 0 ? 0 : estimatedVisibleRowCount
@@ -2858,7 +2867,11 @@ export function FileTreeView({
     }
 
     updateViewportRef.current = update;
-    const unsubscribe = controller.subscribe(() => {
+    const unsubscribe = controller.subscribe((streamPage) => {
+      if (streamPage === true && typeof requestAnimationFrame !== 'undefined') {
+        streamFrame ??= requestAnimationFrame(update);
+        return;
+      }
       if (shouldBumpControllerRevision(hasSeenInitialControllerSnapshotRef)) {
         setControllerRevision((revision) => revision + 1);
       }
@@ -2940,6 +2953,14 @@ export function FileTreeView({
 
     const onScroll = (): void => {
       update();
+      controller.onViewportScroll(
+        treeScrollTop(scrollElement),
+        getCachedViewportHeight(
+          measuredViewportHeightRef.current,
+          initialViewportHeight
+        ),
+        itemHeight
+      );
       if (scrollElement.scrollTop > 0) {
         clearOverlayReveal();
       }
@@ -3017,6 +3038,7 @@ export function FileTreeView({
     return () => {
       updateViewportRef.current = () => {};
       unsubscribe();
+      if (streamFrame != null) cancelAnimationFrame(streamFrame);
       scrollElement.removeEventListener('scroll', onScroll);
       scrollElement.removeEventListener('wheel', onPreScroll);
       scrollElement.removeEventListener('touchmove', onPreScroll);

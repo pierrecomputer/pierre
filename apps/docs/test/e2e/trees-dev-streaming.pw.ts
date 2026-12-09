@@ -81,6 +81,14 @@ for (const engine of ['js', 'wasm']) {
       'Requires full AOSP fixture'
     );
     test.setTimeout(120_000);
+    const cpuRate = Number(process.env.TREES_AOSP_CPU_RATE ?? 1);
+    const client = await page.context().newCDPSession(page);
+    await client.send('Performance.enable');
+    await client.send('Emulation.setCPUThrottlingRate', { rate: cpuRate });
+    const taskTime = async () =>
+      (await client.send('Performance.getMetrics')).metrics.find(
+        (m) => m.name === 'TaskDuration'
+      )!.value;
     await page.goto('/trees-dev/streaming?engine=' + engine);
     await expect(page.locator('file-tree-container')).toHaveAttribute(
       'data-file-tree-engine',
@@ -92,31 +100,40 @@ for (const engine of ['js', 'wasm']) {
       .toBeGreaterThan(1_000_000);
     // Scroll well beyond the preview at 15,000 px/s. Check the visible
     // range each frame without waiting for all of the data to arrive.
-    const scroll = await pane.evaluate(async (el) => {
-      let misses = 0;
-      const frames: number[] = [];
-      const start = performance.now();
-      let previous = start;
-      while (previous - start < 3_000) {
-        await new Promise<void>((r) => requestAnimationFrame(() => r()));
-        const now = performance.now();
-        frames.push(now - previous);
-        previous = now;
-        if (
-          el.querySelector('[data-file-tree-stream-gap]') != null ||
-          el.querySelector('[data-item-path]') == null
-        )
-          misses++;
-        el.scrollTop = (now - start) * 15;
-      }
-      frames.sort((a, b) => a - b);
+    const measure = async () => {
+      const before = await taskTime();
+      const samples = await pane.evaluate(async (el) => {
+        let misses = 0;
+        const frames: number[] = [];
+        const start = performance.now();
+        let previous = start;
+        while (previous - start < 3_000) {
+          await new Promise<void>((r) => requestAnimationFrame(() => r()));
+          const now = performance.now();
+          frames.push(now - previous);
+          previous = now;
+          if (
+            el.querySelector('[data-file-tree-stream-gap]') != null ||
+            el.querySelector('[data-item-path]') == null
+          )
+            misses++;
+          el.scrollTop = (now - start) * 15;
+        }
+        frames.sort((a, b) => a - b);
+        return {
+          misses,
+          frames: frames.length,
+          p95: frames[Math.floor(frames.length * 0.95)],
+          p99: frames[Math.floor(frames.length * 0.99)],
+          top: el.scrollTop,
+        };
+      });
       return {
-        misses,
-        frames: frames.length,
-        p95: frames[Math.floor(frames.length * 0.95)],
-        top: el.scrollTop,
+        ...samples,
+        busyMs: Math.round(((await taskTime()) - before) * 1000),
       };
-    });
+    };
+    const scroll = await measure();
     const loaded = page.locator('[data-loaded]');
     const atJump = await loaded.getAttribute('data-loaded');
     await page.getByRole('button', { name: 'Halfway' }).click();
@@ -124,7 +141,16 @@ for (const engine of ['js', 'wasm']) {
       timeout: 90_000,
     });
     const stats = await loaded.evaluate((el) => el.parentElement?.innerText);
-    console.log(JSON.stringify({ engine, scroll, atJump, stats }));
+    await page.getByRole('button', { name: 'Top', exact: true }).click();
+    await expect(
+      page
+        .locator('[data-item-path="art/adbconnection/adbconnection.cc"]')
+        .first()
+    ).toBeInViewport();
+    const complete = await measure();
+    console.log(
+      JSON.stringify({ engine, cpuRate, scroll, complete, atJump, stats })
+    );
     await page.getByRole('button', { name: 'End', exact: true }).click();
     await expect(
       page.locator('[data-item-path="trusty/vendor/google/aosp/pylintrc"]')
