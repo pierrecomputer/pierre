@@ -2,13 +2,14 @@
 
 Path-first file tree UI for the web.
 
-`@pierre/trees` ships one implementation through four public entry points:
+Choose the entry points you need.
 
 - `@pierre/trees` — vanilla model, mounting API, prepared input helpers, icons,
   theming, and core types
 - `@pierre/trees/react` — React hooks and `<FileTree model={...} />`
 - `@pierre/trees/ssr` — preload helpers for declarative-shadow-DOM SSR
 - `@pierre/trees/web-components` — custom-element registration side effect
+- `@pierre/trees/wasm` — optional WebAssembly store
 
 The tree renders inside a shadow root and keeps public state keyed by canonical
 path strings, not internal numeric IDs.
@@ -88,11 +89,14 @@ const tree = new FileTree({
 });
 ```
 
-The engine tries WebAssembly when building or resetting a tree from a presorted
-prepared input with the default sort. It uses JavaScript for other inputs and
-when the runtime or Content Security Policy blocks WebAssembly. Compilation is
-lazy and the compiled module is reused. Each tree owns its store, and its
-mutations stay on that store until the next reset.
+The engine tries WebAssembly when building or resetting a tree from a nonempty
+presorted prepared input with the default sort. It uses JavaScript for other
+inputs and when the runtime or Content Security Policy blocks WebAssembly.
+Compilation is lazy and the compiled module is reused. Each tree owns its store,
+and its mutations stay on that store until the next reset.
+
+An empty tree that starts on JavaScript stays on JavaScript as paths stream in.
+Choosing Wasm does not start a worker.
 
 For React Server Components, pass the prepared data across the boundary and
 import `wasmEngine` where the tree is created. The engine handle contains a
@@ -139,6 +143,73 @@ Preserve all other characters, including U+FEFF.
 The source must provide paths in default tree order, just as for presorted
 strings. Preparation checks encoding, framing and count. It does not sort or
 verify ordering. The store rejects duplicate paths during construction.
+
+## Stream an ordered listing
+
+Mount a small prefix and stream the rest. Each chunk must add new paths in
+Trees' default order, including across chunk boundaries. Existing directories
+can serve as parents. This example has three files and one open folder.
+
+```ts
+import { FileTree, type FileTreePathSource } from '@pierre/trees';
+
+const model = new FileTree({
+  paths: ['src/a.ts'],
+  initialExpansion: 'open',
+});
+model.render({ containerWrapper: document.getElementById('mount')! });
+
+const source: FileTreePathSource = async function* ({ after, signal }) {
+  const listing = ['src/a.ts', 'src/b.ts', 'src/c.ts'];
+  const start = after == null ? 0 : listing.indexOf(after) + 1;
+  if (!signal.aborted) yield listing.slice(start);
+};
+const run = model.streamPaths(source, {
+  after: 'src/a.ts',
+  estimatedVisibleRowCount: 4,
+});
+const result = await run.done;
+```
+
+The optional estimate reserves scroll space for the final visible rows,
+including folders. It never creates selectable items. A distant jump waits for
+the ordered stream to catch up. Without an estimate the range grows as paths
+arrive. Both engines commit on the thread that owns the model. A source can
+fetch and decode pages in a worker.
+
+Call `run.cancel()` to stop. Check `result.status` for `complete`, `cancelled`
+or `error`. Each result includes the number of paths committed by this run and
+the last committed path. Resume the same listing with `after: result.lastPath`
+and pass the estimate again if needed. Reset, move, removal and `cleanUp()` stop
+the stream. Reconcile conflicting edits before resuming.
+
+## Load folders on demand
+
+Start with an empty directory in both `paths` and `unloadedDirectories`. Attach
+a loader to fetch direct children when the folder opens.
+
+```ts
+const model = new FileTree({
+  paths: ['src/'],
+  unloadedDirectories: ['src/'],
+});
+const connection = model.loadOnExpand(async (directory, { cursor, signal }) => {
+  const query = new URLSearchParams({ directory });
+  if (cursor != null) query.set('cursor', cursor);
+  const response = await fetch('/folders?' + query, { signal });
+  if (!response.ok) throw new Error(response.statusText);
+  return response.json();
+});
+```
+
+Return full paths in `paths`, mark new empty folders in `unloadedDirectories`,
+and omit `nextCursor` on the final page. Use `connection.retry(path)` after a
+failure and `connection.dispose()` to stop loading. Use
+`model.beginChildLoad(path)` to publish pages manually.
+
+The same methods are available on the model from `useFileTree()`. Start
+client-side work in an effect and cancel the stream or dispose the connection in
+its cleanup.
 
 ## React usage
 

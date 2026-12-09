@@ -141,9 +141,13 @@ export type FileTreeChildLoader = (
 ) => Promise<FileTreeChildPageResult>;
 
 export interface FileTreePathStreamOptions {
-  /** Reserve scroll space for the expected final number of visible rows. */
+  /**
+   * Reserve space during this run for the final visible row count, including
+   * the prefix and visible folders. Must be a nonnegative safe integer.
+   * The model and keyboard navigation still see only committed rows.
+   */
   estimatedVisibleRowCount?: number;
-  /** The last committed path from an earlier run of this ordered source. */
+  /** Resume strictly after this existing path, such as the last path of a preview. */
   after?: string;
 }
 

@@ -8,6 +8,7 @@ This reference lists every export from `@pierre/trees` and every public
 - [Runtime values](#runtime-values)
 - [`FileTree` members](#filetree-members)
 - [Configuration and state types](#configuration-and-state-types)
+- [Async listings and engines](#async-listings-and-engines)
 - [Mutation types](#mutation-types)
 - [Interaction types](#interaction-types)
 - [Presentation types](#presentation-types)
@@ -20,6 +21,8 @@ This reference lists every export from `@pierre/trees` and every public
 | `FileTree`                      | Class    | Owns the tree model, renders it, and exposes path-based controls. |
 | `prepareFileTreeInput`          | Function | Prepares and optionally sorts a path list for reuse.              |
 | `preparePresortedFileTreeInput` | Function | Prepares a path list that already has final order.                |
+| `encodePresortedFileTreePaths`  | Function | Encodes presorted paths into transferable bytes.                  |
+| `preparePresortedFileTreeBytes` | Function | Validates bytes for synchronous construction or reset.            |
 | `preloadFileTree`               | Function | Creates server-rendered tree markup and hydration data.           |
 | `serializeFileTreeSsrPayload`   | Function | Joins an SSR payload into one host markup string.                 |
 | `themeToTreeStyles`             | Function | Maps a resolved theme to tree host CSS properties.                |
@@ -28,45 +31,56 @@ This reference lists every export from `@pierre/trees` and every public
 
 ## `FileTree` members
 
-| Member                           | Purpose                                                     |
-| -------------------------------- | ----------------------------------------------------------- |
-| `new FileTree(options)`          | Creates a model from paths or prepared input.               |
-| `FileTree.LoadedCustomComponent` | Reports whether the file-tree custom element module loaded. |
-| `render(props)`                  | Mounts the tree into a wrapper or host element.             |
-| `hydrate(props)`                 | Attaches the model to preloaded host markup.                |
-| `unmount()`                      | Removes the mounted view and keeps the model.               |
-| `cleanUp()`                      | Removes the view and destroys model resources.              |
-| `getFileTreeContainer()`         | Gets the mounted host element.                              |
-| `getItem(path)`                  | Gets a path handle or `null`.                               |
-| `getFocusedItem()`               | Gets the focused item handle or `null`.                     |
-| `getFocusedPath()`               | Gets the focused path or `null`.                            |
-| `getSelectedPaths()`             | Gets the selected paths.                                    |
-| `getComposition()`               | Gets the current header and context-menu configuration.     |
-| `getItemHeight()`                | Gets the resolved row height.                               |
-| `getDensityFactor()`             | Gets the resolved density factor.                           |
-| `subscribe(listener)`            | Subscribes to model changes.                                |
-| `focusPath(path)`                | Focuses a path.                                             |
-| `focusNearestPath(path)`         | Focuses and returns the nearest available path.             |
-| `scrollToPath(path, options?)`   | Scrolls a path into view.                                   |
-| `add(path)`                      | Adds one path.                                              |
-| `remove(path, options?)`         | Removes one path.                                           |
-| `move(from, to, options?)`       | Moves one path.                                             |
-| `batch(operations)`              | Applies several path mutations together.                    |
-| `resetPaths(paths, options?)`    | Replaces the full path set.                                 |
-| `onMutation(type, handler)`      | Subscribes to mutation events.                              |
-| `setSearch(value)`               | Sets or clears the search query.                            |
-| `openSearch(initialValue?)`      | Opens the search session.                                   |
-| `closeSearch()`                  | Closes the search session.                                  |
-| `isSearchOpen()`                 | Tests whether search is open.                               |
-| `getSearchValue()`               | Gets the search query.                                      |
-| `getSearchMatchingPaths()`       | Gets paths that match the query.                            |
-| `focusNextSearchMatch()`         | Focuses the next search match.                              |
-| `focusPreviousSearchMatch()`     | Focuses the previous search match.                          |
-| `startRenaming(path?, options?)` | Starts inline rename and reports whether it started.        |
-| `setGitStatus(status?)`          | Replaces all git status entries.                            |
-| `applyGitStatusPatch(patch)`     | Applies a partial git status update.                        |
-| `setIcons(icons?)`               | Replaces the icon configuration.                            |
-| `setComposition(composition?)`   | Replaces header and context-menu configuration.             |
+| Member                                                        | Purpose                                                     |
+| ------------------------------------------------------------- | ----------------------------------------------------------- |
+| `new FileTree(options)`                                       | Creates a model from paths or prepared input.               |
+| `FileTree.LoadedCustomComponent`                              | Reports whether the file-tree custom element module loaded. |
+| `render(props)`                                               | Mounts the tree into a wrapper or host element.             |
+| `hydrate(props)`                                              | Attaches the model to preloaded host markup.                |
+| `unmount()`                                                   | Removes the mounted view and keeps the model.               |
+| `cleanUp()`                                                   | Removes the view and destroys model resources.              |
+| `getFileTreeContainer()`                                      | Gets the mounted host element.                              |
+| `getItem(path)`                                               | Gets a path handle or `null`.                               |
+| `getVisibleCount()`, `getVisibleRows(start, end)`             | Reads committed visible rows. Both endpoints are inclusive. |
+| `getFocusedIndex()`                                           | Gets the focused row's visible index.                       |
+| `focusFirstItem()`, `focusLastItem()`                         | Moves focus to an end of the committed range.               |
+| `focusNextItem()`, `focusPreviousItem()`, `focusParentItem()` | Moves focus relative to the current row.                    |
+| `getExpandedPaths()`, `setExpandedPaths(paths)`               | Reads or replaces the expansion state.                      |
+| `streamPaths(source, options?)`                               | Appends an ordered listing in cancellable batches.          |
+| `loadOnExpand(loader)`                                        | Fetches pages for open unloaded directories.                |
+| `markDirectoryUnloaded(path)`                                 | Marks a known empty folder for later loading.               |
+| `beginChildLoad(path)`                                        | Gets a manual child-page handle.                            |
+| `getDirectoryLoadState(path)`                                 | Reads the current directory load state.                     |
+| `setLabels(labels?)`                                          | Replaces label overrides.                                   |
+| `getFocusedItem()`                                            | Gets the focused item handle or `null`.                     |
+| `getFocusedPath()`                                            | Gets the focused path or `null`.                            |
+| `getSelectedPaths()`                                          | Gets the selected paths.                                    |
+| `getComposition()`                                            | Gets the current header and context-menu configuration.     |
+| `getItemHeight()`                                             | Gets the resolved row height.                               |
+| `getDensityFactor()`                                          | Gets the resolved density factor.                           |
+| `subscribe(listener)`                                         | Subscribes to model changes.                                |
+| `focusPath(path)`                                             | Focuses a path.                                             |
+| `focusNearestPath(path)`                                      | Focuses and returns the nearest available path.             |
+| `scrollToPath(path, options?)`                                | Scrolls a path into view.                                   |
+| `add(path)`                                                   | Adds one path.                                              |
+| `remove(path, options?)`                                      | Removes one path.                                           |
+| `move(from, to, options?)`                                    | Moves one path.                                             |
+| `batch(operations)`                                           | Applies several path mutations together.                    |
+| `resetPaths(paths, options?)`                                 | Replaces the full path set.                                 |
+| `onMutation(type, handler)`                                   | Subscribes to mutation events.                              |
+| `setSearch(value)`                                            | Sets or clears the search query.                            |
+| `openSearch(initialValue?)`                                   | Opens the search session.                                   |
+| `closeSearch()`                                               | Closes the search session.                                  |
+| `isSearchOpen()`                                              | Tests whether search is open.                               |
+| `getSearchValue()`                                            | Gets the search query.                                      |
+| `getSearchMatchingPaths()`                                    | Gets paths that match the query.                            |
+| `focusNextSearchMatch()`                                      | Focuses the next search match.                              |
+| `focusPreviousSearchMatch()`                                  | Focuses the previous search match.                          |
+| `startRenaming(path?, options?)`                              | Starts inline rename and reports whether it started.        |
+| `setGitStatus(status?)`                                       | Replaces all git status entries.                            |
+| `applyGitStatusPatch(patch)`                                  | Applies a partial git status update.                        |
+| `setIcons(icons?)`                                            | Replaces the icon configuration.                            |
+| `setComposition(composition?)`                                | Replaces header and context-menu configuration.             |
 
 ## Configuration and state types
 
@@ -86,6 +100,36 @@ This reference lists every export from `@pierre/trees` and every public
 | `FileTreeDirectoryHandle`  | Controls one directory item and its expansion.                  |
 | `FileTreeListener`         | Defines a model subscription callback.                          |
 | `FileTreeSsrPayload`       | Holds the host and shadow markup for server output.             |
+
+## Async listings and engines
+
+Import the following types from `@pierre/trees`.
+
+- `FileTreePathSource` receives `{ signal, after }` and returns an async
+  iterable of arrays in strictly increasing default tree order. Each chunk adds
+  new paths. Existing directories can serve as parents.
+- `FileTreePathStreamOptions` accepts `after` and `estimatedVisibleRowCount`.
+  Count visible folders as well as files. Only the view reserves space.
+- `FileTreePathStream` exposes `cancel()` and `done`. The
+  `FileTreePathStreamResult` reports status, committed count and last path. On
+  error, inspect `error`. Resume the same listing after `lastPath`.
+- `FileTreeChildLoader` receives a directory and `{ cursor, signal }`. A
+  `FileTreeChildPageResult` adds an optional `nextCursor` to a
+  `FileTreeChildPage` of direct child paths and optional `unloadedDirectories`.
+  `FileTreeLoadConnection` exposes `retry(path)` and `dispose()`.
+- `FileTreeChildLoad` exposes `signal`, `append(page)`, `complete()` and
+  `fail(message?)`. `FileTreeDirectoryLoadState` is `unloaded`, `loading`,
+  `loaded` or `error`. Mark known empty folders in `unloadedDirectories`.
+- `FileTreeExpandedChangeListener` observes a directory path and its open state.
+  `FileTreeLabelsOption` overrides entries in `FileTreeLabels`, including
+  `folderLoading` and `folderLoadError`.
+
+Import `wasmEngine` from `@pierre/trees/wasm` and pass it as the
+`FileTreeEngine` option `engine`. Use a nonempty presorted prepared input with
+the default sort. Unsupported inputs and environments use JavaScript. The engine
+is selected at construction or reset. Both engines commit streamed paths on the
+model's thread. `FileTreePathBytes` is the transferable payload for a complete
+presorted listing.
 
 ## Mutation types
 

@@ -21,19 +21,21 @@ Install `react` and `react-dom` when the app uses the React entry.
 
 ## Select an API reference
 
-| Entry                          | Reference                                              |
-| ------------------------------ | ------------------------------------------------------ |
-| `@pierre/trees`                | [Core API](references/api-core.md)                     |
-| `@pierre/trees/react`          | [React API](references/api-react.md)                   |
-| `@pierre/trees/ssr`            | [SSR API](references/api-ssr.md)                       |
-| `@pierre/trees/web-components` | [Web components API](references/api-web-components.md) |
+| Entry                          | Reference                                                            |
+| ------------------------------ | -------------------------------------------------------------------- |
+| `@pierre/trees`                | [Core API](references/api-core.md)                                   |
+| `@pierre/trees/wasm`           | [Optional engine](references/api-core.md#async-listings-and-engines) |
+| `@pierre/trees/react`          | [React API](references/api-react.md)                                 |
+| `@pierre/trees/ssr`            | [SSR API](references/api-ssr.md)                                     |
+| `@pierre/trees/web-components` | [Web components API](references/api-web-components.md)               |
 
 ## Select a recipe
 
-| Task                                                    | Recipe                                                 |
-| ------------------------------------------------------- | ------------------------------------------------------ |
-| Render and update a tree in React                       | [Use React](references/recipe-react.md)                |
-| Render and update a tree without React                  | [Use vanilla JavaScript](references/recipe-vanilla.md) |
-| Preload a tree on the server                            | [Use SSR](references/recipe-ssr.md)                    |
-| Apply a resolved Shiki or VS Code theme                 | [Apply a theme](references/recipe-theme.md)            |
-| Configure search, rename, drag and drop, and git status | [Add interactions](references/recipe-interactions.md)  |
+| Task                                                    | Recipe                                                              |
+| ------------------------------------------------------- | ------------------------------------------------------------------- |
+| Stream paths or load folders on demand                  | [Async listings](references/api-core.md#async-listings-and-engines) |
+| Render and update a tree in React                       | [Use React](references/recipe-react.md)                             |
+| Render and update a tree without React                  | [Use vanilla JavaScript](references/recipe-vanilla.md)              |
+| Preload a tree on the server                            | [Use SSR](references/recipe-ssr.md)                                 |
+| Apply a resolved Shiki or VS Code theme                 | [Apply a theme](references/recipe-theme.md)                         |
+| Configure search, rename, drag and drop, and git status | [Add interactions](references/recipe-interactions.md)               |
