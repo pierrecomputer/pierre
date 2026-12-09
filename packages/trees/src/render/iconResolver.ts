@@ -21,19 +21,20 @@ export interface FileTreeResolvedIcon {
 const normalizeIconRuleKey = (value: string): string =>
   value.trim().toLowerCase();
 
-const getBaseFileName = (path: string): string => {
-  const parts = path.split('/');
-  return parts.at(-1) ?? path;
-};
+const getBaseFileName = (path: string): string =>
+  path.slice(path.lastIndexOf('/') + 1);
 
-const getExtensionCandidates = (fileName: string): string[] => {
-  const segments = fileName.toLowerCase().split('.');
+// Check compound extensions first, without splitting and rejoining the name
+// for every suffix of every file scrolling into view.
+function getExtensionCandidates(lowerFileName: string): string[] {
   const candidates: string[] = [];
-  for (let index = 1; index < segments.length; index += 1) {
-    candidates.push(segments.slice(index).join('.'));
+  let dot = lowerFileName.indexOf('.');
+  while (dot !== -1) {
+    candidates.push(lowerFileName.slice(dot + 1));
+    dot = lowerFileName.indexOf('.', dot + 1);
   }
   return candidates;
-};
+}
 
 function remapEntryToIcon(
   entry: RemappedIcon,
@@ -127,7 +128,7 @@ export function createFileTreeIconResolver(icons?: FileTreeIcons): {
         }
       }
 
-      const extensionCandidates = getExtensionCandidates(fileName);
+      const extensionCandidates = getExtensionCandidates(lowerFileName);
       for (const extension of extensionCandidates) {
         const extensionEntry = iconByFileExtension.get(extension);
         if (extensionEntry != null) {
@@ -137,7 +138,7 @@ export function createFileTreeIconResolver(icons?: FileTreeIcons): {
 
       const builtInToken = resolveBuiltInFileIconToken(
         normalizedIcons.set,
-        fileName,
+        lowerFileName,
         extensionCandidates
       );
       if (builtInToken != null && normalizedIcons.set !== 'none') {

@@ -390,6 +390,7 @@ describe('file-tree keyboard and selection', () => {
       );
       const fileTree = new FileTree({
         flattenEmptyDirectories: false,
+        icons: { byPath: { 'item119.ts': 'last-file' } },
         paths,
         initialVisibleRowCount: 120 / 30,
       });
@@ -437,6 +438,37 @@ describe('file-tree keyboard and selection', () => {
       ).toBe('true');
       expect(getFocusedTreeElement(shadowRoot, dom)?.dataset.itemPath).toBe(
         'item051.ts'
+      );
+
+      // End can reuse the last visible row's button for the last file.
+      const lastVisible = getItemButton(shadowRoot, dom, 'item054.ts');
+      lastVisible.focus();
+      await flushDom();
+      pressKey(lastVisible, dom, 'End');
+      await flushDom(2);
+      expect(getItemButton(shadowRoot, dom, 'item119.ts')).toBe(lastVisible);
+      expect(lastVisible.textContent).toBe('item119.ts');
+      expect(lastVisible.querySelector('use')?.getAttribute('href')).toBe(
+        '#last-file'
+      );
+      expect(lastVisible.dataset.itemFocused).toBe('true');
+
+      viewport.scrollTop = 1500;
+      viewport.dispatchEvent(new dom.window.Event('scroll'));
+      await flushDom(2);
+      expect(getFocusedTreeElement(shadowRoot, dom)?.dataset.itemPath).toBe(
+        'item119.ts'
+      );
+
+      const pressed = getItemButton(shadowRoot, dom, 'item053.ts');
+      pressed.focus();
+      await flushDom();
+      pressKey(pressed, dom, ' ');
+      pressKey(pressed, dom, 'End');
+      await flushDom(2);
+      expect(pressed.isConnected).toBe(false);
+      expect(getFocusedTreeElement(shadowRoot, dom)?.dataset.itemPath).toBe(
+        'item119.ts'
       );
 
       fileTree.cleanUp();

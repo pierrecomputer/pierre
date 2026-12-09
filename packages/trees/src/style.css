@@ -815,8 +815,13 @@
     width: 100%;
     overflow-anchor: none;
 
-    &[data-is-scrolling] {
-      pointer-events: none;
+    /* Catch pointer hits above the moving rows. Changing pointer-events on the
+     * list itself would make every row inherit a new value on scroll start and end. */
+    &[data-is-scrolling]::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: 1;
     }
   }
 
@@ -838,6 +843,20 @@
      * browser re-paints the window (and its text) at every scroll frame,
      * which produces visible 1px shake / character tearing. */
     will-change: transform;
+  }
+
+  /* The sticky window handles fast scrolls. Its row group and buttons use
+   * translations so their layout boxes stay in place and DOM order still
+   * follows the tree's reading order. */
+  [data-file-tree-virtualized-rows='true'] {
+    height: 0;
+
+    &,
+    > [data-type='item'] {
+      position: absolute;
+      inset-inline: 0;
+      top: 0;
+    }
   }
 
   [data-file-tree-search-container] {
