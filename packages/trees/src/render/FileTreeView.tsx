@@ -213,6 +213,26 @@ type FileTreeViewLayoutState = {
   visibleRows: readonly FileTreeVisibleRow[];
 };
 
+// Native scrolling moves the window between row boundaries. Render only
+// when the mounted range, a visible edge, or a pinned folder changes.
+function hasSameScrollLayout(
+  previous: FileTreeLayoutSnapshot<FileTreeVisibleRow>,
+  next: FileTreeLayoutSnapshot<FileTreeVisibleRow>
+): boolean {
+  return (
+    previous.window.startIndex === next.window.startIndex &&
+    previous.window.endIndex === next.window.endIndex &&
+    previous.visible.startIndex === next.visible.startIndex &&
+    previous.visible.endIndex === next.visible.endIndex &&
+    (previous.physical.scrollTop === 0) === (next.physical.scrollTop === 0) &&
+    previous.sticky.rows.length === next.sticky.rows.length &&
+    previous.sticky.rows.every(({ row, top }, index) => {
+      const candidate = next.sticky.rows[index];
+      return candidate?.row.index === row.index && candidate.top === top;
+    })
+  );
+}
+
 // The window includes all rendered rows. A jump from rows 0–19 to 40–59 is
 // disjoint because the two ranges share no rows.
 function isDisjointWindow(
@@ -971,7 +991,7 @@ function renderFileTreeRowContent(
     <Fragment>
       {row.depth > 0 ? (
         <div data-item-section="spacing">
-          {Array.from({ length: row.depth }).map((_, index) => (
+          {Array.from({ length: row.depth }, (_, index) => (
             <div
               key={index}
               data-item-section="spacing-item"
@@ -1050,6 +1070,7 @@ type RowPresses = Map<RowPress, KeyboardEvent | null>;
 // flow paths can share the same logical invariants by passing in a frame
 // with a different `registerButton` target.
 type FileTreeRenderRowFrame = {
+  canReuseRows: boolean;
   nameTruncationPriority: FileTreeViewProps['nameTruncationPriority'];
   slots: Map<number, { element: HTMLElement; key: string | number }>;
   isPressed?: (element: HTMLElement) => boolean;
@@ -1121,7 +1142,8 @@ function renderStyledRow(
   frame: FileTreeRenderRowFrame,
   row: FileTreeVisibleRow,
   key: string | number,
-  options: FileTreeRenderRowOptions = {}
+  options: FileTreeRenderRowOptions = {},
+  input: Pick<FileTreeRenderRowFrame, 'onKeyDown' | 'onRowClick'> = frame
 ): JSX.Element {
   const {
     controller,
@@ -1153,9 +1175,8 @@ function renderStyledRow(
     resolveIcon,
     renderDecorationForRow,
     openContextMenuForRow,
-    onRowClick,
-    onKeyDown,
   } = frame;
+  const { onKeyDown, onRowClick } = input;
   const targetPath = getFileTreeRowPath(row);
   // Keep each slot's key until a jump would give a still-pressed button to a different file.
   const slot = typeof key === 'number' ? frame.slots.get(key) : undefined;
@@ -1381,42 +1402,67 @@ function getWindowRows(
   ];
 }
 
-type FlowRowProps = {
+type WindowRowProps = {
   frame: FileTreeRenderRowFrame;
   row: FileTreeVisibleRow;
-  slot: number;
+  slot: number | string;
   position: number;
+  stickyZIndex?: number;
 };
 
-// Retained rows can skip Preact's subtree diff until their position or visual
-// state changes.
-class FlowRow extends Component<FlowRowProps> {
-  override shouldComponentUpdate(next: FlowRowProps): boolean {
-    const { frame, row, position } = this.props;
+// Sticky candidates are materialized on each scroll. Compare indices so both
+// pinned and in-flow rows can skip the diff until the model or view changes.
+class WindowRow extends Component<WindowRowProps> {
+  override shouldComponentUpdate(next: WindowRowProps): boolean {
+    const { frame, row, position, stickyZIndex } = this.props;
     return (
-      row !== next.row ||
+      !next.frame.canReuseRows ||
+      row.index !== next.row.index ||
       position !== next.position ||
+      stickyZIndex !== next.stickyZIndex ||
       frame.visualFocusPath !== next.frame.visualFocusPath ||
       frame.contextHoverPath !== next.frame.contextHoverPath
     );
   }
 
   // Even when the button stays put, input must use the latest viewport and sticky rows.
-  override render({ frame, row, slot, position }: FlowRowProps): JSX.Element {
+  private readonly input: Pick<
+    FileTreeRenderRowFrame,
+    'onKeyDown' | 'onRowClick'
+  > = {
+    onKeyDown: (event) => this.props.frame.onKeyDown(event),
+    onRowClick: (event, item, path, mode) =>
+      this.props.frame.onRowClick(event, item, path, mode),
+  };
+
+  override render({
+    frame,
+    row,
+    slot,
+    position,
+    stickyZIndex,
+  }: WindowRowProps): JSX.Element {
     return renderStyledRow(
-      {
-        ...frame,
-        onKeyDown: (event) => this.props.frame.onKeyDown(event),
-        onRowClick: (event, item, path, mode) =>
-          this.props.frame.onRowClick(event, item, path, mode),
-      },
+      frame,
       row,
       slot,
-      {
-        style: {
-          translate: `0 calc(${position} * max(var(--trees-row-height), ${frame.itemHeight}px))`,
-        },
-      }
+      stickyZIndex == null
+        ? {
+            style: {
+              translate: `0 calc(${position} * max(var(--trees-row-height), ${frame.itemHeight}px))`,
+            },
+          }
+        : {
+            mode: 'sticky',
+            style: {
+              left: '0',
+              position: 'absolute',
+              right: '0',
+              top: `${position}px`,
+              zIndex: `${stickyZIndex}`,
+            },
+          },
+      this.input
     );
   }
 }
@@ -1432,9 +1478,12 @@ function renderFlowRows(
   hiddenRowPaths: ReadonlySet<string>,
   keyOffset: number
 ): JSX.Element | null {
-  const rows = windowRows.filter(
-    (row) => !hiddenRowPaths.has(getFileTreeRowPath(row))
-  );
+  const rows =
+    hiddenRowPaths.size === 0
+      ? windowRows
+      : windowRows.filter(
+          (row) => !hiddenRowPaths.has(getFileTreeRowPath(row))
+        );
   const firstRow = rows[0];
   if (firstRow == null) {
     return null;
@@ -1453,7 +1502,7 @@ function renderFlowRows(
       {rows.map((row, slotIndex) => {
         const slot = row.index + keyOffset;
         return (
-          <FlowRow
+          <WindowRow
             key={slot}
             frame={frame}
             row={row}
@@ -1839,12 +1888,13 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
       : 0);
   // Controller updates and external renders can change any row. A custom
   // decoration may also depend on state outside the tree.
-  const windowRows =
+  const canReuseRows =
     previous.viewProps === viewProps &&
     previous.controllerRevision === controllerRevision &&
-    renderRowDecoration == null
-      ? getWindowRows(controller, range, previous.rows)
-      : controller.getVisibleRows(range.start, range.end);
+    renderRowDecoration == null;
+  const windowRows = canReuseRows
+    ? getWindowRows(controller, range, previous.rows)
+    : controller.getVisibleRows(range.start, range.end);
   useLayoutEffect(() => {
     windowRef.current = {
       range,
@@ -2966,8 +3016,9 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
     // merges consecutive pages into one refresh. Scroll, focus or a local
     // edit can consume the pending revision before the frame callback.
     let streamFrame: number | undefined;
-    const update = (): void => {
+    const update = (scrollOnly = false): void => {
       if (streamFrame != null) {
+        scrollOnly = false;
         cancelAnimationFrame(streamFrame);
         streamFrame = undefined;
         setControllerRevision((revision) => revision + 1);
@@ -2995,7 +3046,7 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
         scrollElement.scrollTop = maxScrollTop;
       }
 
-      setLayoutState({
+      const next = {
         scrollOrigin: origin,
         ...computeFileTreeViewLayoutState({
           scrollRows: nextItemCount,
@@ -3006,7 +3057,22 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
           stickyFolders,
           viewportHeight: nextViewportHeight,
         }),
-      });
+      };
+      if (
+        scrollOnly &&
+        windowRef.current.viewProps.renderRowDecoration == null &&
+        contextMenuStateRef.current == null &&
+        !debugDisableScrollSuppressionRef.current
+      ) {
+        setLayoutState((previous) =>
+          previous.scrollOrigin === next.scrollOrigin &&
+          hasSameScrollLayout(previous.snapshot, next.snapshot)
+            ? previous
+            : next
+        );
+      } else {
+        setLayoutState(next);
+      }
     };
 
     // Seed the physical scroll position from the controller's initial focus
@@ -3053,7 +3119,7 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
     updateViewportRef.current = update;
     const unsubscribe = controller.subscribe((streamPage) => {
       if (streamPage === true && typeof requestAnimationFrame !== 'undefined') {
-        streamFrame ??= requestAnimationFrame(update);
+        streamFrame ??= requestAnimationFrame(() => update());
         return;
       }
       if (shouldBumpControllerRevision(hasSeenInitialControllerSnapshotRef)) {
@@ -3136,7 +3202,7 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
     };
 
     const onScroll = (): void => {
-      update();
+      update(true);
       controller.onViewportScroll(
         treeScrollTop(scrollElement),
         getCachedViewportHeight(
@@ -4121,6 +4187,7 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
   // depends on.
   const flowRowFrame: FileTreeRenderRowFrame = {
     nameTruncationPriority,
+    canReuseRows,
     slots: slotsRef.current,
     isPressed: recyclingWindow
       ? (element) => {
@@ -4250,23 +4317,19 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
               data-file-tree-sticky-overlay-content="true"
               style={{ height: `${overlayRowsHeight}px` }}
             >
-              {stickyRows.map((entry, index) =>
-                renderStyledRow(
-                  stickyRowFrame,
-                  entry.row,
-                  `sticky:${getFileTreeRowPath(entry.row)}`,
-                  {
-                    mode: 'sticky',
-                    style: {
-                      left: '0',
-                      position: 'absolute',
-                      right: '0',
-                      top: `${entry.top}px`,
-                      zIndex: `${stickyRows.length - index}`,
-                    },
-                  }
-                )
-              )}
+              {stickyRows.map((entry, index) => {
+                const key = `sticky:${getFileTreeRowPath(entry.row)}`;
+                return (
+                  <WindowRow
+                    key={key}
+                    slot={key}
+                    frame={stickyRowFrame}
+                    row={entry.row}
+                    position={entry.top}
+                    stickyZIndex={stickyRows.length - index}
+                  />
+                );
+              })}
             </div>
           </div>
         ) : null}

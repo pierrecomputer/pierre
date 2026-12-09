@@ -88,6 +88,16 @@ describe('file-tree icon config', () => {
     }
   });
 
+  test('prefers compound extensions over shorter case-insensitive matches', async () => {
+    const { preloadFileTree } = await import('../src/render/FileTree');
+    const { shadowHtml } = preloadFileTree({
+      paths: ['src.v2/Widget.TEST.TS'],
+      initialExpansion: 'open',
+      icons: { byFileExtension: { ts: 'script', 'test.ts': 'test-script' } },
+    });
+    expect(shadowHtml).toContain('href="#test-script"');
+  });
+
   test('renders file icon remaps by file name', async () => {
     const { cleanup, dom } = installDom();
     try {
