@@ -1,4 +1,3 @@
-/** @jsxImportSource preact */
 import { Fragment } from 'preact';
 import type { JSX } from 'preact';
 import {
@@ -72,6 +71,13 @@ import {
   computeFileTreeRowClickPlan,
   type FileTreeRowClickMode,
 } from './rowClickPlan';
+/** @jsxImportSource preact */
+import {
+  MAX_SPACER_HEIGHT,
+  setTreeScrollTop,
+  syncScrollSpace,
+  treeScrollTop,
+} from './scrollSpace';
 
 // Preserve spaces in labels without letting line breaks create extra rows.
 // Accessible names, path keys and rename values still use the original text.
@@ -191,6 +197,7 @@ function getFileTreeRowAccessibleName(
 }
 
 type FileTreeViewLayoutState = {
+  scrollOrigin?: number;
   snapshot: FileTreeLayoutSnapshot<FileTreeVisibleRow>;
   // Rows rendered inside the sticky overlay. Usually equal to
   // `snapshot.sticky.rows`, but at scrollTop=0 we keep this populated with
@@ -1781,7 +1788,7 @@ export function FileTreeView({
         const scrollElement = scrollRef.current;
         preserveStickyKeyboardFocusAtScrollTop(
           targetPath,
-          scrollElement?.scrollTop ?? null
+          scrollElement == null ? null : treeScrollTop(scrollElement)
         );
         domFocusOwnerRef.current = true;
         setActiveItemPath((previousPath) =>
@@ -1828,7 +1835,7 @@ export function FileTreeView({
             : Math.max(
                 0,
                 Math.min(
-                  focusedIndex * itemHeight - scrollElement.scrollTop,
+                  focusedIndex * itemHeight - treeScrollTop(scrollElement),
                   Math.max(0, viewportHeight - itemHeight)
                 )
               );
@@ -1893,7 +1900,7 @@ export function FileTreeView({
               controller,
               itemHeight,
               overscan,
-              scrollTop: scrollElement.scrollTop,
+              scrollTop: treeScrollTop(scrollElement),
               stickyFolders,
               viewportHeight: liveViewportHeight,
             }).snapshot.sticky.height;
@@ -2424,7 +2431,7 @@ export function FileTreeView({
       const scrollElement = scrollRef.current;
       preserveStickyKeyboardFocusAtScrollTop(
         activeStickyFocusPath,
-        scrollElement?.scrollTop ?? null
+        scrollElement == null ? null : treeScrollTop(scrollElement)
       );
       controller.focusPath(activeStickyFocusPath);
     }
@@ -2557,7 +2564,7 @@ export function FileTreeView({
     ) {
       preserveStickyKeyboardFocusAtScrollTop(
         nextFocusedPath,
-        scrollElement?.scrollTop ?? null
+        scrollElement == null ? null : treeScrollTop(scrollElement)
       );
       domFocusOwnerRef.current = true;
       setActiveItemPath((previousPath) =>
@@ -2774,6 +2781,11 @@ export function FileTreeView({
         measuredViewportHeightRef.current,
         initialViewportHeight
       );
+      const origin = syncScrollSpace(
+        scrollElement,
+        nextItemCount * itemHeight,
+        nextViewportHeight
+      );
       const maxScrollTop = Math.max(
         0,
         nextItemCount * itemHeight - nextViewportHeight
@@ -2784,16 +2796,17 @@ export function FileTreeView({
         scrollElement.scrollTop = maxScrollTop;
       }
 
-      setLayoutState(
-        computeFileTreeViewLayoutState({
+      setLayoutState({
+        scrollOrigin: origin,
+        ...computeFileTreeViewLayoutState({
           controller,
           itemHeight,
           overscan,
-          scrollTop: Math.min(scrollElement.scrollTop, maxScrollTop),
+          scrollTop: Math.min(scrollElement.scrollTop + origin, maxScrollTop),
           stickyFolders,
           viewportHeight: nextViewportHeight,
-        })
-      );
+        }),
+      });
     };
 
     // Seed the physical scroll position from the controller's initial focus
@@ -2822,6 +2835,11 @@ export function FileTreeView({
                 )
               )
             : 0;
+        syncScrollSpace(
+          scrollElement,
+          controller.getVisibleCount() * itemHeight,
+          initialViewportHeightPx
+        );
         scrollFocusedRowIntoView(
           scrollElement,
           initialFocusedIndex,
@@ -3268,9 +3286,9 @@ export function FileTreeView({
       !shouldSuppressDomFocusForScrollRequest &&
       pendingStickyKeyboardScrollTop != null &&
       pendingStickyKeyboardScrollTop.path === focusedPath &&
-      scrollElement.scrollTop !== pendingStickyKeyboardScrollTop.scrollTop;
+      treeScrollTop(scrollElement) !== pendingStickyKeyboardScrollTop.scrollTop;
     if (shouldRestoreStickyKeyboardScrollTop) {
-      scrollElement.scrollTop = pendingStickyKeyboardScrollTop.scrollTop;
+      setTreeScrollTop(scrollElement, pendingStickyKeyboardScrollTop.scrollTop);
     }
 
     if (
@@ -3542,7 +3560,8 @@ export function FileTreeView({
   };
 
   const windowHeight = layoutSnapshot.window.height;
-  const windowOffsetTop = layoutSnapshot.window.offsetTop;
+  const windowOffsetTop =
+    layoutSnapshot.window.offsetTop - (layoutState.scrollOrigin ?? 0);
   // The virtualized window is usually taller than the viewport once overscan
   // is included, so a negative sticky inset lets the overscanned slice hang
   // above and below the scroll container without pinning the element during
@@ -3939,7 +3958,9 @@ export function FileTreeView({
         <div
           ref={listRef}
           data-file-tree-virtualized-list="true"
-          style={{ height: `${totalScrollableHeight}px` }}
+          style={{
+            height: `${Math.min(totalScrollableHeight, MAX_SPACER_HEIGHT)}px`,
+          }}
         >
           <div
             data-file-tree-virtualized-sticky-offset="true"

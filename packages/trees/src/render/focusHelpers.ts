@@ -1,4 +1,5 @@
 import type { FileTreeScrollOffset } from '../model/publicTypes';
+import { setTreeScrollTop, treeScrollTop } from './scrollSpace';
 import {
   computeFocusedRowScrollIntoView,
   computeFocusedRowScrollTopForOffset,
@@ -100,7 +101,7 @@ export function scrollFocusedRowIntoView(
   topInset: number = 0
 ): boolean {
   const nextScrollTop = computeFocusedRowScrollIntoView({
-    currentScrollTop: scrollElement.scrollTop,
+    currentScrollTop: treeScrollTop(scrollElement),
     focusedIndex,
     itemHeight,
     topInset,
@@ -110,7 +111,7 @@ export function scrollFocusedRowIntoView(
     return false;
   }
 
-  scrollElement.scrollTop = nextScrollTop;
+  setTreeScrollTop(scrollElement, nextScrollTop);
   return true;
 }
 
@@ -126,7 +127,7 @@ export function scrollFocusedRowToOffset(
   topInset: number = 0
 ): boolean {
   const nextScrollTop = computeFocusedRowScrollTopForOffset({
-    currentScrollTop: scrollElement.scrollTop,
+    currentScrollTop: treeScrollTop(scrollElement),
     focusedIndex,
     itemHeight,
     offset,
@@ -138,7 +139,7 @@ export function scrollFocusedRowToOffset(
     return false;
   }
 
-  scrollElement.scrollTop = nextScrollTop;
+  setTreeScrollTop(scrollElement, nextScrollTop);
   return true;
 }
 
@@ -154,7 +155,7 @@ export function scrollFocusedRowToViewportOffset(
   targetViewportOffset: number
 ): boolean {
   const nextScrollTop = computeViewportOffsetScrollTop({
-    currentScrollTop: scrollElement.scrollTop,
+    currentScrollTop: treeScrollTop(scrollElement),
     focusedIndex,
     itemHeight,
     targetViewportOffset,
@@ -165,7 +166,7 @@ export function scrollFocusedRowToViewportOffset(
     return false;
   }
 
-  scrollElement.scrollTop = nextScrollTop;
+  setTreeScrollTop(scrollElement, nextScrollTop);
   return true;
 }
 
