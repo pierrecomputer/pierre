@@ -1,9 +1,28 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
 declare global {
   interface Window {
     __fileTreeMutationsFixtureReady?: boolean;
   }
+}
+
+// Dispatch the fixture's add action without moving or releasing the mouse.
+async function insertDuringPress(page: Page, path: string) {
+  await page.goto('/test/e2e/fixtures/file-tree-mutations.html');
+  await page.waitForFunction(
+    () => window.__fileTreeMutationsFixtureReady === true
+  );
+
+  const original = page.locator(`button[data-item-path="${path}"]`);
+  const inserted = page.locator('button[data-item-path="src/demo-added.ts"]');
+  await original.hover();
+  await page.mouse.down();
+  await page
+    .locator('[data-file-tree-mutation-action="add-file"]')
+    .dispatchEvent('click');
+  await expect(inserted).toBeVisible();
+  await page.mouse.up();
+  return { original, inserted };
 }
 
 test.describe('file-tree mutation proof', () => {
@@ -34,6 +53,22 @@ test.describe('file-tree mutation proof', () => {
     await expect(page.locator('[data-file-tree-mutations-log]')).toContainText(
       'mutation:batch'
     );
+  });
+
+  test('inserting a file under a held pointer does not select it on release', async ({
+    page,
+  }) => {
+    const { inserted } = await insertDuringPress(page, 'src/index.ts');
+    await expect(inserted).toHaveAttribute('aria-selected', 'false');
+    await inserted.click();
+    await expect(inserted).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('inserting a file below a held pointer preserves the click', async ({
+    page,
+  }) => {
+    const { original } = await insertDuringPress(page, 'src/lib/utils.ts');
+    await expect(original).toHaveAttribute('aria-selected', 'true');
   });
 
   test('moves then resets the tree with the coarse reset path', async ({

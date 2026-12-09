@@ -1079,7 +1079,10 @@ type RowPresses = Map<RowPress, KeyboardEvent | null>;
 type FileTreeRenderRowFrame = {
   canReuseRows: boolean;
   nameTruncationPriority: FileTreeViewProps['nameTruncationPriority'];
-  slots: Map<number, { element: HTMLElement; key: string | number }>;
+  slots: Map<
+    number,
+    { element: HTMLElement; key: string | number; path: string }
+  >;
   isPressed?: (element: HTMLElement) => boolean;
   controller: FileTreeController;
   renameView: ReturnType<FileTreeController[typeof FILE_TREE_RENAME_VIEW]>;
@@ -1185,10 +1188,15 @@ function renderStyledRow(
   } = frame;
   const { onKeyDown, onRowClick } = input;
   const targetPath = getFileTreeRowPath(row);
-  // Keep each slot's key until a jump would give a still-pressed button to a different file.
+  // A mutation or scroll can give this slot to a different path before click.
+  // Replace the pressed button so the browser cannot activate the new item.
   const slot = typeof key === 'number' ? frame.slots.get(key) : undefined;
   let elementKey = slot?.key ?? key;
-  if (slot != null && frame.isPressed?.(slot.element) === true) {
+  if (
+    slot != null &&
+    slot.path !== targetPath &&
+    frame.isPressed?.(slot.element) === true
+  ) {
     elementKey = elementKey === key ? `pressed:${key}` : key;
   }
   const { isParked = false, mode = 'flow', style } = options;
@@ -1324,7 +1332,7 @@ function renderStyledRow(
         if (element == null) {
           frame.slots.delete(key);
         } else {
-          frame.slots.set(key, { element, key: elementKey });
+          frame.slots.set(key, { element, key: elementKey, path: targetPath });
         }
       }
       registerButton(targetPath, element);
@@ -1881,14 +1889,12 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
     rows: [] as readonly FileTreeVisibleRow[],
   });
   const previous = windowRef.current;
-  const recyclingWindow =
-    dragSession == null &&
-    shouldRecycleWindow(previous.range, layoutSnapshot.window);
   // Keep the drag source mounted even on small scrolls. Outside a drag,
   // only reassign slots on large jumps, with pressed buttons protected.
   const rowKeyOffset =
     previous.offset +
-    (dragSession != null || recyclingWindow
+    (dragSession != null ||
+    shouldRecycleWindow(previous.range, layoutSnapshot.window)
       ? previous.range.start - range.start
       : 0);
   // Controller updates and external renders can change any row. A custom
@@ -4194,14 +4200,15 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
     nameTruncationPriority,
     canReuseRows,
     slots: slotsRef.current,
-    isPressed: recyclingWindow
-      ? (element) => {
-          return (
-            (pendingRowClicks.get(element)?.size ?? 0) > 0 ||
-            touchedButtonsRef.current.has(element)
-          );
-        }
-      : undefined,
+    isPressed:
+      dragSession == null
+        ? (element) => {
+            return (
+              (pendingRowClicks.get(element)?.size ?? 0) > 0 ||
+              touchedButtonsRef.current.has(element)
+            );
+          }
+        : undefined,
     contextHoverPath: visualContextHoverPath,
     contextMenuButtonTriggerEnabled,
     contextMenuButtonVisibility,
