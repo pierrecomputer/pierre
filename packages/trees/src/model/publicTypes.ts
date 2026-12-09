@@ -141,12 +141,18 @@ export type FileTreeChildLoader = (
 ) => Promise<FileTreeChildPageResult>;
 
 export interface FileTreePathStreamOptions {
-  /** The last committed path from an earlier run of this ordered source. */
+  /**
+   * Reserve space during this run for the final visible row count, including
+   * the prefix and visible folders. Must be a nonnegative safe integer.
+   * The model and keyboard navigation still see only committed rows.
+   */
+  estimatedVisibleRowCount?: number;
+  /** Resume strictly after this existing path, such as the last path of a preview. */
   after?: string;
 }
 
 export type FileTreePathSource = (
-  request: FileTreePathStreamOptions & {
+  request: Pick<FileTreePathStreamOptions, 'after'> & {
     signal: AbortSignal;
   }
 ) => AsyncIterable<readonly string[]>;

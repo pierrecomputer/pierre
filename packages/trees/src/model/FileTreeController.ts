@@ -72,7 +72,7 @@ import type {
   FileTreeSearchSessionHandle,
   FileTreeVisibleRow,
 } from './publicTypes';
-import { ReadyCommits } from './readyCommits';
+import { ReadyCommits, StreamScrollBudget } from './readyCommits';
 import {
   getRenameLeafName,
   toCanonicalRenamePath,
@@ -164,6 +164,8 @@ export class FileTreeController
       this.#isExpandedForLoad(path)
   );
   #pathStream: FileTreePathStream | null = null;
+  #publishingStreamPage = false;
+  #streamBudget?: StreamScrollBudget;
   #expandLoader: ExpandLoader | null = null;
   readonly #engine: FileTreeEngineImpl;
   readonly #listeners = new Set<FileTreeControllerListener>();
@@ -447,6 +449,18 @@ export class FileTreeController
     return this.#focusedPath ?? currentVisiblePaths[0] ?? null;
   }
 
+  // Stay unthrottled near or beyond the last committed row. A far jump
+  // needs more data before the view can show anything at its destination.
+  public onViewportScroll(
+    top: number,
+    height: number,
+    itemHeight: number
+  ): void {
+    this.#streamBudget?.scroll(
+      this.#visibleCount * itemHeight > top + height * 3
+    );
+  }
+
   public streamPaths(
     source: FileTreePathSource,
     options?: FileTreePathStreamOptions
@@ -456,13 +470,31 @@ export class FileTreeController
       throw new Error('A path stream is already active');
     if (typeof this.#baseOptions.sort === 'function')
       throw new Error('Ordered path streams require the default sort');
+    const budget = new StreamScrollBudget();
+    this.#streamBudget = budget;
     const stream = startPathStream(
       this.#store,
       source,
       options?.after,
-      (signal) => this.#readyCommits.wait(signal),
+      (signal) => {
+        const paused = budget.wait(signal);
+        return paused == null
+          ? this.#readyCommits.wait(signal)
+          : paused.then(() => this.#readyCommits.wait(signal));
+      },
+      (commit) => {
+        this.#publishingStreamPage = true;
+        try {
+          this.#store.batch(commit);
+        } finally {
+          this.#publishingStreamPage = false;
+        }
+      },
       () => {
-        if (this.#pathStream === stream) this.#pathStream = null;
+        if (this.#pathStream === stream) {
+          this.#pathStream = null;
+          this.#streamBudget = undefined;
+        }
       }
     );
     this.#pathStream = stream;
@@ -2164,9 +2196,9 @@ export class FileTreeController
     return focusCandidate ?? this.#focusedPath;
   }
 
-  #emit(): void {
+  #emit(streamPage = false): void {
     for (const listener of this.#listeners) {
-      listener();
+      listener(streamPage);
     }
   }
 
@@ -2397,6 +2429,9 @@ export class FileTreeController
       if (this.#suppressStoreNotifications) {
         return;
       }
+      // Consume the origin before callbacks can make local edits of their own.
+      const streamPage = this.#publishingStreamPage;
+      this.#publishingStreamPage = false;
       // A late listing must never undo a local delete or rename.
       if (
         this.#pathStream != null &&
@@ -2440,7 +2475,7 @@ export class FileTreeController
         additions
       );
       this.#childLoads.invalidate(this.#store, event);
-      this.#emit();
+      this.#emit(streamPage);
       if (
         !this.#searchValue &&
         (event.operation === 'expand' || event.operation === 'collapse')

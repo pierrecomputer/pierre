@@ -43,10 +43,32 @@ Reading `.paths` or also passing a raw path list materializes all the strings.
 Keep using the presorted string helper if your paths are already on the main
 thread and you only need one build.
 
+#### Let users browse while paths arrive
+
+Render a small, sorted prefix first. You can preload that same prefix on the
+server. After mounting, call
+[`streamPaths()`](#vanilla-api-streaming-ordered-paths) with the last prefix
+path as `after`. If you know the final visible row count, pass it as
+`estimatedVisibleRowCount` to give the scrollbar its full range immediately.
+Include open folders and account for flattened rows.
+
+Ordered streams fill from the beginning. When the source can fetch a particular
+directory independently, [load it on expand](#vanilla-api-fetching-on-expand).
+Keep the sources disjoint so a folder page and the stream never add the same
+path.
+
+A worker can decode incoming data and supply chunks to the client. Trees
+validates and commits each batch on the model's thread, including with
+`wasmEngine`. An empty preview starts on JavaScript and stays there until reset.
+Prefer a nonempty presorted prepared prefix to opt into Wasm.
+
 #### Keep rendering work small
 
 Trees already virtualizes the visible row window. Most apps do not need custom
-virtualization primitives.
+virtualization primitives. On very tall trees, the browser's scrollbar covers
+the full logical range using a shorter spacer. Use `scrollToPath()` to navigate
+to a committed item. Its pixel offset can differ from its row index multiplied
+by the row height.
 
 The main rendering knobs are:
 

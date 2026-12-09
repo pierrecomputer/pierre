@@ -15,6 +15,31 @@ instead.
 For the shared option meanings behind that call, read
 [Shared concepts](#shared-concepts-shared-option-groups).
 
+#### Connecting async sources
+
+The model from `useFileTree()` supports
+[ordered streams](#vanilla-api-streaming-ordered-paths) and
+[loading on expand](#vanilla-api-fetching-on-expand). Attach sources on the
+client after hydration. Keep the source stable for the lifetime of the listing.
+
+```tsx
+useEffect(() => {
+  const run = model.streamPaths(source, {
+    after: lastPreviewPath,
+    estimatedVisibleRowCount: visibleRowsInListing,
+  });
+  void run.done.then((result) => {
+    if (result.status === 'error') console.error(result.error);
+  });
+  return () => run.cancel();
+}, [model, source, lastPreviewPath, visibleRowsInListing]);
+```
+
+Cancelling keeps committed rows. If you restart the same listing, resume from
+the returned `lastPath` to avoid replaying those rows. For a different listing,
+reset the model or remount the component with a new key. A folder loader returns
+a connection whose `dispose()` belongs in the effect cleanup.
+
 #### `useFileTree(...)`
 
 `useFileTree(...)`:

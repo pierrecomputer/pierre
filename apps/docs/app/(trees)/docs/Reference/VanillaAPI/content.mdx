@@ -119,6 +119,28 @@ returns an async iterable of path arrays sorted in Trees' default order
 stream itself must be strictly ordered across chunks and add new entries. Custom
 sort functions are unsupported.
 
+The optional second argument is a `FileTreePathStreamOptions` object.
+
+| Option                     | Meaning                                                                                                                                                       |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `after`                    | Last path of an already committed prefix. It must exist in the current tree. The source starts strictly after this path.                                      |
+| `estimatedVisibleRowCount` | Expected total visible rows, including the prefix and visible folders. Account for expansion and flattened folder chains. Must be a nonnegative safe integer. |
+
+Without an estimate, the scrollbar grows as paths arrive. With an estimate, the
+view reserves at least that many rows. Scrolling ahead shows the `folderLoading`
+label while the ordered stream catches up. A jump does not request a different
+part of the source.
+
+The estimate stays fixed as folders open or close. A low estimate lets the
+scrollbar grow. A high estimate leaves extra space until the run settles, when
+the view clamps to the committed range. A nonempty search suspends the estimate.
+Item counts, keyboard navigation and selection always use committed data.
+
+While you scroll through loaded rows, Trees paces stream commits and combines
+view updates on animation frames. It resumes full speed when scrolling stops or
+the viewport approaches unloaded rows. Model updates and mutation notifications
+still occur per batch.
+
 While streaming, ready pages from `loadOnExpand` take priority when their folder
 is expanded and visible in the tree. After four consecutive foreground commits,
 waiting background work gets a turn. Priority is checked between batches. It
@@ -126,8 +148,14 @@ cannot interrupt a running batch. Fetches remain independent. Synchronous edits
 and manual `beginChildLoad()` handles keep their normal behavior.
 
 ```ts
-const run = model.streamPaths(async function* ({ signal, after }) {
+import type { FileTreePathSource } from '@pierre/trees';
+
+const source: FileTreePathSource = async function* ({ signal, after }) {
   for await (const chunk of readListing({ signal, after })) yield chunk;
+};
+const run = model.streamPaths(source, {
+  after: lastPreviewPath,
+  estimatedVisibleRowCount: visibleRowsInListing,
 });
 const result = await run.done;
 ```
@@ -137,13 +165,20 @@ synchronous batch. Each chunk can contain up to 4,096 paths and 262,144 UTF-16
 code units. Paths may contain up to 256 nonempty segments. Each batch is
 validated before publication. A short chunk is readable before the next pull.
 
-`run.cancel()`, reset, teardown or a local removal or move stops the stream.
+`run.cancel()`, reset, `cleanUp()` or a local removal or move stops the stream.
 Previously committed batches survive cancellation or failure. `done` resolves
 with `status` (complete, cancelled or error), `committed` and `lastPath`. An
 error result also contains `error`. Resume the same listing on the same tree
 with `model.streamPaths(source, { after: result.lastPath })`. The source must
-resume strictly after that entry. After reset or a conflicting edit, reconcile
-the tree and source before restarting. Only one path stream can be active.
+resume strictly after that entry. Pass the estimate again to reserve space on
+the next run. `committed` counts only this run's writes. If it committed
+nothing, `lastPath` is the supplied `after` value or `undefined`. A listener
+that throws after a write leaves that batch in the checkpoint.
+
+Starting a second stream, using a custom sort or supplying an invalid estimate
+throws synchronously. Source and path validation failures are reported by
+`run.done`. After reset or a conflicting edit, reconcile the tree and source
+before restarting.
 
 #### Fetching on expand
 

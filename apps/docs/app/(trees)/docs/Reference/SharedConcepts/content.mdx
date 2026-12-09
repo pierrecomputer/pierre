@@ -41,6 +41,8 @@ runtimes.
 | `paths`                   | Raw canonical path list.                                               | Small demos, tests, very small static trees.                                 |
 | `preparedInput`           | Pre-shaped tree input created ahead of render.                         | Recommended input for larger trees.                                          |
 | `id`                      | Stable host identity for the tree.                                     | Coordinate server preload and client hydration, or set a predictable DOM id. |
+| `engine`                  | Optional store preference.                                             | Pass `wasmEngine` from `@pierre/trees/wasm` for eligible prepared input.     |
+| `unloadedDirectories`     | Known empty directories whose children have not arrived.               | Connect a loader or publish child pages manually.                            |
 | `initialExpansion`        | Baseline expansion policy for the first render.                        | Start broadly open, broadly closed, or at a specific depth.                  |
 | `initialExpandedPaths`    | Specific paths that should begin expanded.                             | Keep key folders open on first render.                                       |
 | `initialSelectedPaths`    | Paths selected on first render.                                        | Seed selection for previews or restored state.                               |
@@ -104,7 +106,8 @@ without assuming it is a direct child of the row.
 #### Tree-shape options
 
 The tree-shape options are `paths`, `preparedInput`, `initialExpansion`,
-`initialExpandedPaths`, `flattenEmptyDirectories`, and `sort`.
+`initialExpandedPaths`, `unloadedDirectories`, `flattenEmptyDirectories`, and
+`sort`.
 
 Use them to answer three questions:
 

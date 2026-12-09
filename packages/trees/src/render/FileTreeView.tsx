@@ -244,6 +244,7 @@ function computeStickyRowsFromCandidates(
 // the controller. That keeps scroll work O(window) instead of O(total rows).
 function computeFileTreeViewLayoutState({
   controller,
+  scrollRows,
   itemHeight,
   overscan,
   scrollTop,
@@ -251,6 +252,7 @@ function computeFileTreeViewLayoutState({
   viewportHeight,
 }: {
   controller: FileTreeController;
+  scrollRows?: number;
   itemHeight: number;
   overscan: number;
   scrollTop: number;
@@ -259,7 +261,7 @@ function computeFileTreeViewLayoutState({
 }): FileTreeViewLayoutState {
   const visibleCount = controller.getVisibleCount();
   const stickyCandidates =
-    stickyFolders && visibleCount > 0
+    stickyFolders && visibleCount > 0 && scrollTop < visibleCount * itemHeight
       ? controller.getStickyRowCandidates(scrollTop, itemHeight)
       : [];
   const visibleRows =
@@ -280,7 +282,7 @@ function computeFileTreeViewLayoutState({
     overscan,
     scrollTop,
     stickyRows,
-    totalRowCount: visibleCount,
+    totalRowCount: scrollRows ?? visibleCount,
     viewportHeight,
   });
 
@@ -1349,6 +1351,7 @@ export function FileTreeView({
   stickyFolders = false,
   flattenedSegmentsTruncation,
   nameTruncationPriority,
+  estimatedVisibleRowCount = 0,
   initialViewportHeight = FILE_TREE_DEFAULT_VIEWPORT_HEIGHT,
 }: FileTreeViewProps): JSX.Element {
   'use no memo';
@@ -2775,8 +2778,20 @@ export function FileTreeView({
       initialViewportHeight
     );
 
+    // Stream commits and public observers stay synchronous. Only the view
+    // merges consecutive pages into one refresh. Scroll, focus or a local
+    // edit can consume the pending revision before the frame callback.
+    let streamFrame: number | undefined;
     const update = (): void => {
-      const nextItemCount = controller.getVisibleCount();
+      if (streamFrame != null) {
+        cancelAnimationFrame(streamFrame);
+        streamFrame = undefined;
+        setControllerRevision((revision) => revision + 1);
+      }
+      const nextItemCount = Math.max(
+        controller.getVisibleCount(),
+        controller.getSearchValue().length > 0 ? 0 : estimatedVisibleRowCount
+      );
       const nextViewportHeight = getCachedViewportHeight(
         measuredViewportHeightRef.current,
         initialViewportHeight
@@ -2799,6 +2814,7 @@ export function FileTreeView({
       setLayoutState({
         scrollOrigin: origin,
         ...computeFileTreeViewLayoutState({
+          scrollRows: nextItemCount,
           controller,
           itemHeight,
           overscan,
@@ -2851,7 +2867,11 @@ export function FileTreeView({
     }
 
     updateViewportRef.current = update;
-    const unsubscribe = controller.subscribe(() => {
+    const unsubscribe = controller.subscribe((streamPage) => {
+      if (streamPage === true && typeof requestAnimationFrame !== 'undefined') {
+        streamFrame ??= requestAnimationFrame(update);
+        return;
+      }
       if (shouldBumpControllerRevision(hasSeenInitialControllerSnapshotRef)) {
         setControllerRevision((revision) => revision + 1);
       }
@@ -2933,6 +2953,14 @@ export function FileTreeView({
 
     const onScroll = (): void => {
       update();
+      controller.onViewportScroll(
+        treeScrollTop(scrollElement),
+        getCachedViewportHeight(
+          measuredViewportHeightRef.current,
+          initialViewportHeight
+        ),
+        itemHeight
+      );
       if (scrollElement.scrollTop > 0) {
         clearOverlayReveal();
       }
@@ -3010,6 +3038,7 @@ export function FileTreeView({
     return () => {
       updateViewportRef.current = () => {};
       unsubscribe();
+      if (streamFrame != null) cancelAnimationFrame(streamFrame);
       scrollElement.removeEventListener('scroll', onScroll);
       scrollElement.removeEventListener('wheel', onPreScroll);
       scrollElement.removeEventListener('touchmove', onPreScroll);
@@ -3035,7 +3064,14 @@ export function FileTreeView({
       measuredViewportHeightRef.current = null;
       resizeObserver?.disconnect();
     };
-  }, [controller, initialViewportHeight, itemHeight, overscan, stickyFolders]);
+  }, [
+    controller,
+    estimatedVisibleRowCount,
+    initialViewportHeight,
+    itemHeight,
+    overscan,
+    stickyFolders,
+  ]);
 
   useLayoutEffect(() => {
     if (contextMenuEnabled || contextMenuState == null) {
@@ -3559,6 +3595,13 @@ export function FileTreeView({
     dragRowSnapshotRef.current = null;
   };
 
+  // Center the loading label in the visible part of the reserved tail.
+  // Overscanned rows above the viewport still count toward the window offset.
+  const gapStart = Math.max(
+    controller.getVisibleCount(),
+    layoutSnapshot.visible.startIndex
+  );
+  const gapEnd = layoutSnapshot.visible.endIndex;
   const windowHeight = layoutSnapshot.window.height;
   const windowOffsetTop =
     layoutSnapshot.window.offsetTop - (layoutState.scrollOrigin ?? 0);
@@ -3976,6 +4019,22 @@ export function FileTreeView({
             }}
           >
             {renderRangeChildren(flowRowFrame, range, stickyRowPathSet)}
+            {estimatedVisibleRowCount > 0 && gapEnd >= gapStart && (
+              <div
+                data-file-tree-stream-gap=""
+                role="status"
+                style={{
+                  position: 'absolute',
+                  insetInline: '12px',
+                  textAlign: 'center',
+                  top: `${((gapStart + gapEnd) / 2 - range.start) * itemHeight}px`,
+                  lineHeight: `${itemHeight}px`,
+                  opacity: 0.65,
+                }}
+              >
+                {labels.folderLoading}
+              </div>
+            )}
             {parkedFocusedRow != null && parkedFocusedRowOffset != null
               ? renderStyledRow(
                   flowRowFrame,

@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve as resolvePath } from 'node:path';
-// Produces the two artifacts the trees-dev demo needs to serve the AOSP
+// Produces the artifacts the trees-dev demo needs to serve the AOSP
 // workload without loading the full 141 MB fixture inside the Vercel function:
 //
 //   1. aospPreview.ts — a small, sorted array of paths baked into the server
@@ -10,11 +10,14 @@ import { resolve as resolvePath } from 'node:path';
 //   2. aosp-files.json.gz — gzip-compressed sorted paths served as a public
 //      static asset; the client fetches it, decompresses via
 //      DecompressionStream, and upgrades the tree in place.
+//   3. aospSeed.json — initial paths and visible row count for streaming.
 //
 // Run from the repo root: `bun apps/docs/scripts/generateAospArtifacts.ts`.
 import { gzipSync } from 'node:zlib';
 
 import { preparePaths as sortCanonicalPaths } from '../../../packages/path-store/src/builder';
+import { PathStore } from '../../../packages/path-store/src/store';
+import { AOSP_PAGE_SIZE } from '../app/(trees)/trees-dev/_lib/aospPages';
 
 const PREVIEW_PATH_COUNT = 100;
 const repoRoot = resolvePath(import.meta.dirname, '../../..');
@@ -92,4 +95,27 @@ mkdirSync(gzOutputDir, { recursive: true });
 writeFileSync(gzOutputPath, gz);
 console.log(
   `[aosp] gzip → ${gzOutputPath} (${(gz.byteLength / 1024 / 1024).toFixed(1)} MB, from ${(fullJson.length / 1024 / 1024).toFixed(1)} MB)`
+);
+
+// The streaming demo renders a longer prefix and reserves the scroll range
+// of the default expansion before requesting any of the public asset.
+const rows = sortedPaths.length + allExpandedPaths.length;
+const flattenedRows = new PathStore({
+  paths: sortedPaths,
+  presorted: true,
+  initialExpansion: 'open',
+  flattenEmptyDirectories: true,
+}).getVisibleCount();
+writeFileSync(
+  resolvePath(repoRoot, 'apps/docs/app/(trees)/trees-dev/_lib/aospSeed.json'),
+  JSON.stringify(
+    {
+      files: sortedPaths.length,
+      rows,
+      flattenedRows,
+      paths: sortedPaths.slice(0, AOSP_PAGE_SIZE),
+    },
+    null,
+    2
+  ) + '\n'
 );

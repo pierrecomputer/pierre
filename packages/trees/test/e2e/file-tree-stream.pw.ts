@@ -106,3 +106,79 @@ for (const engine of ['js', 'wasm']) {
     console.log(JSON.stringify(stats));
   });
 }
+
+test('stream reservation is visual only and releases on cancellation and completion', async ({
+  page,
+}) => {
+  await page.route('**/reserve.html', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><div id="mount" style="height:300px"></div>',
+    })
+  );
+  await page.goto('/reserve.html');
+  const fixture = await page.evaluateHandle(async () => {
+    const url = '/dist/index.js';
+    const { FileTree } = (await import(url)) as typeof import('../../src');
+    const tree = new FileTree({ paths: ['a'], search: true });
+    tree.render({ containerWrapper: document.getElementById('mount')! });
+    let resume!: () => void;
+    const gate = new Promise<void>((r) => {
+      resume = r;
+    });
+    function start(estimatedVisibleRowCount = 400) {
+      return tree.streamPaths(
+        async function* () {
+          await gate;
+          yield Array.from({ length: 399 }, (_, i) => 'b' + i);
+        },
+        { estimatedVisibleRowCount }
+      );
+    }
+    return { tree, resume, start, run: start() };
+  });
+  const pane = page.locator('[data-file-tree-virtualized-scroll]');
+  const gap = page.locator('[data-file-tree-stream-gap]');
+  await expect.poll(() => pane.evaluate((el) => el.scrollHeight)).toBe(12_000);
+  expect(await fixture.evaluate((f) => f.tree.getVisibleCount())).toBe(1);
+  await fixture.evaluate((f) => f.tree.setSearch('a'));
+  await expect(gap).toHaveCount(0);
+  await fixture.evaluate((f) => f.tree.closeSearch());
+  await expect(gap).toBeVisible();
+  // Cancel and replace a run in the same task. The old completion must
+  // leave the replacement's (much larger) reservation alone.
+  await fixture.evaluate(async (f) => {
+    const old = f.run;
+    old.cancel();
+    f.run = f.start(2_000_000);
+    await old.done;
+  });
+  await expect
+    .poll(() => pane.evaluate((el) => el.scrollHeight))
+    .toBeGreaterThan(1_000_000);
+  await pane.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect(gap).toBeInViewport();
+  await fixture.evaluate(async (f) => {
+    f.run.cancel();
+    await f.run.done;
+  });
+  await expect(gap).toHaveCount(0);
+  await expect(page.locator('[data-item-path="a"]')).toBeInViewport();
+  await fixture.evaluate((f) => {
+    f.run = f.start();
+  });
+  await expect.poll(() => pane.evaluate((el) => el.scrollHeight)).toBe(12_000);
+  await pane.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect(gap).toBeInViewport();
+  await fixture.evaluate(async (f) => {
+    f.resume();
+    await f.run.done;
+  });
+  await expect(gap).toHaveCount(0);
+  await expect(page.locator('[data-item-path="b398"]')).toBeInViewport();
+  await fixture.evaluate((f) => f.tree.cleanUp());
+});

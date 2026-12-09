@@ -11,7 +11,7 @@ import type {
   FileTreeVisibleRow,
 } from './publicTypes';
 
-export type FileTreeControllerListener = () => void;
+export type FileTreeControllerListener = (streamPage?: boolean) => void;
 
 export interface FileTreeStickyRowCandidate {
   row: FileTreeVisibleRow;
@@ -54,6 +54,7 @@ export interface FileTreeViewProps extends Omit<
 > {
   composition?: FileTreeCompositionOptions;
   controller: import('./FileTreeController').FileTreeController;
+  estimatedVisibleRowCount?: number;
   directoriesWithGitChanges?: ReadonlySet<FileTreePublicId>;
   gitStatusByPath?: ReadonlyMap<FileTreePublicId, GitStatus>;
   ignoredGitDirectories?: ReadonlySet<FileTreePublicId>;

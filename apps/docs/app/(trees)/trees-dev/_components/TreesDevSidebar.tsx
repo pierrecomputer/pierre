@@ -12,6 +12,7 @@ const DEMO_PAGES = [
   { slug: '', label: 'Main Demo' },
   { slug: 'react', label: 'React' },
   { slug: 'folder-loading', label: 'Folder loading' },
+  { slug: 'streaming', label: 'Streaming AOSP' },
   { slug: 'responsiveness', label: 'Responsiveness' },
   { slug: 'density', label: 'Density' },
   { slug: 'truncation', label: 'Truncation' },
