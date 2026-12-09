@@ -43,6 +43,7 @@ import type {
   FileTreeBatchOperation,
   FileTreeChildLoad,
   FileTreeChildLoader,
+  FileTreeChildPage,
   FileTreeControllerOptions,
   FileTreeDirectoryHandle,
   FileTreeDirectoryLoadState,
@@ -545,6 +546,19 @@ export class FileTreeController
       .getUnloadedDirectories()
       .filter((path) => this.#isExpandedForLoad(path));
     this.#expandLoader.restore(open);
+  }
+
+  public replaceChildren(
+    path: string | null,
+    listing: FileTreeChildPage
+  ): void {
+    if (this.#unsubscribe == null)
+      throw new Error('FileTree has been destroyed');
+    this.#childLoads.replace(
+      this.#store,
+      path === null ? null : this.#requireDirectory(path),
+      listing
+    );
   }
 
   public markDirectoryUnloaded(path: string): void {

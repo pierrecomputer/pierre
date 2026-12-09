@@ -43,7 +43,10 @@ import {
   recordEvent,
   subscribe,
 } from './events';
-import { getFlattenedChildDirectoryId } from './flatten';
+import {
+  getFlattenedChildDirectoryId,
+  getFlattenedTerminalDirectoryId,
+} from './flatten';
 import {
   getNodeDepth,
   hasNodeFlag,
@@ -386,6 +389,26 @@ export class PathStore {
       }
     }
     return count;
+  }
+
+  // Resolve the directory controlling a flattened row even under a closed ancestor.
+  public getFlattenedTerminalPath(path: string): string {
+    const id = this.requireDirectoryNodeId(path);
+    return materializeNodePath(
+      this.#state,
+      getFlattenedTerminalDirectoryId(this.#state, id)
+    );
+  }
+
+  // Include implicit folders without walking their descendants.
+  public listChildren(path: string | null): string[] {
+    const id =
+      path === null
+        ? this.#state.snapshot.rootId
+        : this.requireDirectoryNodeId(path);
+    return getDirectoryIndex(this.#state, id).childIds.map((child) =>
+      materializeNodePath(this.#state, child)
+    );
   }
 
   public list(path?: string): string[] {

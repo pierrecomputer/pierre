@@ -12,6 +12,8 @@
   `beginChildLoad()`. Ready pages for visible, open folders take priority
   between stream commits. A retry after a move resumes after the last committed
   page.
+- Refresh a folder or the root with `replaceChildren()`. Complete listings
+  preserve unchanged subtrees and remove missing entries in one batch.
 - Opt into `wasmEngine` from `@pierre/trees/wasm` for nonempty presorted
   prepared input with the default sort. JavaScript remains the default and
   fallback. Transfer presorted data with `encodePresortedFileTreePaths()` and
