@@ -432,7 +432,7 @@ export function findNodeIdBySegments(
       return null;
     }
 
-    // An intermediate folder may have been replaced by a file.
+    // A known segment can occur elsewhere, even if this parent is a file.
     const currentIndex = state.snapshot.directories.get(currentNodeId);
     if (currentIndex == null) return null;
     const nextNodeId = ensureChildIdByNameId(
