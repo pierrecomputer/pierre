@@ -10,11 +10,7 @@ export const FILE_TREE_SCROLLBAR_GUTTER_STYLE_ATTRIBUTE =
 export const FILE_TREE_SCROLLBAR_GUTTER_MEASURED_PROPERTY =
   '--trees-scrollbar-gutter-measured';
 
-/**
- * Prefix used for flattened node IDs.
- * Flattened nodes represent collapsed chains of single-child folders.
- * Example: 'f::src/utils/deep' represents the chain src → utils → deep
- */
+/** @deprecated Flattened rows use canonical paths. This prefix is no longer added. */
 export const FLATTENED_PREFIX = 'f::' as const;
 
 export const HEADER_SLOT_NAME = 'header' as const;

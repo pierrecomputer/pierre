@@ -1,20 +1,16 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-// Direct `pnpm publish` would upload a package.json that still depends on the
-// private workspace package. The release script removes that dependency from the
-// final tarball before publishing.
+// Only the repacked tarball has both private dependencies removed.
 const pkgPath = resolve(import.meta.dir, '..', 'package.json');
 const pkg = JSON.parse(await readFile(pkgPath, 'utf8'));
-const pathStoreVersion = pkg.dependencies?.['@pierre/path-store'];
+const privateStores = ['@pierre/path-store', '@pierre/path-store-wat'].filter(
+  (name) => pkg.dependencies?.[name] != null
+);
 
-if (pathStoreVersion != null) {
+if (privateStores.length > 0) {
   console.error(
-    [
-      'Direct publish is disabled for @pierre/trees.',
-      `package.json still depends on @pierre/path-store (${pathStoreVersion}), which is not published to npm.`,
-      'Use `moonx trees:publish -- --tag=beta` so the release script can publish the rewritten package.',
-    ].join('\n')
+    `Direct publish is disabled for @pierre/trees. The manifest depends on ${privateStores.join(', ')}. Follow packages/trees/PUBLISHING.md to publish the repacked tarball.`
   );
   process.exit(1);
 }

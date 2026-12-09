@@ -25,8 +25,9 @@ are:
 - `onRename(event)` to respond to the final path change
 - `onError(error)` to show invalid rename attempts
 
-The rename event reports three values. It reports the source path. It reports
-the destination path. It reports whether the item was a folder.
+`onRename` receives `sourcePath`, `destinationPath` and `isFolder`. For
+directories, `canRename` and `onRename` omit the trailing slash. The resulting
+move event uses canonical directory paths with the slash.
 
 <DocsCodeExample {...RENAME_DRAG_RENAME} />
 

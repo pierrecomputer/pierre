@@ -18,13 +18,13 @@ tasks:
   build:
     script:
       'tsdown --clean && bun scripts/assert-no-path-store.ts && bun
-      scripts/assert-icon-bundle.ts'
+      scripts/assert-consumer-bundles.ts'
     deps:
       - '^:build'
     inputs:
       - 'src/**/*'
       - 'scripts/assert-no-path-store.ts'
-      - 'scripts/assert-icon-bundle.ts'
+      - 'scripts/assert-consumer-bundles.ts'
       - 'package.json'
       - 'tsdown.config.ts'
       - 'tsconfig.json'

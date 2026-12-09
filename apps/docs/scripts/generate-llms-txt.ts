@@ -144,11 +144,11 @@ const SECTION_DESCRIPTIONS: Record<string, Record<string, string>> = {
     'Guides/StyleAndThemeTheTree':
       'Host styling, CSS variables, themeToTreeStyles, and unsafeCSS guidance',
     'Guides/CustomizeIcons':
-      'Built-in icon sets, remaps, color mode, and sprite-sheet extension',
+      'File and folder icon overrides, SVG sprites, and the minimal bundle',
     'Guides/ShowGitStatusAndRowAnnotations':
       'Built-in gitStatus signals and custom row decorations',
     'Guides/HandleLargeTreesEfficiently':
-      'Prepared input, virtualization settings, and SSR guidance for large trees',
+      'Presorted strings and bytes, optional WebAssembly, streaming, virtualization, and SSR',
     'Guides/SSR':
       'Server preload, React and vanilla hydration, and opaque SSR handoff guidance',
     'Reference/SharedConcepts':
@@ -156,7 +156,7 @@ const SECTION_DESCRIPTIONS: Record<string, Record<string, string>> = {
     'Reference/ReactAPI':
       'useFileTree, FileTree, selector hooks, and React-specific composition lookup',
     'Reference/VanillaAPI':
-      'FileTree construction, lifecycle, imperative methods, and subscriptions',
+      'FileTree lifecycle, saved expansion, ordered streams, loading folders on expand, and subscriptions',
     'Reference/SSRAPI':
       'preloadFileTree, serializeFileTreeSsrPayload, and hydration handoff rules',
     'Reference/StylingAndTheming':

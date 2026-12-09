@@ -11,7 +11,9 @@ Trees includes three built-in sets:
 - `standard` for common language and file-type recognition
 - `complete` for the broadest built-in coverage
 
-Pass the set name directly when you need only a different baseline.
+Pass the set name to change the icons at runtime. To omit artwork from the
+bundle, enable the
+[`pierre-trees-minimal` resolution condition](#icons-excluding-file-artwork-from-the-bundle).
 
 <DocsCodeExample {...ICONS_BASIC_SET} />
 
@@ -34,23 +36,24 @@ practical remap surfaces are:
 
 - `remap` for built-in slots such as the generic file icon, chevron, dot, or
   lock
+- `folder` or `byFolderName` for a folder symbol or an `{ open, closed }` pair
+- `byPath` for a file at one exact, case-sensitive path
 - `byFileName` for exact basenames such as `package.json`
 - `byFileExtension` for suffixes such as `ts` or `spec.ts`
 - `byFileNameContains` for broader patterns such as `dockerfile`
 
 <DocsCodeExample {...ICONS_REMAP} />
 
-This approach keeps the built-in mapping for every icon that you did not change.
+Set `set` explicitly to keep built-in file mappings when you supply a sprite
+sheet, slot remaps or file overrides. Folder rules alone keep the default
+`complete` set.
 
 #### Rule precedence matters
 
-File-specific rules win over broader rules. Trees resolves icons in this order:
-
-1. exact basename matches
-2. basename-contains matches
-3. extension matches, and the more specific suffix wins
-4. the chosen built-in set
-5. the generic file-slot remap or fallback
+An exact file path wins over a basename, substring or extension rule. For
+example, a `byPath` rule for `app/package.json` overrides `byFileName` for that
+file while other `package.json` files still use the basename rule. Folder rules
+match the final folder in a flattened chain, ignoring case.
 
 For the full lookup contract, read [Icons](#icons-resolution-order).
 

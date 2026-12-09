@@ -54,6 +54,7 @@ Common read methods are:
 - `getFocusedPath()`
 - `getFocusedIndex()`
 - `getVisibleCount()`
+- `getItemHeight()` and `getDensityFactor()`
 - `getVisibleRows(start, end)`
 - `getSelectedPaths()`
 - `getExpandedPaths()`
@@ -266,13 +267,14 @@ Data and mutation control:
 - `remove(path, options?)`
 - `move(fromPath, toPath, options?)`
 - `batch(operations)`
-- `resetPaths(paths, options?)`
+- `resetPaths(paths, options?)` or `resetPaths({ preparedInput, ...options })`
 - `onMutation(type, handler)`
 
 Runtime reconfiguration helpers:
 
 - `setComposition(composition?)`
 - `setGitStatus(gitStatus?)`
+- `applyGitStatusPatch({ remove, set })`
 - `setIcons(icons?)`
 - `setLabels(labels?)`
 

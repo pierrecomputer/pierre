@@ -13,9 +13,10 @@ wasm engine scans the input bytes once, interns names in an open addressing
 hash, and appends to struct-of-arrays tables.
 
 The Trees entry point compiles lazily and creates a separate instance per store.
-Only default-sort presorted prepared inputs are eligible. The JavaScript store
-handles other inputs and environments where compilation or linking is blocked.
-Use the benchmarks below to compare runtimes on your own hardware.
+Only nonempty, default-sort presorted prepared inputs are eligible. They can
+contain strings or validated path bytes. The JavaScript store handles other
+inputs and environments where compilation or linking is blocked. Use the
+benchmarks below to compare runtimes on your own hardware.
 
 ## Layout
 
@@ -38,6 +39,8 @@ moonx path-store-wat:test        # smoke tests + path-store's suites against thi
 moonx path-store-wat:typecheck
 moonx path-store-wat:bench       # both engines, Bun
 moonx path-store-wat:bench-node  # both engines, Node/V8
+moonx path-store-wat:bench-bytes
+moonx path-store-wat:bench-bytes-node
 ```
 
 `test/conformance.test.ts` runs `@pierre/path-store`'s own suites with the

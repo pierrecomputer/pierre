@@ -197,13 +197,6 @@ export function getDirectoryLoadState(
   return state.directoryLoadInfoById.get(nodeId)?.state ?? 'loaded';
 }
 
-export function getDirectoryLoadError(
-  state: PathStoreState,
-  nodeId: NodeId
-): string | null {
-  return state.directoryLoadInfoById.get(nodeId)?.errorMessage ?? null;
-}
-
 export function beginDirectoryLoad(
   state: PathStoreState,
   nodeId: NodeId

@@ -1,6 +1,10 @@
 # @pierre/trees
 
-Path-first file tree UI for the web.
+Virtualized file trees for React and vanilla JavaScript, with server rendering,
+ordered streaming and on-demand folder loading.
+
+[Documentation](https://trees.software/docs) ·
+[Release notes](https://github.com/pierrecomputer/pierre/blob/main/packages/trees/CHANGELOG.md)
 
 Choose the entry points you need.
 
@@ -52,10 +56,24 @@ Common model methods include:
 - `tree.add(path)`, `tree.move(fromPath, toPath)`, `tree.remove(path)`, and
   `tree.resetPaths(paths)`
 - `tree.openSearch()`, `tree.setSearch(value)`, and `tree.closeSearch()`
-- `tree.setGitStatus(entries)` and `tree.setIcons(config)`
+- `tree.setGitStatus(entries)`, `tree.applyGitStatusPatch({ remove, set })` and
+  `tree.setIcons(config)`
 - `tree.getItem(path)`, `tree.getSelectedPaths()`, `tree.getFocusedPath()`, and
   `tree.scrollToPath(path, { focus: false })`
 - `tree.cleanUp()`
+
+## Expansion and search
+
+Observe folder toggles with `onExpandedChange(path, expanded)`. Save a full
+snapshot with `tree.getExpandedPaths()` and restore it with
+`tree.setExpandedPaths(paths)`. Include parents to reveal nested folders.
+Restoring a snapshot and toggling folders during a nonempty search do not emit
+individual changes.
+
+With `search: true`, set `searchBlurBehavior: 'keep'` to keep filtering when
+focus leaves the field. Escape or `tree.closeSearch()` ends the session. Use
+`labels.searchAriaLabel` for the input's accessible name and
+`labels.folderLoading` and `labels.folderLoadError` for folder status text.
 
 ## Prepared input
 
@@ -96,7 +114,8 @@ Compilation is lazy and the compiled module is reused. Each tree owns its store,
 and its mutations stay on that store until the next reset.
 
 An empty tree that starts on JavaScript stays on JavaScript as paths stream in.
-Choosing Wasm does not start a worker.
+Choosing Wasm does not start a worker. Inspect `data-file-tree-engine` on the
+mounted host to see whether the active store is `js` or `wasm`.
 
 For React Server Components, pass the prepared data across the boundary and
 import `wasmEngine` where the tree is created. The engine handle contains a
@@ -147,8 +166,11 @@ verify ordering. The store rejects duplicate paths during construction.
 ## Stream an ordered listing
 
 Mount a small prefix and stream the rest. Each chunk must add new paths in
-Trees' default order, including across chunk boundaries. Existing directories
-can serve as parents. This example has three files and one open folder.
+Trees' default order (directories first, natural sibling order), including
+across chunk boundaries. Each chunk can contain up to 4,096 paths and 262,144
+UTF-16 code units. Each path can have up to 256 nonempty segments. Existing
+directories can serve as parents. This example has three files and one open
+folder.
 
 ```ts
 import { FileTree, type FileTreePathSource } from '@pierre/trees';
@@ -333,7 +355,15 @@ import '@pierre/trees/web-components';
 ## Icons, git status, and composition
 
 The root package exports icon, git-status, context-menu, drag/drop, mutation,
-and row-decoration types. Public callbacks report canonical paths.
+and row-decoration types. Directory paths end in `/`. Rename callbacks omit that
+slash and report `isFolder`.
+
+Use `icons.byPath` for exact, case-sensitive file overrides. Use `icons.folder`
+and `icons.byFolderName` for a single glyph or an `{ open, closed }` pair. Set
+`icons.set` explicitly to keep built-in file icons alongside custom sprites and
+file rules. To exclude the standard and complete artwork from the bundle, enable
+the `pierre-trees-minimal` resolution condition in both server and client
+builds. [Icon configuration](https://trees.software/docs#icons)
 
 ```ts
 const tree = new FileTree({

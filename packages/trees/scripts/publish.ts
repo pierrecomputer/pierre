@@ -11,9 +11,8 @@ import {
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 
-// End-to-end release pipeline for `@pierre/trees`. The load-bearing step is
-// repacking the generated tarball after deleting the internal `@pierre/path-store`
-// workspace dependency, so the tarball we rehearse is the tarball we publish.
+// Both stores are bundled. Strip their private workspace dependencies and
+// rehearse the same repacked tarball that the upload step uses.
 //
 //   moonx trees:publish -- --dry-run
 //   moonx trees:publish -- --tag=beta
@@ -224,11 +223,14 @@ function preflight(flags: CliFlags): void {
     }
   }
 
-  const whoami = run('pnpm', ['whoami']).trim();
-  if (whoami.length === 0) {
-    throw new Error('pnpm whoami returned empty — run pnpm login first.');
+  // Local rehearsals build and verify the tarball without uploading it.
+  if (!flags.dryRun) {
+    const whoami = run('pnpm', ['whoami']).trim();
+    if (whoami.length === 0) {
+      throw new Error('pnpm whoami returned empty. Run pnpm login first.');
+    }
+    console.log(`npm user: ${whoami}`);
   }
-  console.log(`npm user: ${whoami}`);
 
   if (flags.releaseBranch != null) {
     const branch = run('git', ['rev-parse', '--abbrev-ref', 'HEAD']).trim();
@@ -244,8 +246,7 @@ function packageRoot(): string {
   return resolve(import.meta.dir, '..');
 }
 
-// Builds trees' dist (the V3 gate runs inside the build task itself) so the
-// tarball we pack next contains up-to-date output with no path-store leaks.
+// Build and check the consumer bundles before packing.
 function buildTrees(): void {
   console.log('[publish] building @pierre/trees');
   run('moon', ['run', 'trees:build'], { cwd: packageRoot(), inherit: true });
@@ -303,6 +304,8 @@ function mutatePackageJson(packageDir: string): {
     delete pkg.dependencies['@pierre/path-store'];
     delete pkg.dependencies['@pierre/path-store-wat'];
   }
+  // The development dependencies include private fixtures and build tools.
+  delete pkg.devDependencies;
   stripPublishOnlyScripts(pkg);
   const serialized = `${JSON.stringify(pkg, null, 2)}\n`;
   if (serialized.includes('@pierre/path-store')) {
@@ -339,8 +342,7 @@ function assertNoBuildInfoFiles(packageDir: string): void {
   }
 }
 
-// Belt-and-suspenders: run the V3 gate against the final publish payload and
-// scan all shipped text files, excluding sourcemaps, for package references.
+// Check the unpacked release for private imports and local build metadata.
 function assertPublishPayload(packageDir: string): void {
   run('bun', [
     join(packageRoot(), 'scripts', 'assert-no-path-store.ts'),

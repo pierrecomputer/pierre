@@ -7,7 +7,6 @@ import type {
 } from '@pierre/path-store';
 
 import type { FileTreePreparedInput } from '../preparedInput';
-import { renameFileTreePaths } from '../utils/renameFileTreePaths';
 import { ChildLoads, unwrapLoadBatch } from './childLoads';
 import {
   buildDropOperations,
@@ -73,11 +72,6 @@ import type {
   FileTreeVisibleRow,
 } from './publicTypes';
 import { ReadyCommits, StreamScrollBudget } from './readyCommits';
-import {
-  getRenameLeafName,
-  toCanonicalRenamePath,
-  toRenameHelperPath,
-} from './renameHelpers';
 import {
   mergeSearchPaths,
   normalizeSearchQuery,
@@ -1256,7 +1250,7 @@ export class FileTreeController
 
     const canonicalPath = itemInfo.path;
     const isFolder = isCanonicalDirectoryPath(canonicalPath);
-    const publicPath = toRenameHelperPath(canonicalPath);
+    const publicPath = isFolder ? canonicalPath.slice(0, -1) : canonicalPath;
     if (
       this.#renameCanRename?.({
         isFolder,
@@ -1283,7 +1277,7 @@ export class FileTreeController
     }
     this.#focusPathWithoutEmit(canonicalPath);
     this.#renamingPath = canonicalPath;
-    this.#renamingValue = getRenameLeafName(canonicalPath);
+    this.#renamingValue = publicPath.slice(publicPath.lastIndexOf('/') + 1);
     this.#removeRenamingPathIfCanceled = options.removeIfCanceled ?? false;
     this.#emit();
     return true;
@@ -1331,39 +1325,38 @@ export class FileTreeController
     }
 
     const isFolder = isCanonicalDirectoryPath(renamingPath);
-    const result = renameFileTreePaths({
-      files: this.#store.list(),
-      isFolder,
-      nextBasename: this.#renamingValue,
-      path: toRenameHelperPath(renamingPath),
-    });
+    // Rename callbacks omit the directory slash. A store lookup accepts
+    // either spelling and catches conflicts with implicit directories too.
+    const sourcePath = isFolder ? renamingPath.slice(0, -1) : renamingPath;
+    const basename = this.#renamingValue.trim();
+    const destinationPath =
+      sourcePath.slice(0, sourcePath.lastIndexOf('/') + 1) + basename;
 
     this.#renamingPath = null;
     this.#renamingValue = '';
     this.#removeRenamingPathIfCanceled = false;
 
-    if ('error' in result) {
+    let error: string | undefined;
+    if (basename === '') {
+      error = 'Name cannot be empty.';
+    } else if (basename.includes('/')) {
+      error = 'Name cannot include "/".';
+    } else if (
+      destinationPath !== sourcePath &&
+      this.#store.getPathInfo(destinationPath) != null
+    ) {
+      error = `"${destinationPath}" already exists.`;
+    }
+
+    if (error != null || destinationPath === sourcePath) {
       this.#focusPathWithoutEmit(renamingPath);
-      this.#onRenameError?.(result.error);
+      if (error != null) this.#onRenameError?.(error);
       this.#emit();
       return;
     }
 
-    if (result.sourcePath === result.destinationPath) {
-      this.#focusPathWithoutEmit(renamingPath);
-      this.#emit();
-      return;
-    }
-
-    this.#onRename?.({
-      destinationPath: result.destinationPath,
-      isFolder: result.isFolder,
-      sourcePath: result.sourcePath,
-    });
-    this.move(
-      toCanonicalRenamePath(result.sourcePath, isFolder),
-      toCanonicalRenamePath(result.destinationPath, isFolder)
-    );
+    this.#onRename?.({ destinationPath, isFolder, sourcePath });
+    this.move(renamingPath, isFolder ? `${destinationPath}/` : destinationPath);
   }
 
   #setRenamingValue(value: string): void {

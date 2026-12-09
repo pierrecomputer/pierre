@@ -24,13 +24,6 @@ function normalizeRange(
   return { start, end };
 }
 
-export function rangesEqual(
-  left: FileTreeRange,
-  right: FileTreeRange
-): boolean {
-  return left.start === right.start && left.end === right.end;
-}
-
 export function computeVisibleRange({
   itemCount,
   itemHeight,

@@ -47,6 +47,8 @@ Run these commands from anywhere in the repo:
 ```bash
 moonx path-store:test
 moonx path-store:typecheck
+moonx path-store:test-benchmark
+moonx path-store:benchmark-child-pages
 moonx path-store:benchmark -- --preset mutation
 moonx path-store:benchmark -- --preset cleanup
 moonx path-store:benchmark -- --preset static

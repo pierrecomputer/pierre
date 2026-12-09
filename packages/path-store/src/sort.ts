@@ -249,13 +249,6 @@ export function comparePreparedPathsWithCachedSortKeys(
   return left.isDirectory ? -1 : 1;
 }
 
-export function compareCompareEntries(
-  left: PathStoreCompareEntry,
-  right: PathStoreCompareEntry
-): number {
-  return comparePreparedEntries(left, right);
-}
-
 export function getSegmentSortKey(
   segmentTable: SegmentTable,
   segmentId: number

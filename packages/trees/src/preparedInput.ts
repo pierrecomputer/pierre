@@ -40,7 +40,7 @@ export function preparePresortedFileTreeBytes(
   ) as FileTreePreparedInput;
 }
 
-// Precomputes normalized tree input so FileTree can skip repeated parsing work.
+/** Prepare and sort raw paths for reuse on construction or reset. */
 export function prepareFileTreeInput(
   paths: readonly string[],
   options: {
@@ -51,7 +51,7 @@ export function prepareFileTreeInput(
   return PathStore.prepareInput(paths, options) as FileTreePreparedInput;
 }
 
-// Marks already-sorted input so FileTree can skip both sorting and reparsing work.
+/** Trust the supplied tree order. This helper does not sort or verify ordering. */
 export function preparePresortedFileTreeInput(
   paths: readonly string[]
 ): FileTreePreparedInput {

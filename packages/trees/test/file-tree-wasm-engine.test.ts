@@ -2,6 +2,7 @@ import { getVirtualizationWorkload } from '@pierre/tree-test-data';
 import { describe, expect, test } from 'bun:test';
 
 import { preparePresortedFileTreeInput } from '../src/index';
+import { FILE_TREE_RENAME_VIEW } from '../src/model/FileTreeController';
 import { serializeFileTreeSsrPayload } from '../src/ssr';
 import { wasmEngine } from '../src/wasm';
 import { flushDom, installDom } from './helpers/dom';
@@ -21,6 +22,51 @@ function rowSummary(
 }
 
 describe('file-tree wasm engine', () => {
+  test('inline rename keeps literal prefixes and rejects implicit directory collisions', async () => {
+    const Controller = await loadFileTreeController();
+    for (const engine of [undefined, wasmEngine]) {
+      const errors: string[] = [];
+      const tree = new Controller({
+        engine,
+        preparedInput: preparePresortedFileTreeInput(['src/file', 'a', 'f::a']),
+        renaming: { onError: (error) => errors.push(error) },
+      });
+      try {
+        expect(tree.getActiveEngine()).toBe(engine == null ? 'js' : 'wasm');
+        const rename = tree[FILE_TREE_RENAME_VIEW]();
+        tree.startRenaming('src/');
+        rename.setValue('a');
+        rename.commit();
+        expect(tree.getItem('src/file')).not.toBeNull();
+
+        tree.startRenaming('a');
+        rename.setValue(' ');
+        rename.commit();
+
+        tree.startRenaming('f::a');
+        rename.commit();
+
+        tree.startRenaming('f::a');
+        rename.setValue('src');
+        rename.commit();
+        expect(errors).toEqual([
+          '"a" already exists.',
+          'Name cannot be empty.',
+          '"src" already exists.',
+        ]);
+
+        tree.startRenaming('f::a');
+        rename.setValue('b');
+        rename.commit();
+        expect(tree.getItem('f::a')).toBeNull();
+        expect(tree.getItem('a')?.getPath()).toBe('a');
+        expect(tree.getItem('b')?.getPath()).toBe('b');
+      } finally {
+        tree.destroy();
+      }
+    }
+  });
+
   for (const operation of ['construct', 'reset', 'add'] as const) {
     test(`${operation} preserves the row after a long uncached root path`, async () => {
       const Controller = await loadFileTreeController();

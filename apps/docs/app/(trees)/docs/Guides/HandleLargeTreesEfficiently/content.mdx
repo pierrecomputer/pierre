@@ -27,6 +27,17 @@ Use `prepareFileTreeInput(...)` instead when you have only an unsorted path
 list. In both cases, pass the prepared result into React, vanilla, or SSR
 hydration.
 
+#### Choose the path store
+
+JavaScript is the default. Import `wasmEngine` from `@pierre/trees/wasm` and
+pass `engine: wasmEngine` to prefer WebAssembly for nonempty presorted prepared
+input with the default sort. Trees falls back to JavaScript for unsupported
+input or when the runtime or Content Security Policy blocks Wasm.
+
+The mounted host's `data-file-tree-engine` attribute reports `js` or `wasm`.
+Each reset can change the active store. When using React Server Components, send
+the prepared input across the boundary and import the engine on the client.
+
 #### Transfer presorted paths between contexts
 
 If a server or worker already has the final order, it can call
@@ -87,17 +98,12 @@ The main rendering knobs are:
 Give the rendered tree host a real CSS height. The row-count hint only shapes
 the first render. The browser then measures the actual viewport.
 
-Keep the language outcome-focused. The tree mounts the visible slice and a small
-buffer around it.
-
 #### Expansion and search still affect scale
 
-Prepared input lowers the cost to shape the data. But expansion and search still
-change how many rows stay visible at once. Large expanded trees and broad search
-results can widen the mounted window.
-
-This is another reason to start with the input story first. Do not recompute the
-tree shape in the client while the visible tree also changes often.
+Expansion changes how many rows you can scroll through. The mounted window
+depends on viewport height, row height and overscan. Search can still scan the
+listing when the query changes. For large trees, track individual
+`onExpandedChange` events and save full snapshots only when needed.
 
 #### SSR and hydration pair naturally with prepared input
 

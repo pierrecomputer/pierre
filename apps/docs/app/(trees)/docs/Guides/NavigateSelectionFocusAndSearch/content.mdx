@@ -49,6 +49,17 @@ when the surrounding UI needs more context. But keep `hide-non-matches` as the
 default mental model. The shared meaning of all three modes is in
 [Shared concepts](#shared-concepts).
 
+#### Keep a filter active
+
+Set `searchBlurBehavior: 'keep'` when users need to type a filter and then work
+elsewhere on the page. Escape or `model.closeSearch()` ends the search. The
+default, `'close'`, closes on blur. Use `'retain'` to protect an initial query
+until the user interacts with the field.
+
+While a query is nonempty, folder toggles are temporary. You can
+[save and restore expansion](#vanilla-api-saving-folder-expansion)
+independently.
+
 #### React integration notes
 
 React reads from the model through selector hooks. React writes back through
