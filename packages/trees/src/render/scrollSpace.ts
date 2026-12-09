@@ -61,15 +61,23 @@ export function syncScrollSpace(
     space = { nativeMax, logicalMax, lastTop: nativeTop, origin: 0 };
     spaces.set(element, space);
   }
-  const jump =
-    Math.abs(nativeTop - space.lastTop) > Math.max(4096, viewport * 4);
+  const delta = nativeTop - space.lastTop;
+  const jump = Math.abs(delta) > Math.max(4096, viewport * 4);
   const movedToEdge =
     nativeTop !== space.lastTop && (nativeTop === 0 || nativeTop === nativeMax);
   space.nativeMax = nativeMax;
   space.logicalMax = logicalMax;
   space.lastTop = nativeTop;
   if (jump || movedToEdge) {
-    space.origin = translate(nativeTop, nativeMax, logicalMax) - nativeTop;
+    const mapped = translate(nativeTop, nativeMax, logicalMax) - nativeTop;
+    // Local movement can leave the thumb ahead of or behind the scaled
+    // position. Returning to that scale must never reverse a scroll delta.
+    const previous = Math.max(
+      0,
+      Math.min(space.origin, logicalMax - nativeMax)
+    );
+    space.origin =
+      delta > 0 ? Math.max(mapped, previous) : Math.min(mapped, previous);
   } else {
     const top = nativeTop + space.origin;
     const drift = translate(top, logicalMax, nativeMax) - nativeTop;

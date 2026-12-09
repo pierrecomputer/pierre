@@ -1,3 +1,4 @@
+/** @jsxImportSource preact */
 import { Fragment } from 'preact';
 import type { JSX } from 'preact';
 import {
@@ -71,7 +72,6 @@ import {
   computeFileTreeRowClickPlan,
   type FileTreeRowClickMode,
 } from './rowClickPlan';
-/** @jsxImportSource preact */
 import {
   MAX_SPACER_HEIGHT,
   setTreeScrollTop,
