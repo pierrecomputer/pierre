@@ -186,6 +186,45 @@ for (const engine of [undefined, wasmEngine]) {
       }
     );
 
+    test.each([false, true])(
+      'refreshes a hidden folder without changing whether its row is open (%o)',
+      async (open) => {
+        const FileTree = await loadFileTree();
+        const tree = new FileTree({
+          engine,
+          preparedInput: preparePresortedFileTreeInput([
+            'outer/src/a/file',
+            'outer/src/b/file',
+            'outer/other',
+          ]),
+          initialExpansion: 'open',
+          flattenEmptyDirectories: true,
+        });
+        const outer = tree.getItem('outer/');
+        const src = tree.getItem('outer/src/');
+        if (
+          outer == null ||
+          !('collapse' in outer) ||
+          src == null ||
+          !('collapse' in src)
+        ) {
+          throw new Error('Missing folders');
+        }
+        if (!open) src.collapse();
+        outer.collapse();
+        tree.replaceChildren('outer/src/', { paths: ['outer/src/a/'] });
+        expect(tree.getVisibleCount()).toBe(1);
+        outer.expand();
+        expect(tree.getVisibleRows(1, 1)[0]).toMatchObject({
+          path: 'outer/src/a/',
+          isExpanded: open,
+        });
+        expect(tree.getVisibleCount()).toBe(open ? 4 : 3);
+        expect(tree.getItem('outer/src/a/file')).not.toBeNull();
+        tree.cleanUp();
+      }
+    );
+
     test('handles implicit folders, kind changes, and an empty root', async () => {
       const FileTree = await loadFileTree();
       const tree = new FileTree(options);

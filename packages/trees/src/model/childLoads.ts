@@ -24,11 +24,9 @@ function preserveCollapse(
   child: string
 ): void {
   if (!child.endsWith('/') || store.isExpanded(parent)) return;
-  const index = store.getVisibleIndex(parent, true);
-  if (index == null) return;
-  const row = store.getVisibleSlice(index, index)[0];
-  if (row.isExpanded && row.path.startsWith(child)) {
-    store.collapse(row.path);
+  const terminal = store.getFlattenedTerminalPath(parent);
+  if (terminal !== parent && store.isExpanded(terminal)) {
+    store.collapse(terminal);
   }
 }
 

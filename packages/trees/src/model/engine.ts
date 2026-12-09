@@ -22,6 +22,7 @@ type StoreMethods = Pick<
   | 'markDirectoryUnloaded'
   | 'collapse'
   | 'expand'
+  | 'getFlattenedTerminalPath'
   | 'getPathCount'
   | 'getPathInfo'
   | 'getVisibleCount'

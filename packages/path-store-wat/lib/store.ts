@@ -512,6 +512,12 @@ export class PathStore {
 
   // --- reads -------------------------------------------------------------------------
 
+  // Resolve the same chain used by projection without requiring a visible row.
+  public getFlattenedTerminalPath(path: string): string {
+    const id = this.#requireDirectoryNodeId(path);
+    return this.#materializePath(this.#engine.exports.flattenTerminal(id));
+  }
+
   // Materializing a path can grow Wasm memory, so copy child IDs first.
   public listChildren(path: string | null): string[] {
     const id = path === null ? ROOT_ID : this.#requireDirectoryNodeId(path);
