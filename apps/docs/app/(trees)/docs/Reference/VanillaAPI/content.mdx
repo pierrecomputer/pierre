@@ -133,6 +133,11 @@ can include every returned folder in `unloadedDirectories`. Only new folders get
 marked. Repeating an unchanged listing on a loaded folder is a no-op. Use
 `move()` for known renames to preserve state across a change of path.
 
+Git status stays keyed by the paths you supplied, even before a folder loads or
+after a file disappears. Neither a refresh nor a move rewrites it. Use
+`setGitStatus()` for a fresh snapshot or `applyGitStatusPatch()` to remove
+obsolete statuses and set new ones.
+
 The call completes the parent and supersedes any pending child load there.
 Requests inside retained folders continue. To show the inline loading status on
 a first read, call `beginChildLoad()` and check the handle's abort signal before
