@@ -45,6 +45,7 @@ import langRustIcon from '@pierre/vscode-icons/icons/lang-rust.svg';
 import langSwiftIcon from '@pierre/vscode-icons/icons/lang-swift.svg';
 import langTypescriptDuoIcon from '@pierre/vscode-icons/icons/lang-typescript-duo.svg';
 import langtypescripttestduoGlyph from '@pierre/vscode-icons/icons/lang-typescript-test-duo.svg';
+import mcpIcon from '@pierre/vscode-icons/icons/mcp.svg';
 import miseIcon from '@pierre/vscode-icons/icons/mise.svg';
 import nextjsIcon from '@pierre/vscode-icons/icons/nextjs.svg';
 import npmIcon from '@pierre/vscode-icons/icons/npm.svg';
@@ -83,10 +84,10 @@ import { PierreCompanySection } from '@/components/PierreCompanySection';
 import { Button } from '@/components/ui/button';
 import { pageMetadata } from '@/lib/page-metadata';
 
-// Standalone variants live in the source tree for the 0.0.13 release.
+// Standalone variants live in the source tree for the 0.0.14 release.
 function standalone(file: string) {
   return (
-    'https://raw.githubusercontent.com/pierrecomputer/vscode-icons/b028dac861f46738d632b5d1e807b25ed8ed9e24/svgs/' +
+    'https://raw.githubusercontent.com/pierrecomputer/vscode-icons/ef79f2398ece83496051ab0644fe3a61cce2f5f6/svgs/' +
     file
   );
 }
@@ -200,7 +201,7 @@ const icons = [
   { source: eslintIcon, label: 'ESLint', color: '#693acf' },
   { source: gitIcon, label: 'Git', color: '#d5512f' },
   { source: graphqlIcon, label: 'GraphQL', color: '#d32a61' },
-  { source: standalone('mcp.svg'), label: 'MCP', color: '#a631be' },
+  { source: mcpIcon, label: 'MCP', color: '#17a5af' },
   { source: npmIcon, label: 'npm', color: '#d52c36' },
   { source: standalone('npm-duo.svg'), label: 'npm Duo', color: '#d52c36' },
   { source: nuxtIcon, label: 'Nuxt', color: '#199f43' },

@@ -16,8 +16,8 @@ catalogs:
       specifier: 2.0.0-beta.5
       version: 2.0.0-beta.5
     '@pierre/vscode-icons':
-      specifier: 0.0.13
-      version: 0.0.13
+      specifier: 0.0.14
+      version: 0.0.14
     '@playwright/test':
       specifier: 1.51.1
       version: 1.51.1
@@ -277,7 +277,7 @@ importers:
     dependencies:
       '@pierre/vscode-icons':
         specifier: 'catalog:'
-        version: 0.0.13
+        version: 0.0.14
     devDependencies:
       '@moonrepo/cli':
         specifier: 'catalog:'
@@ -481,7 +481,7 @@ importers:
         version: link:../../packages/trees
       '@pierre/vscode-icons':
         specifier: 'catalog:'
-        version: 0.0.13
+        version: 0.0.14
       '@pierre/words':
         specifier: workspace:*
         version: link:../../packages/words
@@ -883,7 +883,7 @@ importers:
         version: link:../tree-test-data
       '@pierre/vscode-icons':
         specifier: 'catalog:'
-        version: 0.0.13
+        version: 0.0.14
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.51.1
@@ -2096,8 +2096,8 @@ packages:
     peerDependencies:
       react: 19.2.7
 
-  '@pierre/vscode-icons@0.0.13':
-    resolution: {integrity: sha512-tsbA64hfk8qNxmwxPHcnuX1Bskl9HF0QS5fbDtumSx3JXGlFcqDta+AKTS0E3Khr7MO9fGV36tujJZOgZHoICg==}
+  '@pierre/vscode-icons@0.0.14':
+    resolution: {integrity: sha512-W8ezrz4wiu6L7XpAIQR59cIvonvtf3tD5GdTLkel//LHWZG+dLkxhGk3MqkgDsyOs7dJ6OZWa+/7qMVWKeUzGQ==}
     engines: {vscode: ^1.90.0}
 
   '@playwright/test@1.51.1':
@@ -7915,7 +7915,7 @@ snapshots:
     dependencies:
       react: 19.2.7
 
-  '@pierre/vscode-icons@0.0.13': {}
+  '@pierre/vscode-icons@0.0.14': {}
 
   '@playwright/test@1.51.1':
     dependencies:
