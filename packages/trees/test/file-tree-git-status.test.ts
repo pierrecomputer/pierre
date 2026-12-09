@@ -5,8 +5,10 @@ import {
   applyFileTreeGitStatusPatch,
   resolveFileTreeGitStatusState,
 } from '../src/model/gitStatus';
+import { preparePresortedFileTreeInput } from '../src/preparedInput';
 import type { GitStatusEntry } from '../src/publicTypes';
 import { serializeFileTreeSsrPayload } from '../src/ssr';
+import { wasmEngine } from '../src/wasm';
 import { flushDom, installDom } from './helpers/dom';
 
 const FILES = [
@@ -121,47 +123,55 @@ describe('file-tree git status', () => {
     expect(state?.directoriesWithChanges.has('src/')).toBe(false);
   });
 
-  test('folder listings and moves leave Git status keyed by the supplied paths', async () => {
-    const { cleanup, dom } = installDom();
-    const { FileTree } = await import('../src/render/FileTree');
-    const tree = new FileTree({
-      paths: ['src/'],
-      unloadedDirectories: ['src/'],
-      flattenEmptyDirectories: false,
-    });
-    try {
-      const containerWrapper = dom.window.document.createElement('div');
-      dom.window.document.body.appendChild(containerWrapper);
-      tree.render({ containerWrapper });
-      const item = (path: string) =>
-        getItemButton(tree.getFileTreeContainer()?.shadowRoot, dom, path);
-      const status = (path: string) =>
-        item(path).getAttribute('data-item-git-status');
-      tree.setGitStatus([{ path: 'src/a', status: 'modified' }]);
-      await flushDom();
-      expect(tree.getItem('src/a')).toBeNull();
-      expect(getGitDot(item('src/'))).not.toBeNull();
-      tree.setExpandedPaths(['src/']);
-      tree.replaceChildren('src/', { paths: ['src/a'] });
-      await flushDom();
-      expect(status('src/a')).toBe('modified');
-      tree.move('src/a', 'src/b');
-      tree.replaceChildren('src/', { paths: ['src/a', 'src/b'] });
-      await flushDom();
-      expect(status('src/a')).toBe('modified');
-      expect(status('src/b')).toBeNull();
-      tree.replaceChildren('src/', { paths: ['src/b'] });
-      tree.setExpandedPaths([]);
-      await flushDom();
-      expect(getGitDot(item('src/'))).not.toBeNull();
-      tree.applyGitStatusPatch({ remove: ['src/a'] });
-      await flushDom();
-      expect(getGitDot(item('src/'))).toBeNull();
-    } finally {
-      tree.cleanUp();
-      cleanup();
+  test.each(['js', 'wasm'])(
+    '%s folder listings and moves leave Git status keyed by the supplied paths',
+    async (engine) => {
+      const { cleanup, dom } = installDom();
+      const { FileTree } = await import('../src/render/FileTree');
+      const tree = new FileTree({
+        engine: engine === 'wasm' ? wasmEngine : undefined,
+        preparedInput: preparePresortedFileTreeInput(['src/']),
+        unloadedDirectories: ['src/'],
+        flattenEmptyDirectories: false,
+      });
+      try {
+        const containerWrapper = dom.window.document.createElement('div');
+        dom.window.document.body.appendChild(containerWrapper);
+        tree.render({ containerWrapper });
+        expect(tree.getFileTreeContainer()?.dataset.fileTreeEngine).toBe(
+          engine
+        );
+        const item = (path: string) =>
+          getItemButton(tree.getFileTreeContainer()?.shadowRoot, dom, path);
+        const status = (path: string) =>
+          item(path).getAttribute('data-item-git-status');
+        tree.setGitStatus([{ path: 'src/a', status: 'modified' }]);
+        await flushDom();
+        expect(tree.getItem('src/a')).toBeNull();
+        expect(getGitDot(item('src/'))).not.toBeNull();
+        tree.setExpandedPaths(['src/']);
+        tree.replaceChildren('src/', { paths: ['src/a'] });
+        tree.replaceChildren(null, { paths: ['src/', 'README.md'] });
+        await flushDom();
+        expect(status('src/a')).toBe('modified');
+        tree.move('src/a', 'src/b');
+        tree.replaceChildren('src/', { paths: ['src/a', 'src/b'] });
+        await flushDom();
+        expect(status('src/a')).toBe('modified');
+        expect(status('src/b')).toBeNull();
+        tree.replaceChildren('src/', { paths: ['src/b'] });
+        tree.setExpandedPaths([]);
+        await flushDom();
+        expect(getGitDot(item('src/'))).not.toBeNull();
+        tree.applyGitStatusPatch({ remove: ['src/a'] });
+        await flushDom();
+        expect(getGitDot(item('src/'))).toBeNull();
+      } finally {
+        tree.cleanUp();
+        cleanup();
+      }
     }
-  });
+  );
 
   test('flattened rows inherit ignored intermediate folders and refresh on replacement', async () => {
     const { cleanup, dom } = installDom();
