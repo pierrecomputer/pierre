@@ -141,6 +141,42 @@ for (const engine of [undefined, wasmEngine]) {
       tree.cleanUp();
     });
 
+    test('resumes past a committed batch even when a subscriber throws', async () => {
+      const FileTree = await loadFileTree();
+      const tree = new FileTree(options);
+      const error = new Error('subscriber failed');
+      const batches: number[] = [];
+      const unsubscribe = tree.onMutation('batch', (event) => {
+        batches.push(event.events.length);
+        if (batches.length === 2) throw error;
+      });
+      const paths = Array.from({ length: 300 }, (_, i) => 'src/f' + i);
+      async function* source({ after }: { after?: string }) {
+        yield await Promise.resolve(
+          paths.slice(after == null ? 0 : paths.indexOf(after) + 1)
+        );
+      }
+      const result = await tree.streamPaths(source).done;
+      unsubscribe();
+      expect(batches).toEqual([128, 128]);
+      expect(result).toEqual({
+        status: 'error',
+        error,
+        committed: 256,
+        lastPath: paths[255],
+      });
+      expect(tree.getItem(paths[255])).not.toBeNull();
+      expect(tree.getItem(paths[256])).toBeNull();
+      expect(
+        await tree.streamPaths(source, { after: result.lastPath }).done
+      ).toEqual({
+        status: 'complete',
+        committed: 44,
+        lastPath: paths[299],
+      });
+      tree.cleanUp();
+    });
+
     for (const action of ['cancel', 'reset', 'remove', 'move', 'destroy']) {
       test(`${action} settles even when the producer ignores abort`, async () => {
         const FileTree = await loadFileTree();

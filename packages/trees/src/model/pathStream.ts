@@ -111,9 +111,14 @@ export function startPathStream(
             await wait(signal);
             if (signal.aborted || chunk.length === 0) break;
             const page = chunk.slice(offset, offset + COMMIT_PATHS);
-            publish(store, page, lastPath);
-            committed += page.length;
-            lastPath = page[page.length - 1];
+            // The outer batch delays notifications until the inner ordered
+            // writes and their checkpoint agree. A throwing subscriber can
+            // stop the run, but cannot roll those writes back.
+            store.batch(() => {
+              publish(store, page, lastPath);
+              committed += page.length;
+              lastPath = page[page.length - 1];
+            });
           }
         }
       } catch (error) {
