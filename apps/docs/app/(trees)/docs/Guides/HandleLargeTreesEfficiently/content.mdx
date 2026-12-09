@@ -101,9 +101,18 @@ the first render. The browser then measures the actual viewport.
 #### Expansion and search still affect scale
 
 Expansion changes how many rows you can scroll through. The mounted window
-depends on viewport height, row height and overscan. Search can still scan the
-listing when the query changes. For large trees, track individual
-`onExpandedChange` events and save full snapshots only when needed.
+depends on viewport height, row height and overscan. Track individual
+`onExpandedChange` events and save full expansion snapshots only when needed.
+
+Opening an empty search field keeps the row window bounded. Entering a query can
+scan all loaded paths on the model's thread, even with Wasm. Broad queries can
+block typing on very large listings. File additions usually update the current
+results incrementally. Reading `getSearchMatchingPaths()` or using
+`useFileTreeSearch()` materializes the full list of matches when it changes.
+
+Search covers only loaded paths. For repository-wide search over millions of
+files, consider searching the source separately and loading the relevant folders
+before navigating to a result.
 
 #### SSR and hydration pair naturally with prepared input
 
