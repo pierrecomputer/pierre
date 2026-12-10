@@ -1,10 +1,21 @@
 import {
+  comparePreparedPaths,
   encodePresortedPathBytes,
-  PathStore,
+  prepareInput,
+  preparePresortedInput,
   preparePresortedPathBytes,
 } from '@pierre/path-store';
 
 import type { FileTreeSortComparator } from './model/publicTypes';
+
+export type {
+  FileTreeSortComparator,
+  FileTreeSortEntry,
+} from './model/publicTypes';
+
+/** Compare entries in the default tree order: folders first, then natural names at each depth. */
+export const compareFileTreeEntries: FileTreeSortComparator =
+  comparePreparedPaths;
 
 declare const FILE_TREE_PREPARED_INPUT: unique symbol;
 
@@ -48,12 +59,12 @@ export function prepareFileTreeInput(
     sort?: 'default' | FileTreeSortComparator;
   } = {}
 ): FileTreePreparedInput {
-  return PathStore.prepareInput(paths, options) as FileTreePreparedInput;
+  return prepareInput(paths, options) as FileTreePreparedInput;
 }
 
 /** Trust the supplied tree order. This helper does not sort or verify ordering. */
 export function preparePresortedFileTreeInput(
   paths: readonly string[]
 ): FileTreePreparedInput {
-  return PathStore.preparePresortedInput(paths) as FileTreePreparedInput;
+  return preparePresortedInput(paths) as FileTreePreparedInput;
 }

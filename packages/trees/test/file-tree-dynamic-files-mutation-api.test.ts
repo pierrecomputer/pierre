@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { JSDOM } from 'jsdom';
 
 import {
+  compareFileTreeEntries,
+  type FileTreeSortComparator,
   prepareFileTreeInput,
   preparePresortedFileTreeInput,
 } from '../src/index';
@@ -68,6 +70,45 @@ describe('file-tree dynamic files / mutation API', () => {
 
     unsubscribe();
     controller.destroy();
+  });
+
+  test('custom groups keep default tree order through preparation and insertion', async () => {
+    const FileTree = await loadFileTree();
+    const sort: FileTreeSortComparator = (left, right) => {
+      const leftIsSource = left.segments[0] === 'src';
+      const rightIsSource = right.segments[0] === 'src';
+      if (leftIsSource !== rightIsSource) return leftIsSource ? -1 : 1;
+      return compareFileTreeEntries(left, right);
+    };
+    const preparedInput = prepareFileTreeInput(
+      ['docs/guide.md', 'src/file10.ts', 'src/z/', 'src/file2.ts'],
+      { sort }
+    );
+    expect(preparedInput.paths).toEqual([
+      'src/z/',
+      'src/file2.ts',
+      'src/file10.ts',
+      'docs/guide.md',
+    ]);
+
+    const tree = new FileTree({
+      preparedInput,
+      sort,
+      initialExpansion: 'open',
+    });
+    tree.add('src/file1.ts');
+    expect(
+      tree.getVisibleRows(0, tree.getVisibleCount() - 1).map((row) => row.path)
+    ).toEqual([
+      'src/',
+      'src/z/',
+      'src/file1.ts',
+      'src/file2.ts',
+      'src/file10.ts',
+      'docs/',
+      'docs/guide.md',
+    ]);
+    tree.cleanUp();
   });
 
   test('file-tree renders from preparedInput without duplicate raw paths', async () => {
