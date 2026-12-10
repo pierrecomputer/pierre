@@ -282,7 +282,7 @@ void t.test(
     assert.equal(exactColor(html, 'any'), distinctColor('type.builtin'));
     assert.equal(exactColor(html, '`json:"w"`'), distinctColor('string'));
     assert.equal(exactColor(html, 'New'), distinctColor('function.definition'));
-    assert.equal(exactColor(html, 'W'), distinctColor('type'));
+    assert.equal(exactColor(html, 'W'), distinctColor('variable'));
     assert.equal(exactColor(html, 'r'), distinctColor('variable'));
     assert.equal(exactColor(html, 'return'), distinctColor('keyword.control'));
   }
@@ -455,4 +455,75 @@ void t.test('go: banner comments are not doc comments', () => {
     ['/***/', 'comment'],
     ['/// d', 'comment.doc'],
   ]);
+});
+
+void t.test(
+  'go: struct fields and literal keys are colored by position',
+  () => {
+    const code =
+      'type Server struct {\n\tName string\n\tPort int\n}\n\ncfg := Config{Port: 8080}\nfmt.Println(s.Name)\n';
+    const kinds = tokenKinds('go', code);
+    const kindsOf = (name: string) =>
+      kinds.filter(([text]) => text === name).map(([, kind]) => kind);
+    assert.deepEqual(kindsOf('Name'), ['variable', 'property']);
+    assert.deepEqual(kindsOf('Port'), ['variable', 'property']);
+    assert.deepEqual(kindsOf('Config'), ['type']);
+    assertLineFedParity('go', code);
+  }
+);
+
+void t.test('go: only keys and field names leave the type color', () => {
+  const kindsOf = (code: string, name: string) =>
+    tokenKinds('go', code)
+      .filter(([text]) => text === name)
+      .map(([, kind]) => kind);
+  const fields =
+    'type T struct {\n\tA, B int\n\tm map[string]X\n\tsync.Mutex\n\t*Base\n\tEmbedded\n\tInner struct {\n\t\tDeep []int\n\t}\n}\n';
+  for (const name of ['A', 'B', 'm', 'Inner', 'Deep']) {
+    assert.deepEqual(kindsOf(fields, name), ['variable'], name);
+  }
+  for (const name of ['Base', 'Embedded', 'X']) {
+    assert.deepEqual(kindsOf(fields, name), ['type'], name);
+  }
+  assert.deepEqual(
+    kindsOf('type (\n\tN struct {\n\t\tNext *N\n\t}\n)\n', 'Next'),
+    ['variable']
+  );
+  const cases =
+    'switch v {\ncase Foo:\ncase A, B:\ndefault:\n}\nLoop:\nx := a[i:j]\ny := 1\n';
+  for (const name of ['Foo', 'A', 'B', 'Loop']) {
+    assert.ok(!kindsOf(cases, name).includes('property'), name);
+  }
+  assert.deepEqual(kindsOf(cases, 'x'), ['variable']);
+  assert.deepEqual(kindsOf('c := T{\n\tA: 1,\n\tb: 2,\n}\n', 'A'), [
+    'property',
+  ]);
+  assert.deepEqual(kindsOf('c := T{\n\tA: 1,\n\tb: 2,\n}\n', 'b'), [
+    'property',
+  ]);
+  // a generic embedded field has no blank before `[`; a field name does
+  assert.deepEqual(
+    kindsOf('type T struct {\n\tBase[P]\n\tArr [4]int\n}\n', 'Base'),
+    ['type']
+  );
+  assert.deepEqual(
+    kindsOf('type T struct {\n\tBase[P]\n\tArr [4]int\n}\n', 'Arr'),
+    ['variable']
+  );
+  // a struct body that has closed leaves no field state behind
+  const after =
+    'type A struct { B struct { C int } }\nfunc f() {\n\tX, Y = 1, 2\n\tT [2]int\n}\n';
+  for (const name of ['X', 'Y', 'T']) {
+    assert.notEqual(kindsOf(after, name)[0], 'variable', name);
+  }
+  assertLineFedParity('go', after);
+  assert.deepEqual(kindsOf('switch v {\ncase T{A: 1}:\n}\n', 'A'), [
+    'property',
+  ]);
+  assert.deepEqual(kindsOf('switch v {\ncase T{A: 1}, B:\n}\n', 'B'), ['type']);
+  // a label alone on its line after `{` is not a key
+  assert.deepEqual(kindsOf('func f() {\nloop:\n\tfor {}\n}\n', 'loop'), [
+    'variable',
+  ]);
+  assertLineFedParity('go', cases + fields);
 });
