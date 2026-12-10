@@ -217,7 +217,19 @@ export interface FileTreeFileHandle extends FileTreeItemHandleBase {
 
 export type FileTreeItemHandle = FileTreeDirectoryHandle | FileTreeFileHandle;
 
+/** String-valued data attributes on a row. Trees owns the reserved names. */
+export interface FileTreeRowAttributes {
+  [name: `data-${string}`]: string | undefined;
+  [name: `data-${'file-tree' | 'icon' | 'item' | 'truncate'}-${string}`]: undefined;
+  'data-type'?: never;
+  'data-flattened-truncation'?: never;
+}
+
 export interface FileTreeRenderOptions {
+  /** Called for rendered rows, including sticky copies. Use lowercase data-* names. */
+  getRowAttributes?: (
+    row: FileTreeVisibleRow
+  ) => FileTreeRowAttributes | null | undefined;
   // Hint how many rows should fit in the first render before the browser can
   // measure the real scroll viewport. Fractional values are allowed when the
   // desired first-render budget is not an exact multiple of itemHeight.

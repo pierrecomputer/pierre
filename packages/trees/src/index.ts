@@ -93,6 +93,7 @@ export type {
   FileTreeResetEvent,
   FileTreeResetOptions,
   FileTreeResetPreparedOptions,
+  FileTreeRowAttributes,
   FileTreeRowDecoration,
   FileTreeRowDecorationContext,
   FileTreeRowDecorationRenderer,
