@@ -550,6 +550,8 @@ export interface FileTreeRowDecorationTextPart {
 export interface FileTreeRowDecorationText {
   text: string;
   title?: string;
+  /** Decorative symbol displayed before the text or colored parts. */
+  leadingIcon?: RemappedIcon;
   // When provided, the decoration renders these colored parts instead of the
   // plain `text`. `text` is still used as the accessible/fallback string.
   parts?: readonly FileTreeRowDecorationTextPart[];
