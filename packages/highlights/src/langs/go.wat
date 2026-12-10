@@ -1,7 +1,7 @@
 (module
   (import "../emitter.wat")
   (import "@pierre/wat-tools/lexer-state.wat")
-  (memory-region $mem.goWords 192)
+  (memory-region $mem.goWords 200)
 
   (import "@pierre/wat-tools/common.wat")
 
@@ -9,39 +9,41 @@
     (select (i32.load8_u (local.get $p)) (i32.const 0) (i32.lt_u (local.get $p) (global.get $end))))
 
   ;; group order is the dispatch order in $goWordHl below
-  (keyword-table $goWords $mem.goWords $mem.goWords+192
+  (keyword-table $goWords $mem.goWords $mem.goWords+200
     (group $Token.keyword.control ;; 1: control
-      "go" "if" "for" "case" "else" "goto" "break" "defer" "range" "return" "select" "switch"
+      "go" "if" "for" "else" "goto" "break" "defer" "range" "return" "select" "switch"
       "default" "continue" "fallthrough")
-    (group $Token.keyword.declaration+256 "func")    ;; 2: declaration, next name is a function
-    (group $Token.keyword.declaration+512 "type")    ;; 3: declaration, next name is a type
-    (group $Token.keyword.declaration+768 "package") ;; 4: declaration, next name is a namespace
-    (group $Token.keyword.declaration ;; 5: declaration
-      "var" "const" "map" "chan" "struct" "interface")
-    (group $Token.keyword.import "import")  ;; 6: import
-    (group $Token.type.builtin ;; 7: built-in types and constraints
+    (group $Token.keyword.control+1536 "case")       ;; 2: control, arms case-expression guard until `:`
+    (group $Token.keyword.declaration+256 "func")    ;; 3: declaration, next name is a function
+    (group $Token.keyword.declaration+512 "type")    ;; 4: declaration, next name is a type
+    (group $Token.keyword.declaration+768 "package") ;; 5: declaration, next name is a namespace
+    (group $Token.keyword.declaration+1280 "struct") ;; 6: declaration, next `{` opens a struct body
+    (group $Token.keyword.declaration ;; 7: declaration
+      "var" "const" "map" "chan" "interface")
+    (group $Token.keyword.import "import")  ;; 8: import
+    (group $Token.type.builtin ;; 9: built-in types and constraints
       "int" "bool" "byte" "rune" "uint" "error" "string" "uintptr" "int8" "int16" "int32" "int64"
       "uint8" "uint16" "uint32" "uint64" "float32" "float64" "complex64" "complex128" "any"
       "comparable")
-    (group $Token.boolean "true" "false") ;; 8: booleans
-    (group $Token.constant.builtin "nil" "iota"))  ;; 9: built-in constants
+    (group $Token.boolean "true" "false") ;; 10: booleans
+    (group $Token.constant.builtin "nil" "iota"))  ;; 11: built-in constants
 
-  ;; Token in the low byte; the high byte selects the next-name capture:
-  ;; 1=function, 2=type, 3=namespace.
+  ;; Token in the low byte; the high byte selects keyword context:
+  ;; 1=function, 2=type, 3=namespace, 5=struct body pending, 6=case clause.
   (func $goWordHl (param $lhs i32) (param $rhs i32) (result i32)
     (keyword-table.value $goWords (local.get $lhs) (local.get $rhs)))
 
   (func $goIsOp (param $c i32) (result i32)
     (byteset.get "!%&*+-/<=>^|" (local.get $c)))
 
-  ;; $expect is the pending next-name capture from $goWordHl, or 4 for the
-  ;; name after a receiver's closing paren, which is a method definition only
-  ;; when its own parameter list follows - `func (s *T) Name(` - and an
-  ;; ordinary name otherwise, as in a literal's result type `func(x int) T {`.
-  ;; $recv is 1 inside the paren that directly follows `func`. $typeGroup
-  ;; is the bracket depth inside a grouped `type ( ... )` declaration, 0
-  ;; outside one: at depth 1 each line starts a new type spec, so a line
-  ;; break re-arms the type capture for its name.
+  ;; $expect is the pending next-name capture from $goWordHl, 4 for the name
+  ;; after a receiver's closing paren (a method definition only when `(`
+  ;; follows), or 5 between `struct` and its `{`. $recv is 1 inside the paren
+  ;; that directly follows `func`. $typeGroup is the bracket depth inside a
+  ;; grouped `type ( ... )` declaration, 0 outside one: at depth 1 each line
+  ;; starts a new type spec, so a line break re-arms the type capture. $stack
+  ;; holds two bits per open bracket: 0 for `(` or `[`, 1 for `{`, 2 for
+  ;; `struct {`, and 3 for `{` between `case` and `:`.
   (func $hlGo
     (local $c i32)
     (local $c2 i32)
@@ -49,6 +51,7 @@
     (local $gap i32)
     (local $lhs i32)
     (local $rhs i32)
+    (local $after i32)
     (local $p i32)
     (local $kind i32)
     (local $hl i32)
@@ -56,6 +59,7 @@
     (local $member i32)
     (local $recv i32)
     (local $typeGroup i32)
+    (local $stack i64)
     (call $lexEmitLeadingContinuation)
     (block $done
       (loop $next
@@ -63,15 +67,7 @@
         (call $scanWhitespace)
         (if (i32.eq (local.get $typeGroup) (i32.const 1))
           (then
-            (if
-              (i32.lt_u
-                (call $scanFindSpecial
-                  (local.get $gap)
-                  (global.get $ptr)
-                  (i32.const 10)
-                  (i32.const 0)
-                  (i32.const 1))
-                (global.get $ptr))
+            (if (call $lexGapHasBreak (local.get $gap) (global.get $ptr))
               (then (local.set $expect (i32.const 2))))))
         (call $emitGap (local.get $gap) (global.get $ptr))
         (br_if $done (i32.ge_u (global.get $ptr) (global.get $end)))
@@ -123,21 +119,27 @@
             (if (i32.ge_s (local.get $kind) (i32.const 0))
               (then
                 (local.set $hl (i32.and (local.get $kind) (i32.const 255)))
-                ;; a keyword after a receiver's `)` is a result type, not
-                ;; the method name
-                (if (i32.eq (local.get $expect) (i32.const 4))
+                (local.set $kind (i32.shr_u (local.get $kind) (i32.const 8)))
+                ;; a keyword clears a pending post-receiver (4) or struct (5) state
+                (if (i32.ge_u (local.get $expect) (i32.const 4))
                   (then (local.set $expect (i32.const 0))))
-                (if (i32.shr_u (local.get $kind) (i32.const 8))
-                  (then (local.set $expect (i32.shr_u (local.get $kind) (i32.const 8))))))
+                (if (i32.eq (local.get $kind) (i32.const 6))
+                  (then
+                    (if (i64.eq (i64.and (local.get $stack) (i64.const 3)) (i64.const 1))
+                      (then (local.set $stack (i64.or (local.get $stack) (i64.const 2))))))
+                  (else
+                    (if (local.get $kind)
+                      (then (local.set $expect (local.get $kind)))))))
               (else
-                ;; the byte after the name and its blanks
-                (local.set $p (call $goByte (call $lexSkipSpaceAt (local.get $rhs))))
-                ;; after a receiver, only a name with its own parameter
-                ;; list is the method being defined
+                ;; the position and byte after the name and its horizontal blanks
+                (local.set $after (call $lexSkipSpaceAt (local.get $rhs)))
+                (local.set $p (call $goByte (local.get $after)))
+                ;; after a receiver, only a name with its own parameter list is
+                ;; the method being defined; a name after `struct` is not `{`
                 (if
-                  (i32.and
-                    (i32.eq (local.get $expect) (i32.const 4))
-                    (i32.ne (local.get $p) (i32.const "(")))
+                  (i32.or
+                    (i32.eq (local.get $expect) (i32.const 5))
+                    (i32.and (i32.eq (local.get $expect) (i32.const 4)) (i32.ne (local.get $p) (i32.const "("))))
                   (then (local.set $expect (i32.const 0))))
                 (if (local.get $expect)
                   (then
@@ -161,7 +163,23 @@
                             (enum.get $Token.function)
                             (local.get $member))))
                       (else
-                        (if (local.get $member)
+                        (local.set $kind (i32.wrap_i64 (i64.and (local.get $stack) (i64.const 3))))
+                        (if
+                          (i32.or
+                            (local.get $member)
+                            (i32.or
+                              ;; composite literal key: `Key: value` inside `{ ... }` (not `:=` or `case`)
+                              (i32.and
+                                (i32.eq (local.get $kind) (i32.const 1))
+                                (i32.and
+                                  (i32.eq (local.get $p) (i32.const ":"))
+                                  (i32.ne (call $goByte (i32.add (local.get $after) (i32.const 1))) (i32.const "="))))
+                              ;; struct field: `Name Type`, `W, H Type`, `Items []T` (space before `[` skips `Generic[T]`)
+                              (i32.and
+                                (i32.eq (local.get $kind) (i32.const 2))
+                                (i32.or
+                                  (i32.or (byteset.get ",*<" (local.get $p)) (call $lexIsIdentStart (local.get $p)))
+                                  (i32.and (i32.eq (local.get $p) (i32.const "[")) (i32.gt_u (local.get $after) (local.get $rhs)))))))
                           (then (local.set $hl (enum.get $Token.property)))
                           (else
                             (if (call $lexIsConstCase (local.get $lhs) (local.get $rhs))
@@ -194,36 +212,45 @@
             ;; re-arms the conditional one when a name follows on the same
             ;; line - a line break ends the statement instead. Braces end
             ;; any pending capture.
-            (if (local.get $typeGroup)
+            (if (byteset.get ")]}" (local.get $c))
               (then
-                (if (i32.or (i32.eq (local.get $c) (i32.const ")"))
-                      (i32.or (i32.eq (local.get $c) (i32.const "]"))
-                        (i32.eq (local.get $c) (i32.const "}"))))
+                (local.set $stack (i64.shr_u (local.get $stack) (i64.const 2)))
+                (if (local.get $typeGroup)
                   (then
                     (local.set $typeGroup (i32.sub (local.get $typeGroup) (i32.const 1)))
                     ;; the group's own `)` must not leave a capture armed by
                     ;; the line break before it
                     (if (i32.eqz (local.get $typeGroup))
-                      (then (local.set $expect (i32.const 0)))))
-                  (else (local.set $typeGroup (i32.add (local.get $typeGroup) (i32.const 1)))))))
-            (if (i32.eq (local.get $c) (i32.const "("))
-              (then
-                (if (i32.and (i32.eq (local.get $expect) (i32.const 2)) (i32.eqz (local.get $typeGroup)))
-                  (then (local.set $typeGroup (i32.const 1))))
-                (local.set $recv (i32.eq (local.get $expect) (i32.const 1)))
-                (local.set $expect (i32.const 0))))
-            (if (i32.and (i32.eq (local.get $c) (i32.const ")")) (local.get $recv))
-              (then
-                (local.set $recv (i32.const 0))
-                (if (call $lexIsIdentStart (call $goByte (call $lexSkipSpaceAt (global.get $ptr))))
-                  (then (local.set $expect (i32.const 4))))))
-            (if
-              (i32.or
-                (i32.eq (local.get $c) (i32.const "{"))
-                (i32.eq (local.get $c) (i32.const "}")))
-              (then
-                (local.set $recv (i32.const 0))
-                (local.set $expect (i32.const 0))))
+                      (then (local.set $expect (i32.const 0))))))
+                (if (i32.and (i32.eq (local.get $c) (i32.const ")")) (local.get $recv))
+                  (then
+                    (local.set $recv (i32.const 0))
+                    (if (call $lexIsIdentStart (call $goByte (call $lexSkipSpaceAt (global.get $ptr))))
+                      (then (local.set $expect (i32.const 4))))))
+                (if (i32.eq (local.get $c) (i32.const "}"))
+                  (then
+                    (local.set $recv (i32.const 0))
+                    (local.set $expect (i32.const 0)))))
+              (else
+                (local.set $kind
+                  (select
+                    (i32.add (i32.const 1) (i32.eq (local.get $expect) (i32.const 5)))
+                    (i32.const 0)
+                    (i32.eq (local.get $c) (i32.const "{"))))
+                (local.set $stack
+                  (i64.or (i64.shl (local.get $stack) (i64.const 2)) (i64.extend_i32_u (local.get $kind))))
+                (if (local.get $typeGroup)
+                  (then (local.set $typeGroup (i32.add (local.get $typeGroup) (i32.const 1)))))
+                (if (i32.eq (local.get $c) (i32.const "("))
+                  (then
+                    (if (i32.and (i32.eq (local.get $expect) (i32.const 2)) (i32.eqz (local.get $typeGroup)))
+                      (then (local.set $typeGroup (i32.const 1))))
+                    (local.set $recv (i32.eq (local.get $expect) (i32.const 1)))
+                    (local.set $expect (i32.const 0))))
+                (if (i32.eq (local.get $c) (i32.const "{"))
+                  (then
+                    (local.set $recv (i32.const 0))
+                    (local.set $expect (i32.const 0))))))
             (br $tail0)))
         ;; `.` puts the next name in member position
         (if (byteset.get ",.:;" (local.get $c))
@@ -247,6 +274,10 @@
               (local.get $lhs)
               (global.get $ptr))
             (local.set $member (i32.eq (local.get $c) (i32.const ".")))
+            (if (i32.or (i32.eq (local.get $c) (i32.const ":")) (i32.eq (local.get $c) (i32.const ";")))
+              (then
+                (if (i64.eq (i64.and (local.get $stack) (i64.const 3)) (i64.const 3))
+                  (then (local.set $stack (i64.and (local.get $stack) (i64.const -3)))))))
             (if (i32.eq (local.get $c) (i32.const ";"))
               (then
                 (local.set $recv (i32.const 0))
