@@ -527,3 +527,36 @@ void t.test('go: only keys and field names leave the type color', () => {
   ]);
   assertLineFedParity('go', cases + fields);
 });
+
+const kindsOfName = (code: string, name: string) =>
+  tokenKinds('go', code)
+    .filter(([text]) => text === name)
+    .map(([, kind]) => kind);
+
+void t.test('go: a closed literal at even depth keeps the case guard', () => {
+  const guard = 'switch v {\ncase T{A: 1}, B: f()\n}\n';
+  assert.deepEqual(kindsOfName(guard, 'B'), ['type']);
+  assertLineFedParity('go', guard);
+});
+
+void t.test('go: unnamed parameters of a field func stay types', () => {
+  const params = 'type T struct {\n\tCallback func(\n\t\tRequest,\n\t)\n}\n';
+  assert.deepEqual(kindsOfName(params, 'Request'), ['type']);
+  assertLineFedParity('go', params);
+});
+
+void t.test('go: multiline generic embedded field arguments stay types', () => {
+  const generic = 'type T struct {\n\tBase[\n\t\tP,\n\t]\n}\n';
+  assert.deepEqual(kindsOfName(generic, 'P'), ['type']);
+  assertLineFedParity('go', generic);
+});
+
+void t.test('go: a struct declared in a call argument keeps its fields', () => {
+  const closure =
+    'http.HandleFunc("/", func(w W, r R) {\n\tvar req struct {\n\t\tName string\n\t\tAge int\n\t}\n})\n';
+  assert.deepEqual(kindsOfName(closure, 'Name'), ['variable']);
+  assert.deepEqual(kindsOfName(closure, 'Age'), ['variable']);
+  const param = 'func f(opts struct {\n\tName string\n\tAge int\n}) {}\n';
+  assert.deepEqual(kindsOfName(param, 'Age'), ['variable']);
+  assertLineFedParity('go', closure + param);
+});

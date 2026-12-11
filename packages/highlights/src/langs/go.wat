@@ -69,7 +69,8 @@
   ;; so `case T{A: 1}, B:` keys A but not B. $depth counts braces and
   ;; $structs has a bit per depth that is a struct body. In one, $field is 1
   ;; at the start of a field line and after a field name's `,`, and $isStruct
-  ;; is 1 between the `struct` keyword and its `{`.
+  ;; is 1 between the `struct` keyword and its `{`. $nest counts parens and
+  ;; brackets opened since the last `{`, which hold no field lines.
   (func $hlGo
     (local $c i32)
     (local $c2 i32)
@@ -90,6 +91,7 @@
     (local $depth i32)
     (local $structs i32)
     (local $field i32)
+    (local $nest i32)
     (local $fieldName i32)
     (local $group i32)
     (local $wasExpect i32)
@@ -112,7 +114,9 @@
               (then (local.set $expect (i32.const 2))))))
         (if
           (i32.and
-            (i32.and (i32.shr_u (local.get $structs) (local.get $depth)) (i32.const 1))
+            (i32.and
+              (i32.and (i32.shr_u (local.get $structs) (local.get $depth)) (i32.const 1))
+              (i32.eqz (local.get $nest)))
             (i32.lt_u
               (call $scanFindSpecial
                 (local.get $gap)
@@ -316,14 +320,19 @@
             (if (i32.eq (local.get $c) (i32.const "{"))
               (then
                 (local.set $depth (i32.and (i32.add (local.get $depth) (i32.const 1)) (i32.const 31)))
+                (local.set $nest (i32.const 0))
                 (local.set $structs
                   (i32.or
                     (i32.and
                       (local.get $structs)
                       (i32.xor (i32.shl (i32.const 1) (local.get $depth)) (i32.const -1)))
                     (i32.shl (local.get $isStruct) (local.get $depth))))))
-            (if (i32.and (i32.eq (local.get $c) (i32.const "}")) (local.get $depth))
+            (if (i32.and (i32.eq (local.get $c) (i32.const "}")) (i32.ne (local.get $depth) (i32.const 0)))
               (then (local.set $depth (i32.sub (local.get $depth) (i32.const 1)))))
+            (if (byteset.get "([" (local.get $c))
+              (then (local.set $nest (i32.add (local.get $nest) (i32.const 1)))))
+            (if (i32.and (byteset.get ")]" (local.get $c)) (local.get $nest))
+              (then (local.set $nest (i32.sub (local.get $nest) (i32.const 1)))))
             (br $tail0)))
         ;; `.` puts the next name in member position
         (if (byteset.get ",.:;" (local.get $c))
