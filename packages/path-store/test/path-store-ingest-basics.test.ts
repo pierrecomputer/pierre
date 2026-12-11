@@ -645,6 +645,24 @@ describe('path-store ingest and basics', () => {
     expect(store.getPathInfo('same')?.kind).toBe('file');
   });
 
+  test('restores nested expansion when a custom sort reverses sibling order', () => {
+    const store = new PathStore({
+      paths: ['z/one', 'a/z/two', 'a/b/three'],
+      sort: (left, right) => right.path.localeCompare(left.path),
+      flattenEmptyDirectories: false,
+      initialExpandedPaths: ['z', 'a/missing', 'a/b/'],
+    });
+
+    expect(getVisiblePaths(store, 0, 9)).toEqual([
+      'z/',
+      'z/one',
+      'a/',
+      'a/z/',
+      'a/b/',
+      'a/b/three',
+    ]);
+  });
+
   test('distinguishes a saved slash directory from an empty expansion hint', () => {
     const preparedInput = PathStore.preparePresortedInput(['/file']);
     for (const path of ['', '/']) {

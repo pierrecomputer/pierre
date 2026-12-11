@@ -23,6 +23,7 @@ import {
 } from './canonical';
 import type { PendingChildOrder } from './canonical';
 import {
+  ensureChildIdByNameId,
   PATH_STORE_CHILD_INDEX_CHUNK_THRESHOLD_EXTERNAL,
   rebuildVisibleChildChunks,
 } from './child-index';
@@ -1061,11 +1062,17 @@ export class PathStore {
           return false;
         };
 
-        const foundFromStart = searchForSegment(
-          searchStartIndex,
-          childIds.length
-        );
-        if (!foundFromStart && searchStartIndex > 0) {
+        // The scan stops at the first larger name. Custom ordering can
+        // put the requested folder later, so look it up by name instead.
+        if (this.#state.snapshot.options.sort !== 'default') {
+          const nameId = segmentTable.idByValue.get(segment);
+          if (nameId !== undefined) {
+            nextNodeId = ensureChildIdByNameId(nodes, currentIndex).get(nameId);
+          }
+        } else if (
+          !searchForSegment(searchStartIndex, childIds.length) &&
+          searchStartIndex > 0
+        ) {
           searchForSegment(0, searchStartIndex);
         }
         if (nextNodeId === undefined) {
