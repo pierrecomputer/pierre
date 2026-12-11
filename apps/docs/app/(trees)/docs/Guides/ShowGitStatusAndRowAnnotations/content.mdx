@@ -49,8 +49,15 @@ Use `renderRowDecoration` when the row needs metadata that is not Git-like.
 
 <DocsCodeExample {...GIT_STATUS_ROW_DECORATION} />
 
-Good fits include generated-file markers, remote-storage indicators, validation
-markers, and short secondary labels.
+A text decoration can display an icon before its label. For example, return
+`{ leadingIcon: 'file-tree-icon-lock', text: 'Read only' }`. Like `icon`,
+`leadingIcon` accepts a symbol name or an object with `name` and optional
+`width`, `height`, and `viewBox`. Built-in names honor `icons.remap`.
+
+To show several colors, supply `parts` as an array of `{ text, color }` entries.
+The icon appears before the parts, which replace the visible `text`. Trees adds
+the `title` or, if blank, the `text` to the row’s accessible name. Include the
+meaning of the icon and parts in that summary.
 
 #### Choose between the two paths
 

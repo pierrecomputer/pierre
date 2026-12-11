@@ -414,6 +414,12 @@ slotted menu surface.
 next fixed lane, so custom decoration content, git status, and the context-menu
 affordance can appear on the same row.
 
+A text decoration can include a `leadingIcon` before its text or colored
+`parts`. For example, return
+`{ leadingIcon: 'file-tree-icon-lock', text: 'Read only' }`. The icon is
+decorative. Trees adds the `title` or, if blank, the `text` to the row’s
+accessible name.
+
 ## Development
 
 From anywhere in the repo:

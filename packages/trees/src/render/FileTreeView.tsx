@@ -17,6 +17,7 @@ import {
   CONTEXT_MENU_TRIGGER_TYPE,
   HEADER_SLOT_NAME,
 } from '../constants';
+import type { RemappedIcon } from '../iconConfig';
 import {
   FILE_TREE_RENAME_VIEW,
   FileTreeController,
@@ -895,6 +896,26 @@ function isBuiltInDecorationIconName(name: string): name is SVGSpriteNames {
   );
 }
 
+// Both decoration variants honor remapped built-in symbols. Per-row dimensions
+// take precedence over dimensions supplied by the tree's icon configuration.
+function renderDecorationIcon(
+  icon: RemappedIcon,
+  resolveIcon: ReturnType<typeof createFileTreeIconResolver>['resolveIcon']
+): JSX.Element {
+  if (typeof icon === 'string') {
+    return isBuiltInDecorationIconName(icon) ? (
+      <Icon {...resolveIcon(icon)} />
+    ) : (
+      <Icon name={icon} />
+    );
+  }
+  if (!isBuiltInDecorationIconName(icon.name)) {
+    return <Icon {...icon} />;
+  }
+  const { name, ...overrides } = icon;
+  return <Icon {...resolveIcon(name)} {...overrides} />;
+}
+
 function renderRowDecoration(
   decoration: FileTreeRowDecoration | null,
   resolveIcon: ReturnType<typeof createFileTreeIconResolver>['resolveIcon']
@@ -904,35 +925,34 @@ function renderRowDecoration(
   }
 
   if ('text' in decoration) {
-    if (decoration.parts != null) {
-      return (
-        <span title={decoration.title}>
-          {decoration.parts.map((part, index) => (
-            <span key={index} style={{ color: part.color }}>
-              {part.text}
-            </span>
-          ))}
-        </span>
-      );
+    const { leadingIcon, parts, text, title } = decoration;
+    if (leadingIcon == null && parts == null) {
+      return <span title={title}>{text}</span>;
     }
-    return <span title={decoration.title}>{decoration.text}</span>;
+    // Avoid exposing the visual counts separately when the row's accessible
+    // name already includes a summary. Keep unlabeled parts available.
+    return (
+      <span
+        title={title}
+        aria-hidden={
+          getRowDecorationAccessibleText(decoration) != null || undefined
+        }
+      >
+        {leadingIcon != null && renderDecorationIcon(leadingIcon, resolveIcon)}
+        {parts == null
+          ? text
+          : parts.map((part, index) => (
+              <span key={index} style={{ color: part.color }}>
+                {part.text}
+              </span>
+            ))}
+      </span>
+    );
   }
 
-  const icon =
-    typeof decoration.icon === 'string'
-      ? isBuiltInDecorationIconName(decoration.icon)
-        ? resolveIcon(decoration.icon)
-        : { name: decoration.icon }
-      : isBuiltInDecorationIconName(decoration.icon.name)
-        ? (() => {
-            const resolvedIcon = resolveIcon(decoration.icon.name);
-            const { name: _ignoredName, ...iconOverrides } = decoration.icon;
-            return { ...resolvedIcon, ...iconOverrides };
-          })()
-        : decoration.icon;
   return (
     <span title={decoration.title}>
-      <Icon {...icon} />
+      {renderDecorationIcon(decoration.icon, resolveIcon)}
     </span>
   );
 }

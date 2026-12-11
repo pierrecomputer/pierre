@@ -5,6 +5,7 @@ import {
   applyFileTreeGitStatusPatch,
   resolveFileTreeGitStatusState,
 } from '../src/model/gitStatus';
+import type { FileTreeRowDecoration } from '../src/model/publicTypes';
 import { preparePresortedFileTreeInput } from '../src/preparedInput';
 import type { GitStatusEntry } from '../src/publicTypes';
 import { serializeFileTreeSsrPayload } from '../src/ssr';
@@ -813,6 +814,80 @@ describe('file-tree git status', () => {
       expect(getAriaLabel('test/index.test.ts')).toBe('index.test.ts');
       expect(getAriaLabel('src/utils/worker.ts')).toBe('worker.ts');
 
+      fileTree.cleanUp();
+    } finally {
+      cleanup();
+    }
+  });
+
+  test('leading decoration icons survive hydration and update with the text', async () => {
+    const { cleanup, dom } = installDom();
+    try {
+      const { FileTree, preloadFileTree } =
+        await import('../src/render/FileTree');
+      let decoration: FileTreeRowDecoration = {
+        leadingIcon: { name: 'file-tree-icon-dot', width: 12 },
+        parts: [{ text: '3' }, { text: '+2', color: 'green' }],
+        text: '3 +2',
+        title: '3 comments, 2 additions',
+      };
+      const options = {
+        icons: {
+          remap: {
+            'file-tree-icon-dot': { name: 'bubble', width: 20, height: 14 },
+          },
+        },
+        paths: ['a.txt'],
+        renderRowDecoration: () => decoration,
+      };
+      const payload = preloadFileTree(options);
+      expect(payload.shadowHtml).toContain('href="#bubble"');
+      expect(payload.shadowHtml).toContain(
+        'aria-label="a.txt, 3 comments, 2 additions"'
+      );
+
+      const mount = dom.window.document.createElement('div');
+      mount.innerHTML = serializeFileTreeSsrPayload(payload, 'dom');
+      dom.window.document.body.appendChild(mount);
+      const host = mount.querySelector('file-tree-container');
+      if (!(host instanceof dom.window.HTMLElement)) {
+        throw new Error('expected SSR host');
+      }
+      const fileTree = new FileTree(options);
+      fileTree.hydrate({ fileTreeContainer: host });
+      await flushDom();
+
+      const row = getItemButton(host.shadowRoot, dom, 'a.txt');
+      const badge = row.querySelector(
+        '[data-item-section="decoration"] > span'
+      );
+      const icon = badge?.firstElementChild;
+      expect(icon?.querySelector('use')?.getAttribute('href')).toBe('#bubble');
+      expect(icon?.getAttribute('width')).toBe('12');
+      expect(icon?.getAttribute('height')).toBe('14');
+      expect(icon?.getAttribute('aria-hidden')).toBe('true');
+      expect(badge?.textContent).toBe('3+2');
+      expect(
+        badge?.querySelector('span:last-child')?.getAttribute('style')
+      ).toContain('green');
+      expect(badge?.getAttribute('aria-hidden')).toBe('true');
+      expect(row.getAttribute('aria-label')).toBe(
+        'a.txt, 3 comments, 2 additions'
+      );
+
+      decoration = { text: 'Approved', leadingIcon: 'check' };
+      fileTree.render({ fileTreeContainer: host });
+      await flushDom();
+      expect(badge?.querySelector('use')?.getAttribute('href')).toBe('#check');
+      expect(badge?.textContent).toBe('Approved');
+      expect(row.getAttribute('aria-label')).toBe('a.txt, Approved');
+
+      decoration = { parts: [{ text: 'Pending' }], text: '', title: ' ' };
+      fileTree.render({ fileTreeContainer: host });
+      await flushDom();
+      expect(badge?.querySelector('svg')).toBeNull();
+      expect(badge?.textContent).toBe('Pending');
+      expect(badge?.hasAttribute('aria-hidden')).toBe(false);
       fileTree.cleanUp();
     } finally {
       cleanup();
