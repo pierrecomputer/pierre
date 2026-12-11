@@ -230,9 +230,14 @@ for (const direction of ['ltr', 'rtl']) {
     const badge = row.locator('[data-item-section="decoration"] > span');
     const parts = badge.locator('span');
     await expect(row).toHaveCSS('background-color', 'rgb(255, 255, 204)');
-    await row.hover();
+    // WebKit can retarget a shadow SVG to the host in Playwright's hit
+    // check. Use real pointer input and verify hover and selection below.
+    const bounds = (await row.boundingBox())!;
+    const x = bounds.x + bounds.width / 2;
+    const y = bounds.y + bounds.height / 2;
+    await page.mouse.move(x, y);
     await expect(row).toHaveCSS('background-color', 'rgb(238, 238, 238)');
-    await row.click();
+    await page.mouse.click(x, y);
     await page.mouse.move(400, 400);
     await expect(row).toHaveCSS('background-color', 'rgb(221, 221, 221)');
     await expect(row).toBeFocused();
