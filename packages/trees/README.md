@@ -252,9 +252,17 @@ const connection = model.loadOnExpand(async (directory, { cursor, signal }) => {
 ```
 
 Return full paths in `paths`, mark new empty folders in `unloadedDirectories`,
-and omit `nextCursor` on the final page. Use `connection.retry(path)` after a
-failure and `connection.dispose()` to stop loading. Use
-`model.beginChildLoad(path)` to publish pages manually.
+and omit `nextCursor` on the final page. Use `connection.retry(path)` to resume
+a failed page. Disposing the connection keeps committed children but discards
+cursors. Replaying those children on a new connection fails with duplicate
+paths. Reset to an unloaded seed before restarting pagination, or fetch a
+complete listing separately.
+
+For manual pagination, use `model.beginChildLoad(path)` and `append(page)` on
+the returned handle. For a complete, current listing of direct children, use
+`model.replaceChildren(directory, { paths })`. Pass `null` for the root.
+Retained folders keep their subtrees. Omitted children are removed recursively,
+so never pass a single page of a larger listing.
 
 The same methods are available on the model from `useFileTree()`. Start
 client-side work in an effect and cancel the stream or dispose the connection in

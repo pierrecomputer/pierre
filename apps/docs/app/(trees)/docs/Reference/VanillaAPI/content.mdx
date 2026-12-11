@@ -76,9 +76,10 @@ and bulk restores do not emit individual callbacks.
 Use `model.getExpandedPaths()` to save the full set, including expanded
 descendants of closed folders. `model.setExpandedPaths(paths)` replaces that set
 in one update. It accepts directory paths with or without a trailing slash and
-ignores files and unknown paths. Include ancestors to make a nested folder
-visible. Full snapshots and restores can visit all known directories. For
-frequent updates, track the individual changes in the callback.
+ignores files. With a loader connected, it remembers missing folders until they
+arrive. Include ancestors to make a nested folder visible. Outside search,
+saving and restoring expansion can visit all folders but skips listing files.
+For frequent updates, track individual changes in the callback.
 
 While a search query is non-empty, folder toggles are temporary. The callback
 stays silent and both methods operate on the expansion to restore when the query
@@ -256,6 +257,23 @@ On failure, reopen the folder or call `connection.retry(path)` to resume at the
 failed cursor. Reset or disconnect discards saved cursors. Dispose aborts active
 requests and leaves committed children in the tree.
 
+After a partial load, a new connection cannot resume the old cursor. Replaying
+the first page would add duplicate children. Fetch a complete listing separately
+and apply it with `replaceChildren()`, or use `resetPaths()` with the original
+paths and `unloadedDirectories` to restart pagination for the whole tree.
+
+To reveal a file such as `src/lib/main.ts` before its folder has loaded, connect
+the loader first and clear any active search.
+
+1. Call
+   `model.setExpandedPaths([...model.getExpandedPaths(), 'src/', 'src/lib/'])`
+   to open the ancestors while keeping other open folders.
+2. Check `model.getItem('src/lib/main.ts')` immediately and on updates from
+   `model.subscribe()`. Once the file exists and its ancestors are open,
+   unsubscribe before calling `model.scrollToPath('src/lib/main.ts')`.
+3. Also unsubscribe if the user cancels, a load fails or a complete listing
+   omits the next path in the chain.
+
 #### Item handles
 
 `getItem(path)` returns a file handle, a directory handle, or `null`.
@@ -287,8 +305,10 @@ Focus and selection control:
 - `startRenaming(path?)`
 - item-handle selection and focus methods
 
-`scrollToPath(...)` scrolls the virtualizer without moving DOM focus. It updates
-model focus by default. Pass `focus: false` to keep model focus unchanged.
+`scrollToPath(...)` scrolls to an existing visible row without moving DOM focus.
+It updates model focus by default. Pass `focus: false` to keep model focus
+unchanged. A missing or hidden path is ignored. The call does not open folders
+or fetch pages.
 
 The traversal methods follow the current visible tree, including its active
 expansion and search state. `getVisibleRows(start, end)` uses inclusive row

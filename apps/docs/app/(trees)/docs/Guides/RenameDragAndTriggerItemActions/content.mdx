@@ -22,7 +22,8 @@ Enable `renaming` when users must rename rows inline. The common policy hooks
 are:
 
 - `canRename(item)` to block protected files or folders
-- `onRename(event)` to respond to the final path change
+- `onRename(event)` to observe a validated rename before the model moves the
+  item
 - `onError(error)` to show invalid rename attempts
 
 `onRename` receives `sourcePath`, `destinationPath` and `isFolder`. For
@@ -30,6 +31,15 @@ directories, `canRename` and `onRename` omit the trailing slash. The resulting
 move event uses canonical directory paths with the slash.
 
 <DocsCodeExample {...RENAME_DRAG_RENAME} />
+
+For a temporary item, call `startRenaming(path, { removeIfCanceled: true })`.
+Canceling or submitting an empty name removes that item. A move carries the edit
+to its new path. Removing or replacing the item ends the edit without changing
+its replacement.
+
+`resetPaths()` ends temporary edits and active drags. An ordinary rename
+survives a reset only if the same path and item kind still exist. Use
+`onMutation('move', handler)` to observe a completed rename.
 
 #### Move items with drag and drop
 

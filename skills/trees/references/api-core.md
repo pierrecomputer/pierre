@@ -19,6 +19,7 @@ This reference lists every export from `@pierre/trees` and every public
 | Export                          | Kind     | Purpose                                                           |
 | ------------------------------- | -------- | ----------------------------------------------------------------- |
 | `FileTree`                      | Class    | Owns the tree model, renders it, and exposes path-based controls. |
+| `compareFileTreeEntries`        | Function | Compares entries in default folder-first, natural order.          |
 | `prepareFileTreeInput`          | Function | Prepares and optionally sorts a path list for reuse.              |
 | `preparePresortedFileTreeInput` | Function | Prepares a path list that already has final order.                |
 | `encodePresortedFileTreePaths`  | Function | Encodes presorted paths into transferable bytes.                  |
@@ -28,6 +29,9 @@ This reference lists every export from `@pierre/trees` and every public
 | `themeToTreeStyles`             | Function | Maps a resolved theme to tree host CSS properties.                |
 | `getBuiltInSpriteSheet`         | Function | Gets the SVG sprite for a built-in icon set.                      |
 | `createFileTreeIconResolver`    | Function | Creates an icon resolver from an icon configuration.              |
+
+For workers or servers, import the comparator and the four input helpers from
+`@pierre/trees/input` to avoid loading the renderer.
 
 ## `FileTree` members
 
@@ -50,6 +54,7 @@ This reference lists every export from `@pierre/trees` and every public
 | `loadOnExpand(loader)`                                        | Fetches pages for open unloaded directories.                |
 | `markDirectoryUnloaded(path)`                                 | Marks a known empty folder for later loading.               |
 | `beginChildLoad(path)`                                        | Gets a manual child-page handle.                            |
+| `replaceChildren(directory, listing)`                         | Applies a complete listing of direct children.              |
 | `getDirectoryLoadState(path)`                                 | Reads the current directory load state.                     |
 | `setLabels(labels?)`                                          | Replaces label overrides.                                   |
 | `getFocusedItem()`                                            | Gets the focused item handle or `null`.                     |
@@ -61,7 +66,7 @@ This reference lists every export from `@pierre/trees` and every public
 | `subscribe(listener)`                                         | Subscribes to model changes.                                |
 | `focusPath(path)`                                             | Focuses a path.                                             |
 | `focusNearestPath(path)`                                      | Focuses and returns the nearest available path.             |
-| `scrollToPath(path, options?)`                                | Scrolls a path into view.                                   |
+| `scrollToPath(path, options?)`                                | Scrolls to a visible row and focuses it by default.         |
 | `add(path)`                                                   | Adds one path.                                              |
 | `remove(path, options?)`                                      | Removes one path.                                           |
 | `move(from, to, options?)`                                    | Moves one path.                                             |
@@ -88,7 +93,7 @@ This reference lists every export from `@pierre/trees` and every public
 | -------------------------- | --------------------------------------------------------------- |
 | `FileTreeOptions`          | Defines input, behavior, rendering, and presentation options.   |
 | `FileTreePreparedInput`    | Holds a reusable prepared path list.                            |
-| `FileTreeInitialExpansion` | Selects closed, open, or depth-based initial expansion.         |
+| `FileTreeInitialExpansion` | Selects closed (default), open, or depth-based expansion.       |
 | `FileTreeSortComparator`   | Compares two path entries.                                      |
 | `FileTreeSortEntry`        | Describes one path for a sort comparator.                       |
 | `FileTreeRenderOptions`    | Configures row height, row count, overscan, and sticky folders. |
@@ -116,12 +121,25 @@ Import the following types from `@pierre/trees`.
 - `FileTreeChildLoader` receives a directory and `{ cursor, signal }`. A
   `FileTreeChildPageResult` adds an optional `nextCursor` to a
   `FileTreeChildPage` of direct child paths and optional `unloadedDirectories`.
-  `FileTreeLoadConnection` exposes `retry(path)` and `dispose()`.
+  `FileTreeLoadConnection` exposes `retry(path)` and `dispose()`. Retry on the
+  same connection to resume a failed page. Disposing discards cursors and keeps
+  committed children. Before replaying a partial listing on a new connection,
+  reset to an unloaded seed or fetch a complete listing separately and apply it
+  with `replaceChildren()`.
 - `FileTreeChildLoad` exposes `signal`, `append(page)`, `complete()` and
   `fail(message?)`. `FileTreeDirectoryLoadState` is `unloaded`, `loading`,
   `loaded` or `error`. Mark known empty folders in `unloadedDirectories`.
+- Use `append(page)` for new entries only. Pass a complete, current listing to
+  `replaceChildren(directory, listing)`, with `null` for the root. Missing
+  children are removed recursively. Retained folders keep their subtrees and
+  load state. An empty listing clears the folder.
 - Pass `onExpandedChange(path, expanded)` to track individual toggles. Bulk
   restores and toggles during a nonempty query do not emit these callbacks.
+- To reveal an unloaded file, connect the loader and clear any search. Add every
+  ancestor to the current expansion with `setExpandedPaths()`. Check
+  `getItem(path)` now and on model updates. Once the file exists and its parents
+  are open, unsubscribe and call `scrollToPath(path)`. Stop waiting if the
+  listing fails, omits the file or the user cancels.
 - Set `searchBlurBehavior: 'keep'` to keep filtering after typing and blur.
   Escape or `closeSearch()` ends the session. Use `labels.searchAriaLabel` for
   the accessible name of the field. `FileTreeLabelsOption` overrides entries in
@@ -161,6 +179,7 @@ presorted listing.
 | Export                            | Purpose                                            |
 | --------------------------------- | -------------------------------------------------- |
 | `FileTreeSelectionChangeListener` | Receives the selected path list.                   |
+| `FileTreeExpandedChangeListener`  | Receives a folder path and its new expanded state. |
 | `FileTreeSearchChangeListener`    | Receives the current search query.                 |
 | `FileTreeSearchSessionHandle`     | Defines search session methods.                    |
 | `FileTreeSearchMode`              | Selects how nonmatching rows appear.               |
@@ -187,6 +206,7 @@ presorted listing.
 | `ContextMenuTriggerMode`           | Selects right-click, button, or both triggers.              |
 | `ContextMenuButtonVisibility`      | Selects when the row menu button appears.                   |
 | `FileTreeRowDecoration`            | Describes text or icon content in the decoration lane.      |
+| `FileTreeRowAttributes`            | Describes custom data attributes for one row.               |
 | `FileTreeRowDecorationContext`     | Supplies the item and visible row to a decoration renderer. |
 | `FileTreeRowDecorationRenderer`    | Produces one row decoration.                                |
 | `GitStatus`                        | Names a supported git status.                               |
@@ -219,6 +239,7 @@ resolution condition in both builds to omit standard and complete artwork.
 | `FILE_TREE_SCROLLBAR_GUTTER_STYLE_ATTRIBUTE`   | Provides the measured scrollbar style attribute.             |
 | `FILE_TREE_SCROLLBAR_GUTTER_MEASURED_PROPERTY` | Provides the measured scrollbar CSS property.                |
 | `FILE_TREE_DEFAULT_ITEM_HEIGHT`                | Provides the default row height.                             |
+| `DEFAULT_FILE_TREE_LABELS`                     | Provides the built-in labels.                                |
 | `FILE_TREE_DENSITY_PRESETS`                    | Maps each density keyword to its preset.                     |
 | `FLATTENED_PREFIX`                             | Deprecated. Flattened rows use the canonical directory path. |
 | `HEADER_SLOT_NAME`                             | Provides the header slot name.                               |
