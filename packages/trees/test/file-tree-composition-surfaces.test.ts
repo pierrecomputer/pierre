@@ -1604,7 +1604,7 @@ describe('file-tree composition surfaces', () => {
     const controller = new FileTreeController({
       flattenEmptyDirectories: false,
       initialExpansion: 'open',
-      paths: ['alpha.ts', 'charlie.ts'],
+      paths: ['aardvark.ts', 'alpha.ts', 'charlie.ts'],
     });
 
     expect(controller.resolveNearestVisiblePath('bravo.ts')).toBe('alpha.ts');

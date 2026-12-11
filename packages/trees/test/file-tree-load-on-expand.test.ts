@@ -386,6 +386,75 @@ for (const engine of [undefined, wasmEngine]) {
       model.cleanUp();
     });
 
+    test('moving a hidden open branch restores pending descendants at the new address', async () => {
+      const FileTree = await loadFileTree();
+      const model = new FileTree({
+        ...options,
+        preparedInput: preparePresortedFileTreeInput(['src/lib/']),
+        unloadedDirectories: ['src/lib/'],
+      });
+      const requests: string[] = [];
+      model.loadOnExpand((path) => {
+        requests.push(path);
+        return Promise.resolve(
+          path === 'lib/'
+            ? { paths: ['lib/sub/'], unloadedDirectories: ['lib/sub/'] }
+            : { paths: [path + 'file'] }
+        );
+      });
+      model.setExpandedPaths(['src/lib/', 'src/lib/sub/']);
+      await Promise.resolve();
+      expect(requests).toEqual([]);
+
+      model.move('src/lib/', 'lib/');
+      await Bun.sleep(0);
+      expect(requests).toEqual(['lib/', 'lib/sub/']);
+      expect(model.getItem('lib/sub/file')).not.toBeNull();
+      model.cleanUp();
+    });
+
+    test('disconnecting while restoring expansion prevents the request', async () => {
+      const FileTree = await loadFileTree();
+      const model = new FileTree(options);
+      const connection = model.loadOnExpand((path) =>
+        Promise.resolve({ paths: [path + 'late'] })
+      );
+      model.setExpandedPaths(['docs/']);
+      model.subscribe(() => {
+        if (model.getExpandedPaths().includes('docs/')) connection.dispose();
+      });
+      model.replaceChildren(null, {
+        paths: ['src/', 'tmp/', 'docs/'],
+        unloadedDirectories: ['docs/'],
+      });
+      await Bun.sleep(0);
+      expect(model.getDirectoryLoadState('docs/')).toBe('unloaded');
+      expect(model.getItem('docs/late')).toBeNull();
+      model.cleanUp();
+    });
+
+    test('disconnecting during the loading notification prevents the request', async () => {
+      const FileTree = await loadFileTree();
+      const model = new FileTree({
+        ...options,
+        initialExpandedPaths: ['src/'],
+      });
+      let calls = 0;
+      const connection = model.loadOnExpand(() => {
+        calls++;
+        return Promise.resolve({ paths: ['src/late'] });
+      });
+      model.subscribe(() => {
+        if (model.getDirectoryLoadState('src/') === 'loading')
+          connection.dispose();
+      });
+      await Bun.sleep(0);
+      expect(calls).toBe(0);
+      expect(model.getItem('src/late')).toBeNull();
+      expect(model.getDirectoryLoadState('src/')).toBe('error');
+      model.cleanUp();
+    });
+
     test('reset and disconnect reject replies even if the source ignores abort', async () => {
       const FileTree = await loadFileTree();
       const model = new FileTree(options);

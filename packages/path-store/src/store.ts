@@ -392,6 +392,23 @@ export class PathStore {
     return count;
   }
 
+  // Closed-by-default trees track every open folder in the override set.
+  // Open and depth defaults also apply to folders hidden by a closed parent.
+  public getExpandedDirectoryPaths(): string[] {
+    const state = this.#state;
+    const ids =
+      state.defaultExpansion === 'closed'
+        ? state.expandedDirectoryIds
+        : state.snapshot.directories.keys();
+    const paths: string[] = [];
+    for (const id of ids) {
+      if (id !== state.snapshot.rootId && isDirectoryExpanded(state, id)) {
+        paths.push(materializeNodePath(state, id));
+      }
+    }
+    return paths;
+  }
+
   // Resolve the directory controlling a flattened row even under a closed ancestor.
   public getFlattenedTerminalPath(path: string): string {
     const id = this.requireDirectoryNodeId(path);

@@ -6,6 +6,11 @@ import {
   type FileTreeMutationEvent,
   preparePresortedFileTreeInput,
 } from '../src/index';
+import {
+  createFileTreeEngine,
+  type FileTreeStore,
+  resolveFileTreeEngine,
+} from '../src/model/engine';
 import { wasmEngine } from '../src/wasm';
 import { flushDom, installDom } from './helpers/dom';
 import { loadFileTree } from './helpers/loadFileTree';
@@ -18,6 +23,53 @@ for (const engine of [undefined, wasmEngine]) {
       flattenEmptyDirectories: false,
       preparedInput: preparePresortedFileTreeInput(['src/']),
     };
+
+    test('a first listing extends search without revisiting unrelated selections', async () => {
+      const FileTree = await loadFileTree();
+      let store!: FileTreeStore;
+      const tree = new FileTree({
+        ...options,
+        engine: createFileTreeEngine({
+          createStore(input) {
+            store = resolveFileTreeEngine(engine).createStore(input);
+            return store;
+          },
+        }),
+        preparedInput: preparePresortedFileTreeInput([
+          'src/',
+          ...Array.from({ length: 1000 }, (_, i) => 'file' + i),
+          'target',
+        ]),
+        unloadedDirectories: ['src/'],
+        initialSelectedPaths: ['file999'],
+      });
+      tree.setSearch('target');
+      const list = spyOn(store, 'list');
+      const project = spyOn(store, 'getVisibleTreeProjectionData');
+      const lookup = spyOn(store, 'getPathInfo');
+      try {
+        tree.replaceChildren('src/', {
+          paths: ['src/pkg/', 'src/target'],
+          unloadedDirectories: ['src/pkg/'],
+        });
+        expect(list).not.toHaveBeenCalled();
+        expect(project.mock.calls).toEqual([[512]]);
+        expect(lookup).not.toHaveBeenCalledWith('file999');
+        expect(tree.getSelectedPaths()).toEqual(['file999']);
+        expect(tree.getSearchMatchingPaths()).toEqual(['src/target', 'target']);
+        expect(tree.getVisibleRows(0, 3).map((row) => row.path)).toEqual([
+          'src/',
+          'src/target',
+          'target',
+        ]);
+        expect(tree.getDirectoryLoadState('src/pkg/')).toBe('unloaded');
+      } finally {
+        lookup.mockRestore();
+        project.mockRestore();
+        list.mockRestore();
+        tree.cleanUp();
+      }
+    });
 
     test('accepts repeated cache listings without losing nested state or publishing unchanged paths', async () => {
       const FileTree = await loadFileTree();

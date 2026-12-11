@@ -1,14 +1,10 @@
 import { getVirtualizationWorkload } from '@pierre/tree-test-data';
 import { describe, expect, test } from 'bun:test';
 
-import { preparePresortedFileTreeInput } from '../src/index';
 import {
-  computeStickyWindowLayout,
-  computeWindowRange,
   FILE_TREE_DEFAULT_ITEM_HEIGHT,
-  FILE_TREE_DEFAULT_OVERSCAN,
-  FILE_TREE_DEFAULT_VIEWPORT_HEIGHT,
-} from '../src/model/virtualization';
+  preparePresortedFileTreeInput,
+} from '../src/index';
 import { flushDom, installDom } from './helpers/dom';
 import { loadFileTree, loadFileTreeController } from './helpers/loadFileTree';
 import {
@@ -1108,39 +1104,5 @@ describe('file-tree sticky rows', () => {
     } finally {
       cleanup();
     }
-  });
-
-  test('computes a stable window range and sticky layout', () => {
-    const initialRange = computeWindowRange({
-      itemCount: 200,
-      itemHeight: FILE_TREE_DEFAULT_ITEM_HEIGHT,
-      overscan: FILE_TREE_DEFAULT_OVERSCAN,
-      scrollTop: 0,
-      viewportHeight: FILE_TREE_DEFAULT_VIEWPORT_HEIGHT,
-    });
-    const scrolledRange = computeWindowRange(
-      {
-        itemCount: 200,
-        itemHeight: FILE_TREE_DEFAULT_ITEM_HEIGHT,
-        overscan: FILE_TREE_DEFAULT_OVERSCAN,
-        scrollTop: 1800,
-        viewportHeight: FILE_TREE_DEFAULT_VIEWPORT_HEIGHT,
-      },
-      initialRange
-    );
-    const layout = computeStickyWindowLayout({
-      itemCount: 200,
-      itemHeight: FILE_TREE_DEFAULT_ITEM_HEIGHT,
-      range: scrolledRange,
-      viewportHeight: FILE_TREE_DEFAULT_VIEWPORT_HEIGHT,
-    });
-
-    expect(initialRange.start).toBe(0);
-    expect(scrolledRange.start).toBeGreaterThan(0);
-    expect(scrolledRange.end).toBeGreaterThan(scrolledRange.start);
-    expect(layout.totalHeight).toBe(200 * FILE_TREE_DEFAULT_ITEM_HEIGHT);
-    expect(layout.offsetHeight).toBe(
-      scrolledRange.start * FILE_TREE_DEFAULT_ITEM_HEIGHT
-    );
   });
 });

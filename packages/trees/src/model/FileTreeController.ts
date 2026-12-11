@@ -1,3 +1,4 @@
+import { comparePreparedPaths, parseInputPath } from '@pierre/path-store';
 import type {
   PathStoreEvent,
   PathStorePathInfo,
@@ -34,7 +35,6 @@ import {
   arePathSetsEqual,
   getAncestorDirectoryPaths,
   getImmediateParentPath,
-  getSiblingComparisonKey,
   isCanonicalDirectoryPath,
   toLowerCaseSearchPath,
 } from './pathHelpers';
@@ -111,6 +111,17 @@ export interface FileTreeController {
 // and scrolling beyond it, read the target row directly from the store.
 const INITIAL_PROJECTION_ROW_LIMIT = 512;
 const CONTEXT_VISIBLE_ROW_RANGE_LIMIT = 512;
+
+// Load transitions affect row metadata only, even when they accompany
+// additions in a complete directory listing.
+function isLoadTransition(event: PathStoreEvent): boolean {
+  return (
+    event.operation === 'begin-child-load' ||
+    event.operation === 'complete-child-load' ||
+    event.operation === 'fail-child-load' ||
+    event.operation === 'mark-directory-unloaded'
+  );
+}
 
 function normalizeScrollOffset(
   offset: FileTreeScrollToPathOptions['offset']
@@ -310,14 +321,14 @@ export class FileTreeController
       return;
     }
 
-    const parentPath = getImmediateParentPath(this.#focusedPath);
-    if (parentPath == null) {
-      return;
-    }
-
-    const nextFocusedIndex = this.#resolveFocusedIndex(parentPath);
-    if (nextFocusedIndex >= 0) {
-      this.#setFocusedIndex(nextFocusedIndex);
+    // Skip flattened segments that share the current row.
+    const ancestors = getAncestorDirectoryPaths(this.#focusedPath);
+    for (let i = ancestors.length - 1; i >= 0; i--) {
+      const index = this.#getExactCurrentVisibleIndexByPath(ancestors[i]);
+      if (index >= 0) {
+        this.#setFocusedIndex(index);
+        return;
+      }
     }
   }
 
@@ -389,7 +400,7 @@ export class FileTreeController
     const nextFocusedIndex = this.#resolveFocusedIndex(nextPath);
     if (nextFocusedIndex >= 0) {
       this.#setFocusedIndex(nextFocusedIndex);
-      return this.#getCurrentVisiblePaths()[nextFocusedIndex] ?? nextPath;
+      return this.#focusedPath;
     }
 
     return null;
@@ -434,7 +445,7 @@ export class FileTreeController
     }
 
     const resolvedPath = this.#store.getPathInfo(path)?.path ?? path;
-    const directIndex = this.#resolveFocusedIndex(resolvedPath);
+    const directIndex = this.#resolveFocusedIndex(resolvedPath, false);
     if (directIndex >= 0) {
       return this.#resolveVisiblePathAtIndex(directIndex) ?? resolvedPath;
     }
@@ -608,8 +619,12 @@ export class FileTreeController
         return;
       }
       this.#searchPreviousExpandedPaths = new Set(pathsToRestore.sort());
-    } else if (!this.#setExpandedPaths(expanded)) {
-      return;
+    } else {
+      // Only open folders and requested folders can change. Avoid listing
+      // the whole tree to restore a small set of paths.
+      const directories = new Set(this.#store.getExpandedDirectoryPaths());
+      for (const path of expanded) directories.add(path);
+      if (!this.#setExpandedPaths(expanded, directories)) return;
     }
     this.#rebuildVisibleProjection(
       this.#refreshSearchAfterMutation(this.#focusedPath),
@@ -940,11 +955,12 @@ export class FileTreeController
       return;
     }
 
-    this.#ensureFullProjection();
     const anchorPath = this.#selectionAnchorPath;
     const anchorIndex =
-      anchorPath == null ? -1 : this.#getVisibleIndexByPath(anchorPath);
-    const targetIndex = this.#getVisibleIndexByPath(resolvedPath);
+      anchorPath == null
+        ? -1
+        : this.#getExactCurrentVisibleIndexByPath(anchorPath);
+    const targetIndex = this.#getExactCurrentVisibleIndexByPath(resolvedPath);
     if (anchorIndex === -1 || targetIndex === -1) {
       const nextSelectedPaths = unionSelection
         ? [...this.#selectedPaths, resolvedPath]
@@ -957,10 +973,7 @@ export class FileTreeController
       anchorIndex <= targetIndex
         ? [anchorIndex, targetIndex]
         : [targetIndex, anchorIndex];
-    const rangePaths = this.#getCurrentVisiblePaths().slice(
-      startIndex,
-      endIndex + 1
-    );
+    const rangePaths = this.#getVisiblePathRange(startIndex, endIndex);
     const nextSelectedPaths = unionSelection
       ? [...this.#selectedPaths, ...rangePaths]
       : rangePaths;
@@ -1304,6 +1317,14 @@ export class FileTreeController
     return true;
   }
 
+  // End the edit without applying it or removing a placeholder. In particular,
+  // a replacement at the same path never belongs to the old edit.
+  #clearRenaming(): void {
+    this.#renamingPath = null;
+    this.#renamingValue = '';
+    this.#removeRenamingPathIfCanceled = false;
+  }
+
   #cancelRenaming(): void {
     if (this.#renamingPath == null) {
       return;
@@ -1311,9 +1332,7 @@ export class FileTreeController
 
     const renamingPath = this.#renamingPath;
     const removePlaceholderEntry = this.#removeRenamingPathIfCanceled;
-    this.#renamingPath = null;
-    this.#renamingValue = '';
-    this.#removeRenamingPathIfCanceled = false;
+    this.#clearRenaming();
     if (removePlaceholderEntry) {
       this.remove(
         renamingPath,
@@ -1335,13 +1354,7 @@ export class FileTreeController
       this.#removeRenamingPathIfCanceled &&
       this.#renamingValue.trim().length === 0
     ) {
-      this.#renamingPath = null;
-      this.#renamingValue = '';
-      this.#removeRenamingPathIfCanceled = false;
-      this.remove(
-        renamingPath,
-        isCanonicalDirectoryPath(renamingPath) ? { recursive: true } : undefined
-      );
+      this.#cancelRenaming();
       return;
     }
 
@@ -1353,9 +1366,7 @@ export class FileTreeController
     const destinationPath =
       sourcePath.slice(0, sourcePath.lastIndexOf('/') + 1) + basename;
 
-    this.#renamingPath = null;
-    this.#renamingValue = '';
-    this.#removeRenamingPathIfCanceled = false;
+    this.#clearRenaming();
 
     let error: string | undefined;
     if (basename === '') {
@@ -1422,7 +1433,6 @@ export class FileTreeController
       options.initialExpandedPaths
     );
     const previousFocusedPath = this.#focusedPath;
-    const previousRenamingPath = this.#renamingPath;
     const previousSelectedPaths = this.getSelectedPaths();
     const previousSelectionAnchorPath = this.#selectionAnchorPath;
 
@@ -1451,13 +1461,15 @@ export class FileTreeController
       previousSelectionAnchorPath == null
         ? null
         : (nextStore.getPathInfo(previousSelectionAnchorPath)?.path ?? null);
-    this.#renamingPath =
-      previousRenamingPath == null
-        ? null
-        : (nextStore.getPathInfo(previousRenamingPath)?.path ?? null);
-    if (this.#renamingPath == null) {
-      this.#renamingValue = '';
-      this.#removeRenamingPathIfCanceled = false;
+    // Ordinary edits survive at the same canonical path and kind. Reset
+    // cannot establish that a temporary row or a drag target is still ours.
+    this.#dragSession = null;
+    if (
+      this.#renamingPath != null &&
+      (this.#removeRenamingPathIfCanceled ||
+        nextStore.getPathInfo(this.#renamingPath)?.path !== this.#renamingPath)
+    ) {
+      this.#clearRenaming();
     }
     // Closing an active search should restore the new store's expansion.
     if (this.#searchValue) {
@@ -1483,35 +1495,39 @@ export class FileTreeController
     } satisfies FileTreeResetEvent);
   }
 
+  // Visible parents take precedence. Only root siblings can still be visible
+  // without a parent row. Each root and its descendants form a contiguous
+  // run, so binary search skips open subtrees without listing their children.
   #findNearestVisibleSiblingPath(path: string): string | null {
-    this.#ensureFullProjection();
-    const parentPath = getImmediateParentPath(path);
-    const candidateKey = getSiblingComparisonKey(path, parentPath);
-    let previousSiblingPath: string | null = null;
-    let nextSiblingPath: string | null = null;
-
-    for (const siblingPath of this.#getCurrentVisiblePaths()) {
-      if (getImmediateParentPath(siblingPath) !== parentPath) {
-        continue;
-      }
-
-      const siblingKey = getSiblingComparisonKey(siblingPath, parentPath);
-      if (siblingKey < candidateKey) {
-        previousSiblingPath = siblingPath;
-        continue;
-      }
-
-      if (siblingKey > candidateKey) {
-        nextSiblingPath = siblingPath;
-        break;
+    if (getImmediateParentPath(path) != null || path === '') return null;
+    const compare =
+      typeof this.#baseOptions.sort === 'function'
+        ? this.#baseOptions.sort
+        : comparePreparedPaths;
+    const target = { ...parseInputPath(path), depth: 1 };
+    let low = 0;
+    let high = this.#visibleCount;
+    let previous: string | null = null;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      const row = this.#resolveVisiblePathAtIndex(mid)!;
+      const slash = row.indexOf('/');
+      const root = slash < 0 ? row : row.slice(0, slash + 1);
+      if (compare({ ...parseInputPath(root), depth: 1 }, target) < 0) {
+        previous = root;
+        low = mid + 1;
+      } else {
+        high = mid;
       }
     }
-
-    return previousSiblingPath ?? nextSiblingPath;
+    if (previous == null) return this.#resolveVisiblePathAtIndex(0);
+    return previous.endsWith('/')
+      ? this.#store.getFlattenedTerminalPath(previous)
+      : previous;
   }
 
-  #resolveFocusedIndex(path: string): number {
-    const directIndex = this.#getVisibleIndexByPath(path);
+  #resolveFocusedIndex(path: string, fallbackToFirst = true): number {
+    const directIndex = this.#getVisibleFocusIndex(path);
     if (directIndex !== -1) {
       return directIndex;
     }
@@ -1523,13 +1539,13 @@ export class FileTreeController
         continue;
       }
 
-      const ancestorIndex = this.#getVisibleIndexByPath(ancestorPath);
+      const ancestorIndex = this.#getVisibleFocusIndex(ancestorPath);
       if (ancestorIndex !== -1) {
         return ancestorIndex;
       }
     }
 
-    return this.#getCurrentVisiblePaths().length > 0 ? 0 : -1;
+    return fallbackToFirst && this.#visibleCount > 0 ? 0 : -1;
   }
 
   #getOrCreateItemHandle(
@@ -1815,9 +1831,7 @@ export class FileTreeController
   }
 
   #getExpandedDirectoryPaths(): readonly string[] {
-    return this.#getAllKnownDirectoryPaths().filter((path) =>
-      this.#store.isExpanded(path)
-    );
+    return this.#store.getExpandedDirectoryPaths().sort();
   }
 
   #restoreSearchExpandedPaths(keepSelectedOpen: boolean): void {
@@ -1947,13 +1961,29 @@ export class FileTreeController
     return shifted;
   }
 
-  #getVisibleIndexByPath(path: string): number {
-    const searchIndex = this.#searchIndexOf(path);
-    if (searchIndex != null) {
-      return searchIndex;
-    }
+  // A flattened segment shares the terminal folder's row. When filtering,
+  // even that row must be resolved in the filtered coordinate system.
+  #getVisibleFocusIndex(path: string): number {
+    if (this.#searchVisiblePaths == null)
+      return this.#store.getVisibleIndex(path, true) ?? -1;
+    const index = this.#searchIndexOf(path);
+    if (index != null) return index;
+    if (!path.endsWith('/') || this.#store.getVisibleIndex(path, true) == null)
+      return -1;
+    return (
+      this.#searchIndexOf(this.#store.getFlattenedTerminalPath(path)) ?? -1
+    );
+  }
 
-    return this.#store.getVisibleIndex(path) ?? -1;
+  // A filtered path list is already complete. Outside search, read small
+  // offscreen ranges directly instead of building the entire projection.
+  #getVisiblePathRange(start: number, end: number): readonly string[] {
+    if (end >= this.#getCurrentVisiblePaths().length) {
+      if (end - start < CONTEXT_VISIBLE_ROW_RANGE_LIMIT)
+        return this.#store.getVisibleSlice(start, end).map((row) => row.path);
+      this.#ensureFullProjection();
+    }
+    return this.#getCurrentVisiblePaths().slice(start, end + 1);
   }
 
   #allMatchesInclude(query: string): boolean {
@@ -2067,7 +2097,10 @@ export class FileTreeController
     const added: string[] = [];
     const directories = new Set<string>();
     for (const edit of edits) {
-      if (edit.operation !== 'add') return null;
+      if (edit.operation !== 'add') {
+        if (isLoadTransition(edit)) continue;
+        return null;
+      }
       const path = edit.path;
       if (path.endsWith('/')) {
         if (path.toLowerCase().includes(query)) return null;
@@ -2360,15 +2393,7 @@ export class FileTreeController
       { operation: 'add' | 'remove' | 'move' | 'batch' }
     >
   ): void {
-    if (!this.#searchValue || event.operation === 'add') {
-      return;
-    }
-    if (
-      event.operation === 'batch' &&
-      event.events.every((edit) => edit.operation === 'add')
-    ) {
-      return;
-    }
+    if (!this.#searchValue) return;
 
     const remap = (paths: Iterable<string>): Set<string> => {
       const next = new Set<string>();
@@ -2392,14 +2417,20 @@ export class FileTreeController
     >
   ): string | null {
     this.#remapSearchDirectories(event);
-    const nextRenamingPath = remapPathThroughMutation(
-      this.#renamingPath,
-      event
-    );
-    if (nextRenamingPath == null && this.#renamingPath != null) {
-      this.#renamingValue = '';
+    if (this.#renamingPath != null) {
+      for (const edit of event.operation === 'batch' ? event.events : [event]) {
+        // A move with collision: 'replace' reports only the move, so the
+        // destination's previous edit must end before following the source.
+        const movedOver =
+          edit.operation === 'move' && edit.to === this.#renamingPath;
+        const path = remapPathThroughMutation(this.#renamingPath, edit);
+        if (movedOver || path == null) {
+          this.#clearRenaming();
+          break;
+        }
+        this.#renamingPath = path;
+      }
     }
-    this.#renamingPath = nextRenamingPath;
     const nextFocusedPath = remapPathThroughMutation(
       this.#focusedPath,
       event,
@@ -2442,28 +2473,19 @@ export class FileTreeController
       // Consume the origin before callbacks can make local edits of their own.
       const streamPage = this.#publishingStreamPage;
       this.#publishingStreamPage = false;
-      // A late listing must never undo a local delete or rename.
-      if (
-        this.#pathStream != null &&
-        (storeEvent.operation === 'remove' ||
-          storeEvent.operation === 'move' ||
-          (storeEvent.operation === 'batch' &&
-            storeEvent.events.some(
-              (edit) => edit.operation === 'remove' || edit.operation === 'move'
-            )))
-      ) {
-        this.#pathStream.cancel();
-      }
-      this.#expandLoader?.changed(storeEvent);
       const event = unwrapLoadBatch(storeEvent);
-      // A load transition changes row metadata only. Window reads obtain it
-      // from the store without rebuilding the projection or refreshing search.
-      if (
-        event.operation === 'begin-child-load' ||
-        event.operation === 'complete-child-load' ||
-        event.operation === 'fail-child-load' ||
-        event.operation === 'mark-directory-unloaded'
-      ) {
+      // Only deletes and moves can invalidate tracked paths or be undone
+      // by a late stream page. Adds leave even a large selection intact.
+      const remapPaths =
+        event.operation === 'remove' ||
+        event.operation === 'move' ||
+        (event.operation === 'batch' &&
+          event.events.some(
+            (edit) => edit.operation === 'remove' || edit.operation === 'move'
+          ));
+      if (remapPaths) this.#pathStream?.cancel();
+      this.#expandLoader?.changed(storeEvent);
+      if (isLoadTransition(event)) {
         this.#childLoads.invalidate(this.#store, event);
         this.#emit();
         return;
@@ -2475,7 +2497,7 @@ export class FileTreeController
       if (this.#dragSession != null && isPathMutationEvent(event)) {
         this.#dragSession = null;
       }
-      const focusPathCandidate = isPathMutationEvent(event)
+      const focusPathCandidate = remapPaths
         ? this.#applyMutationState(event)
         : this.#focusedPath;
       const additions = this.#extendSearch(event);

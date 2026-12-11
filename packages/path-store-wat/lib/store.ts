@@ -561,6 +561,26 @@ export class PathStore {
     return count;
   }
 
+  // Check expansion by directory ID, including folders hidden by a closed
+  // parent. Collect IDs first because writing paths can grow Wasm memory
+  // and invalidate the table views.
+  public getExpandedDirectoryPaths(): string[] {
+    const engine = this.#engine;
+    const dirs = engine.i32(ArrayId.dNode);
+    const meta = engine.i32(ArrayId.meta);
+    const expanded: number[] = [];
+    for (let i = 1; i < dirs.length; i++) {
+      const id = dirs[i];
+      if (
+        (meta[id] & FLAG_REMOVED) === 0 &&
+        engine.exports.isExpanded(id) !== 0
+      ) {
+        expanded.push(id);
+      }
+    }
+    return expanded.map((id) => this.#materializePath(id));
+  }
+
   public getVisibleCount(): number {
     return this.#engine.exports.visibleCount();
   }
