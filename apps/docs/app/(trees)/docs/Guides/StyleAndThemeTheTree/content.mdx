@@ -76,12 +76,13 @@ Add explicit overrides on top when the imported theme is close but not final.
 
 #### `unsafeCSS` is the escape hatch
 
-Use `unsafeCSS` for cases that the supported host and variable surfaces cannot
-express. Keep it small, local, and secondary.
+Use `getRowAttributes` to mark rows using application data. Then use `unsafeCSS`
+to combine your attribute with Trees' row state inside the shadow root. This
+example italicizes a test file while Trees shows focus on its row. The built-in
+focus ring stays visible.
 
 <DocsCodeExample {...STYLE_THEME_UNSAFE_CSS} />
 
-Do not start here. Do not rebuild the whole visual system from raw selectors.
-For a broad lookup of the supported styling surfaces, read
+For the row selectors and what they match, read
 [Styling and theming](#styling-and-theming). For icon-specific appearance
 changes, continue with [Customize icons](#customize-icons).

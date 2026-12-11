@@ -71,16 +71,22 @@ Vanilla:
 
 #### `unsafeCSS` escape hatch
 
-`unsafeCSS` is the secondary path. Use it only when the supported host and
-variable surfaces cannot express the customization.
+`unsafeCSS` adds a stylesheet inside the shadow root. Use it when host styles
+and CSS variables cannot express a rule. Combine a custom attribute from
+`getRowAttributes` with these selectors on the same row.
 
-Reference topics:
+| Selector                                                 | Matches                                                                                      |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `[data-type="item"]`                                     | Any row, including a sticky folder copy.                                                     |
+| `[data-item-type="file"]` or `[data-item-type="folder"]` | Rows of the given kind.                                                                      |
+| `[data-item-selected]`                                   | A selected row, even when focus moves elsewhere.                                             |
+| `[data-item-focused]`                                    | The row Trees marks with visual focus. DOM focus can be on the search field or context menu. |
+| `[data-item-context-hover]`                              | The row highlighted by its context menu or trigger.                                          |
 
-- the option name and public package surface
-- shadow-root CSS injection at a high level
-- a warning that this is the exception path, not the default styling story
-
-Keep it narrow. Do not make it a raw stylesheet-asset strategy.
+The three state flags are absent when inactive. To give a marked file a
+background only at rest, use
+`[data-test-file]:not(:hover, [data-item-context-hover], [data-item-selected])`.
+Use `:focus` if a rule specifically requires DOM focus on the row itself.
 
 #### Related pages
 

@@ -49,8 +49,12 @@ const config: PlaywrightTestConfig = defineConfig({
       ? (['webkit', 'firefox'] as const).map((browserName) => ({
           name: browserName,
           use: { browserName },
-          testMatch:
-            /file-tree-(git-status|large-scroll|mutations|rename|search|stream|style-isolation|wasm)\.pw\.ts$/,
+          // Include the shared suites plus individual portable tests in
+          // suites that also use Chromium-only APIs.
+          grep: [
+            /file-tree-(git-status|large-scroll|mutations|rename|search|stream|style-isolation|wasm)\.pw\.ts/,
+            /@cross-browser/,
+          ],
         }))
       : []),
   ],

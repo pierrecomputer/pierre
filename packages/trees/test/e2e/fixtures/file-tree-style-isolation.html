@@ -33,7 +33,14 @@
       const fileTree = new FileTree({
         flattenEmptyDirectories: false,
         initialExpandedPaths: ['src'],
-        paths: ['README.md', 'src/index.ts'],
+        paths: ['README.md', 'src/index.ts', 'src/index.test.ts'],
+        getRowAttributes: (row) =>
+          row.path.endsWith('.test.ts') ? { 'data-test-file': '' } : undefined,
+        unsafeCSS: `
+          [data-type="item"][data-test-file][data-item-focused] {
+            font-style: italic;
+          }
+        `,
       });
       fileTree.render({ containerWrapper: mount });
 

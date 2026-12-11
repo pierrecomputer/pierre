@@ -78,6 +78,7 @@ describe('file-tree composition surfaces', () => {
     const { preloadFileTree } = await import('../src/render/FileTree');
 
     const payload = preloadFileTree({
+      composition: { contextMenu: { enabled: false, onClose() {} } },
       flattenEmptyDirectories: true,
       initialExpansion: 'open',
       paths: ['README.md', 'src/index.ts'],
@@ -89,6 +90,53 @@ describe('file-tree composition surfaces', () => {
     );
     expect(payload.shadowHtml).not.toContain('slot name="context-menu"');
     expect(payload.shadowHtml).not.toContain('data-type="context-menu-anchor"');
+  });
+
+  test('explicitly disabling an open menu closes it and restores native right-click', async () => {
+    const { cleanup, dom } = installDom();
+    const { FileTree } = await import('../src/render/FileTree');
+    const events: string[] = [];
+    const menu = {
+      onOpen: () => events.push('open'),
+      onClose: () => events.push('close'),
+      render: () => document.createElement('button'),
+    };
+    const tree = new FileTree({
+      paths: ['file'],
+      composition: { contextMenu: menu },
+    });
+    try {
+      tree.render({ containerWrapper: document.createElement('div') });
+      await flushDom();
+      const host = tree.getFileTreeContainer()!;
+      const click = () =>
+        getItemButton(host.shadowRoot, dom, 'file').dispatchEvent(
+          new dom.window.MouseEvent('contextmenu', {
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+      expect(click()).toBe(false);
+      await flushDom();
+      tree.setComposition({ contextMenu: { ...menu, enabled: false } });
+      await flushDom();
+      expect(
+        getItemButton(host.shadowRoot, dom, 'file').hasAttribute(
+          'aria-haspopup'
+        )
+      ).toBe(false);
+      expect(host.querySelector('[slot="context-menu"]')).toBeNull();
+      expect(click()).toBe(true);
+      expect(events).toEqual(['open', 'close']);
+      tree.setComposition({ contextMenu: menu });
+      await flushDom();
+      expect(click()).toBe(false);
+      await flushDom();
+      expect(events).toEqual(['open', 'close', 'open']);
+    } finally {
+      tree.cleanUp();
+      cleanup();
+    }
   });
 
   test('attaches and removes header slot content on the host', async () => {

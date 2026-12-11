@@ -50,9 +50,11 @@ export const STYLE_THEME_UNSAFE_CSS = docsCodeSnippet(
   'unsafe-css.ts',
   `const fileTree = new FileTree({
   paths,
+  getRowAttributes: (row) =>
+    row.path.endsWith('.test.ts') ? { 'data-test-file': '' } : undefined,
   unsafeCSS: \`
-    [data-item-button][data-item-focused="true"] {
-      text-decoration: underline;
+    [data-type="item"][data-test-file][data-item-focused] {
+      font-style: italic;
     }
   \`,
 });`
