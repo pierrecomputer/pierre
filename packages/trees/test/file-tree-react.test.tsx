@@ -797,14 +797,14 @@ describe('file-tree React lane', () => {
     ).toBe('README.md');
   });
 
-  test('renderContextMenu preserves baseline context-menu trigger settings and handlers', async () => {
+  test('renderContextMenu enables a disabled baseline and preserves its trigger and handlers', async () => {
     const baselineEvents: string[] = [];
     const model = new FileTreeClass({
       ...BASE_OPTIONS,
       composition: {
         contextMenu: {
           buttonVisibility: 'always',
-          enabled: true,
+          enabled: false,
           onClose: () => {
             baselineEvents.push('close');
           },

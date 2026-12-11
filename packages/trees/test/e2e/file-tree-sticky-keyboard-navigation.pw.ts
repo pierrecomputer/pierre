@@ -487,7 +487,7 @@ test.describe('sticky keyboard navigation fixture', () => {
     expect(reused).toEqual([true, false]);
   });
 
-  test('the row menu follows hover and keyboard focus after a scroll jump', async ({
+  test('the row menu follows hover and keyboard focus after a scroll jump @cross-browser', async ({
     page,
   }) => {
     await gotoFixture(page, '?scenario=synthetic-branch');
@@ -513,16 +513,14 @@ test.describe('sticky keyboard navigation fixture', () => {
     await expect(source).toHaveCount(0);
     await waitForScrollToSettle(page);
     const trigger = page.locator('[data-type="context-menu-trigger"]');
-    await expect
-      .poll(
-        async () =>
-          (await trigger.isVisible()) ===
-          (await target.evaluate((row) => row.matches(':hover')))
-      )
-      .toBe(true);
+    await expect(target).toHaveAttribute('data-item-context-hover', 'true');
+    await expect(trigger).toBeVisible();
 
     await target.focus();
     await page.keyboard.press('ArrowDown');
+    // A second scroll under the unmoved pointer must keep keyboard priority.
+    await setScrollTop(page, syntheticBranchScrollTop + 255 * height + 1);
+    await waitForScrollToSettle(page);
     await expect
       .poll(() =>
         trigger.evaluate((button) => button.getBoundingClientRect().top)

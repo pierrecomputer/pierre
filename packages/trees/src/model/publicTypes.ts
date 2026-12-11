@@ -526,6 +526,7 @@ export type FileTreeContextMenuTriggerMode = 'both' | 'button' | 'right-click';
 export type FileTreeContextMenuButtonVisibility = 'always' | 'when-needed';
 
 export interface FileTreeContextMenuCompositionOptions {
+  /** Defaults to true when render, onOpen or onClose is supplied. */
   enabled?: boolean;
   triggerMode?: FileTreeContextMenuTriggerMode;
   buttonVisibility?: FileTreeContextMenuButtonVisibility;

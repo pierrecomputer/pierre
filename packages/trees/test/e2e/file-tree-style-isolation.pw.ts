@@ -53,6 +53,26 @@ test.describe('file-tree shadow style isolation', () => {
     expect(styles?.boxShadow).toBe('none');
   });
 
+  test('the styling guide rule follows visual focus on marked files only', async ({
+    page,
+  }) => {
+    await openFixture(page);
+    const marked = page.getByRole('treeitem', { name: 'index.test.ts' });
+    const selected = page.getByRole('treeitem', { name: 'index.ts' });
+    const label = marked.locator('[data-item-section="content"]');
+    await expect(marked).toHaveAttribute('data-item-type', 'file');
+    await expect(label).toHaveCSS('font-style', 'normal');
+
+    await marked.focus();
+    await expect(label).toHaveCSS('font-style', 'italic');
+    await expect(selected).toHaveAttribute('data-item-selected', 'true');
+
+    await selected.focus();
+    await expect(selected).toHaveAttribute('data-item-focused', 'true');
+    await expect(selected).toHaveCSS('font-style', 'normal');
+    await expect(label).toHaveCSS('font-style', 'normal');
+  });
+
   test('css custom properties flow into the shadow root for theming', async ({
     page,
   }) => {

@@ -1654,6 +1654,7 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
     'focus' | 'pointer' | null
   >(null);
   const [scrollSettledRevision, setScrollSettledRevision] = useState(0);
+  const lastHoverRevisionRef = useRef(0);
   const [contextMenuState, setContextMenuState] = useState<{
     anchorRect: FileTreeContextMenuOpenContext['anchorRect'] | null;
     item: FileTreeContextMenuItem;
@@ -1774,10 +1775,10 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
   }, []);
 
   const contextMenuEnabled =
-    composition?.contextMenu?.enabled === true ||
-    composition?.contextMenu?.render != null ||
-    composition?.contextMenu?.onOpen != null ||
-    composition?.contextMenu?.onClose != null;
+    composition?.contextMenu?.enabled ??
+    (composition?.contextMenu?.render != null ||
+      composition?.contextMenu?.onOpen != null ||
+      composition?.contextMenu?.onClose != null);
   const contextMenuTriggerMode =
     composition?.contextMenu?.triggerMode ??
     (contextMenuEnabled ? 'right-click' : 'both');
@@ -3765,6 +3766,29 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
     focusTriggerPath ??
     contextHoverPath;
   const isPointerContextMenuOpen = contextMenuState?.source === 'right-click';
+
+  // Firefox can restore :hover after scroll suppression without sending
+  // pointerover. Hit-test the last pointer position once on settle, while
+  // the pointer still has priority and is inside this tree.
+  useLayoutEffect(() => {
+    if (scrollSettledRevision === lastHoverRevisionRef.current) return;
+    lastHoverRevisionRef.current = scrollSettledRevision;
+    if (
+      isScrollingRef.current ||
+      !hasMenuButton ||
+      lastContextMenuInteraction !== 'pointer'
+    )
+      return;
+    const { x, y } = contextMenuPointerRef.current;
+    const root = rootRef.current;
+    if (x == null || y == null || root == null) return;
+    const surface = root.getRootNode() as Document | ShadowRoot;
+    const row = surface
+      .elementFromPoint?.(x, y)
+      ?.closest<HTMLElement>('[data-type="item"]');
+    if (row != null && root.contains(row))
+      setContextHoverPath(row.dataset.itemPath ?? null);
+  }, [hasMenuButton, lastContextMenuInteraction, scrollSettledRevision]);
 
   useLayoutEffect(() => {
     if (isScrollingRef.current && contextMenuState == null) {

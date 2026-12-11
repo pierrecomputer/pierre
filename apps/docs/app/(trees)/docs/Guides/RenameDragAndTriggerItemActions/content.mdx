@@ -77,7 +77,12 @@ In React, the wrapper can render the menu content for you:
 <DocsCodeExample {...RENAME_DRAG_CONTEXT_MENU} />
 
 In vanilla, use `composition.contextMenu.render` to supply the menu element
-directly from the runtime config.
+directly from the runtime config. A renderer, `onOpen` or `onClose` enables the
+menu by default. Set `composition.contextMenu.enabled` to `false` to disable it
+while keeping those callbacks.
+
+In React, supplying `renderContextMenu` enables the menu for that view even when
+the model's menu is disabled. Omit the prop to use the model's setting.
 
 #### Lock window scroll while a menu is open
 
