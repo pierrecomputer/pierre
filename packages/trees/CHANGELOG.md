@@ -1,5 +1,42 @@
 # Changelog
 
+## 1.3.0
+
+### Row customization and sorting
+
+- Use `getRowAttributes(row)` to add string-valued `data-*` attributes to rows,
+  including sticky copies. Combine them with Trees' selection and focus
+  selectors in `unsafeCSS`.
+- Add a `leadingIcon` to a text decoration returned by `renderRowDecoration`.
+  When a multipart decoration has a spoken summary, screen readers announce the
+  summary once.
+- Import path preparation helpers from `@pierre/trees/input` without loading the
+  renderer or either path store. Use `compareFileTreeEntries` from that entry
+  point or the package root to preserve natural, folders-first ordering within a
+  custom sort. Initial folder expansion now respects custom ordering.
+
+### Large and remote trees
+
+- Save and restore folder expansion without listing every file in either engine.
+  Short Shift-click selections no longer build the full row list.
+- Adding paths skips remapping existing selections. Folder refreshes that only
+  add children can update search results incrementally.
+- Moving a folder preserves pending expansion requests for its descendants.
+  Disposing a loader during the first loading notification prevents the request
+  from starting.
+
+### Interaction fixes
+
+- Resetting paths ends drags and temporary renames. Canceling a rename can no
+  longer remove an item that replaced the original at the same path.
+- Shift-click ignores a selection anchor hidden by search. Nearest-item focus
+  respects visible siblings and their sort order.
+- Setting `composition.contextMenu.enabled` to `false` disables the menu even
+  when callbacks are present. React's `renderContextMenu` prop still enables the
+  menu for that view.
+- In Firefox, the menu button follows the row under a stationary pointer after
+  scrolling stops. Keyboard focus keeps priority until the pointer moves.
+
 ## 1.2.0
 
 ### Large and remote trees
