@@ -1,6 +1,6 @@
 {
   "name": "@pierre/trees",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Virtualized file trees for React and vanilla JavaScript with SSR, streaming and on-demand folder loading.",
   "homepage": "https://trees.software",
   "license": "apache-2.0",
