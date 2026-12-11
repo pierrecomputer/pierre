@@ -66,6 +66,7 @@ runtimes.
 | `composition`             | Header and context-menu composition surface.                           | Add a header row or contextual commands.                                     |
 | `gitStatus`               | Built-in Git-style row signals.                                        | Added, modified, deleted, ignored, renamed, and untracked states.            |
 | `icons`                   | Built-in icon set or icon configuration object.                        | Set selection, color mode, remaps, or sprite-sheet extension.                |
+| `getRowAttributes`        | Callback returning custom string-valued `data-*` attributes on a row.  | Style rows based on application data.                                        |
 | `renderRowDecoration`     | Custom non-Git row signal renderer.                                    | Generated-file badges, remote markers, validation hints.                     |
 | `density`                 | Density preset or custom spacing factor.                               | Tune row height and spacing in one place.                                    |
 | `itemHeight`              | Explicit row-height override.                                          | Row height that doesn't match a `density` preset.                            |
@@ -167,13 +168,21 @@ for the user-facing workflows that build on those options.
 
 #### Appearance and annotation options
 
-`gitStatus`, `icons`, `renderRowDecoration`, and `unsafeCSS` all affect how rows
-look. But they do different jobs:
-
 - `gitStatus` is the built-in Git-style signal lane
 - `icons` controls icon sets, remaps, and sprite-sheet extension
+- `getRowAttributes(row)` adds attributes for custom CSS selectors
 - `renderRowDecoration` adds non-Git row metadata
 - `unsafeCSS` is the narrow fallback when public styling surfaces are not enough
+
+For example, return `{ 'data-reviewed': '' }` for a reviewed path and
+`undefined` otherwise. Use `[data-reviewed]` in `unsafeCSS` to style those rows.
+Use lowercase letters, digits and hyphens for names. Trees ignores non-string
+values and reserves `data-item-*`, `data-file-tree-*`, `data-icon-*`,
+`data-truncate-*`, `data-type` and `data-flattened-truncation`.
+
+Keep the callback pure. It also runs for sticky rows and during server
+rendering. Call `model.render({})` after changing external data to refresh
+attributes on the mounted tree.
 
 For deeper lookup, read [Styling and theming](#styling-and-theming) and
 [Icons](#icons).

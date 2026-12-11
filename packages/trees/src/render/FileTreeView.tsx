@@ -1098,6 +1098,7 @@ type RowPresses = Map<RowPress, KeyboardEvent | null>;
 // with a different `registerButton` target.
 type FileTreeRenderRowFrame = {
   canReuseRows: boolean;
+  getRowAttributes: FileTreeViewProps['getRowAttributes'];
   nameTruncationPriority: FileTreeViewProps['nameTruncationPriority'];
   slots: Map<
     number,
@@ -1285,6 +1286,7 @@ function renderStyledRow(
     domId: row.isFocused
       ? getFileTreeFocusedRowDomId(instanceId, targetPath, isParked)
       : undefined,
+    extraAttributes: frame.getRowAttributes?.(row),
     extraStyle: style,
     features: {
       actionLaneEnabled,
@@ -4219,6 +4221,7 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
   const flowRowFrame: FileTreeRenderRowFrame = {
     nameTruncationPriority,
     canReuseRows,
+    getRowAttributes: viewProps.getRowAttributes,
     slots: slotsRef.current,
     isPressed:
       dragSession == null

@@ -1,12 +1,18 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { FileTreeVisibleRow } from '../src/model/publicTypes';
+import type {
+  FileTreeOptions,
+  FileTreeRowAttributes,
+  FileTreeVisibleRow,
+} from '../src/index';
 import {
   computeFileTreeRowElementAttributes,
   type FileTreeRowElementAttributesInput,
   type FileTreeRowFeatureFlags,
   type FileTreeRowStateFlags,
 } from '../src/render/rowAttributes';
+import { flushDom, installDom } from './helpers/dom';
+import { getItemButton, getStickyRowButton } from './helpers/renderHarness';
 
 function makeRow(
   overrides: Partial<FileTreeVisibleRow> = {}
@@ -66,6 +72,37 @@ function makeInput(
 }
 
 describe('computeFileTreeRowElementAttributes', () => {
+  test('accepts only consumer data attributes, even from untyped callbacks', () => {
+    const extraAttributes = {
+      'data-test-file': '',
+      'data-version2': 'v2',
+      'data-absent': undefined,
+      'data-boolean': false,
+      'data-bad onclick': 'bad',
+      'data-ITEM-selected': '',
+      'data-item-selected': '',
+      'data-item-path': 'wrong',
+      'data-file-tree-sticky-row': 'true',
+      'data-icon-sprite': '',
+      'data-truncate-container': '',
+      'data-flattened-truncation': 'end',
+      'data-type': 'other',
+      'aria-label': 'wrong',
+      role: 'button',
+      ref: () => {},
+      onclick: 'bad',
+      dangerouslySetInnerHTML: { __html: 'bad' },
+    } as unknown as FileTreeRowAttributes;
+
+    expect(
+      computeFileTreeRowElementAttributes(makeInput({ extraAttributes }))
+    ).toEqual({
+      ...computeFileTreeRowElementAttributes(makeInput()),
+      'data-test-file': '',
+      'data-version2': 'v2',
+    });
+  });
+
   test('flow rows expose full treeitem a11y contract', () => {
     const attrs = computeFileTreeRowElementAttributes(makeInput());
     expect(attrs.role).toBe('treeitem');
@@ -237,5 +274,98 @@ describe('computeFileTreeRowElementAttributes', () => {
     expect(attrs['data-item-has-context-menu-action-lane']).toBeUndefined();
     expect(attrs['data-item-context-menu-button-visibility']).toBeUndefined();
     expect(attrs['data-item-context-menu-trigger-mode']).toBe('button');
+  });
+});
+
+describe('getRowAttributes', () => {
+  test('hydrates and refreshes attributes without losing focus', async () => {
+    const { cleanup, dom } = installDom();
+    try {
+      const { FileTree, preloadFileTree, serializeFileTreeSsrPayload } =
+        await import('../src/render/FileTree');
+      let label: string | undefined = 'a"b';
+      const options: FileTreeOptions = {
+        paths: ['a.ts'],
+        getRowAttributes: () => ({ 'data-label': label }),
+      };
+      const payload = preloadFileTree(options);
+      expect(payload.shadowHtml).toContain('data-label="a&quot;b"');
+
+      const mount = dom.window.document.createElement('div');
+      mount.innerHTML = serializeFileTreeSsrPayload(payload, 'dom');
+      dom.window.document.body.appendChild(mount);
+      const host = mount.querySelector('file-tree-container');
+      if (!(host instanceof dom.window.HTMLElement)) {
+        throw new Error('expected SSR host');
+      }
+
+      const tree = new FileTree({ ...options, id: payload.id });
+      tree.hydrate({ fileTreeContainer: host });
+      await flushDom();
+      const button = getItemButton(host.shadowRoot, dom, 'a.ts');
+      expect(button.dataset.label).toBe(label);
+      button.focus();
+      await flushDom();
+
+      label = undefined;
+      tree.render({});
+      await flushDom();
+      expect(button.hasAttribute('data-label')).toBe(false);
+      expect(host.shadowRoot?.activeElement).toBe(button);
+      tree.cleanUp();
+    } finally {
+      cleanup();
+    }
+  });
+
+  test('updates recycled rows, sticky folders and the parked focus row', async () => {
+    const { cleanup, dom } = installDom();
+    try {
+      const { FileTree } = await import('../src/render/FileTree');
+      const mount = dom.window.document.createElement('div');
+      dom.window.document.body.appendChild(mount);
+      const marked = new Set(['src/', 'src/0.ts', 'src/1.ts']);
+      const tree = new FileTree({
+        paths: Array.from({ length: 40 }, (_, i) => `src/${i}.ts`),
+        initialExpansion: 'open',
+        stickyFolders: true,
+        initialVisibleRowCount: 4,
+        overscan: 0,
+        getRowAttributes: (row) =>
+          marked.has(row.path) ? { 'data-marked': '' } : undefined,
+      });
+      tree.render({ containerWrapper: mount });
+      await flushDom();
+      const root = tree.getFileTreeContainer()?.shadowRoot;
+      const scroll = root?.querySelector('[data-file-tree-virtualized-scroll]');
+      if (!(scroll instanceof dom.window.HTMLElement)) {
+        throw new Error('missing scroll element');
+      }
+      getItemButton(root, dom, 'src/0.ts').focus();
+      await flushDom();
+      const recycled = getItemButton(root, dom, 'src/1.ts');
+      expect(recycled.hasAttribute('data-marked')).toBe(true);
+
+      scroll.scrollTop = 600;
+      scroll.dispatchEvent(new dom.window.Event('scroll'));
+      await flushDom();
+      expect(recycled.isConnected).toBe(true);
+      expect(recycled.dataset.itemPath).not.toBe('src/1.ts');
+      expect(recycled.hasAttribute('data-marked')).toBe(false);
+      const sticky = getStickyRowButton(root, dom, 'src/');
+      const parked = getItemButton(root, dom, 'src/0.ts');
+      expect(parked.dataset.itemParked).toBe('true');
+      expect(sticky.hasAttribute('data-marked')).toBe(true);
+      expect(parked.hasAttribute('data-marked')).toBe(true);
+
+      marked.clear();
+      tree.render({});
+      await flushDom();
+      expect(sticky.hasAttribute('data-marked')).toBe(false);
+      expect(parked.hasAttribute('data-marked')).toBe(false);
+      tree.cleanUp();
+    } finally {
+      cleanup();
+    }
   });
 });

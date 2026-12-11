@@ -1,6 +1,7 @@
 import type {
   FileTreeContextMenuButtonVisibility,
   FileTreeContextMenuTriggerMode,
+  FileTreeRowAttributes,
   FileTreeVisibleRow,
 } from '../model/publicTypes';
 import type { GitStatus } from '../publicTypes';
@@ -38,8 +39,15 @@ export type FileTreeRowElementAttributesInput = {
   itemHeight: number;
   features: FileTreeRowFeatureFlags;
   state: FileTreeRowStateFlags;
+  extraAttributes?: FileTreeRowAttributes | null;
   extraStyle?: Record<string, string | undefined>;
 };
+
+// Validate before forwarding props to Preact or SSR. Reserve entire namespaces
+// so a consumer cannot introduce an inactive flag such as data-item-selected.
+const DATA_ATTRIBUTE = /^data-[a-z0-9][a-z0-9-]*$/;
+const RESERVED_ATTRIBUTE =
+  /^data-(?:(?:file-tree|icon|item|truncate)-|type$|flattened-truncation$)/;
 
 // Builds the HTML attribute bag for a file-tree row — everything except event
 // handlers, ref callbacks, and the JSX `key`. Splitting `flow` vs `sticky` here
@@ -58,12 +66,24 @@ export function computeFileTreeRowElementAttributes(
     itemHeight,
     features,
     state,
+    extraAttributes,
     extraStyle,
   } = input;
   const isSticky = mode === 'sticky';
   const parentPath = row.ancestorPaths.at(-1) ?? '';
 
   const stateAttributes: Record<string, unknown> = {};
+  if (extraAttributes != null) {
+    for (const [name, value] of Object.entries(extraAttributes)) {
+      if (
+        typeof value === 'string' &&
+        DATA_ATTRIBUTE.test(name) &&
+        !RESERVED_ATTRIBUTE.test(name)
+      ) {
+        stateAttributes[name] = value;
+      }
+    }
+  }
   if (state.isFocusRinged) {
     stateAttributes['data-item-focused'] = true;
   }

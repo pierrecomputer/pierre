@@ -372,6 +372,33 @@ const tree = new FileTree({
 Treat `unsafeCSS` as an escape hatch. Start with host styles, CSS variables, and
 `themeToTreeStyles()` first.
 
+Use `getRowAttributes(row)` to style rows based on application data.
+
+```ts
+const reviewed = new Set(['src/index.ts']);
+const tree = new FileTree({
+  paths,
+  getRowAttributes: (row) =>
+    reviewed.has(row.path) ? { 'data-reviewed': '' } : undefined,
+  unsafeCSS: `
+    [data-reviewed] [data-item-section='content'] {
+      font-style: italic;
+    }
+  `,
+});
+```
+
+Return string values or use `undefined` to omit an attribute. Names must start
+with `data-` followed by a lowercase ASCII letter or digit, then lowercase
+letters, digits or hyphens. Trees ignores other props and reserves `data-type`,
+`data-flattened-truncation`, `data-item-*`, `data-file-tree-*`, `data-icon-*`
+and `data-truncate-*`.
+
+The callback runs during rendering, including server rendering and sticky
+copies. Use the same data when hydrating. If external data changes, call
+`tree.render({})` on the mounted model to refresh its rows. In React,
+`useFileTree` keeps the original callback, so read changing data through a ref.
+
 Import the web-components entry point only when you need the custom element
 registration side effect:
 

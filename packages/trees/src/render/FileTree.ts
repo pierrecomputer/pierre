@@ -224,6 +224,7 @@ export class FileTree
       composition,
       density,
       fileTreeSearchMode,
+      getRowAttributes,
       gitStatus,
       id,
       initialSearchQuery,
@@ -259,6 +260,7 @@ export class FileTree
     this.#searchFakeFocus = searchFakeFocus === true;
     this.#density = resolveFileTreeDensity(density, itemHeight);
     this.#viewOptions = {
+      getRowAttributes,
       itemHeight: this.#density.itemHeight,
       overscan,
       stickyFolders,
@@ -976,6 +978,7 @@ export function preloadFileTree(options: FileTreeOptions): FileTreeSsrPayload {
     composition,
     density,
     fileTreeSearchMode,
+    getRowAttributes,
     gitStatus,
     id,
     initialSearchQuery,
@@ -1030,6 +1033,7 @@ export function preloadFileTree(options: FileTreeOptions): FileTreeSsrPayload {
     h(FileTreeView, {
       composition,
       controller,
+      getRowAttributes,
       gitStatusByPath: gitStatusState?.statusByPath,
       ignoredGitDirectories: gitStatusState?.ignoredDirectoryPaths,
       directoriesWithGitChanges: gitStatusState?.directoriesWithChanges,
