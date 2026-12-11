@@ -22,6 +22,7 @@ export { DEFAULT_FILE_TREE_LABELS } from './utils/fileTreeLabels';
 export type { FileTreeEngine } from './engine';
 export type { FileTreePathBytes, FileTreePreparedInput } from './preparedInput';
 export {
+  compareFileTreeEntries,
   encodePresortedFileTreePaths,
   prepareFileTreeInput,
   preparePresortedFileTreeBytes,

@@ -26,6 +26,9 @@
       "*": [
         "dist/*"
       ],
+      "input": [
+        "dist/preparedInput.d.ts"
+      ],
       "react": [
         "dist/react/index.d.ts"
       ],
@@ -47,6 +50,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./input": {
+      "types": "./dist/preparedInput.d.ts",
+      "import": "./dist/preparedInput.js"
     },
     "./web-components": {
       "types": "./dist/web-components.d.ts",

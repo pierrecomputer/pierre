@@ -28,8 +28,14 @@ Trees accepts three related input shapes:
   server already knows the final order
 
 Use `prepareFileTreeInput(...)` and `preparePresortedFileTreeInput(...)` from
-`@pierre/trees` to create the prepared forms. Treat prepared input as an opaque
-tree-input object. Do not build the shape by hand.
+`@pierre/trees` to create the prepared forms. Import them from
+`@pierre/trees/input` to prepare paths without loading the store or renderer.
+Treat prepared input as an opaque object.
+
+Both entry points export `compareFileTreeEntries(left, right)`. Use it to break
+ties in a custom `sort` with the default folder-first, natural ordering. Pass
+the same `sort` to `prepareFileTreeInput` and the tree so later insertions
+follow the initial order.
 
 #### Shared option groups
 

@@ -10,6 +10,8 @@ Choose the entry points you need.
 
 - `@pierre/trees` — vanilla model, mounting API, prepared input helpers, icons,
   theming, and core types
+- `@pierre/trees/input` — prepared input helpers and the default comparator,
+  without loading the store or renderer
 - `@pierre/trees/react` — React hooks and `<FileTree model={...} />`
 - `@pierre/trees/ssr` — preload helpers for declarative-shadow-DOM SSR
 - `@pierre/trees/web-components` — custom-element registration side effect
@@ -91,6 +93,31 @@ const tree = new FileTree({ preparedInput });
 
 Use `prepareFileTreeInput(paths)` for raw input. Use
 `preparePresortedFileTreeInput(paths)` when the final order is already known.
+
+Use `compareFileTreeEntries` as the fallback in a custom sort to keep folders
+first and order names naturally within each group. For example, put the `src`
+root first while preserving the usual order everywhere else.
+
+```ts
+import {
+  compareFileTreeEntries,
+  type FileTreeSortComparator,
+  prepareFileTreeInput,
+} from '@pierre/trees/input';
+
+const sort: FileTreeSortComparator = (left, right) => {
+  const leftIsSource = left.segments[0] === 'src';
+  const rightIsSource = right.segments[0] === 'src';
+  if (leftIsSource !== rightIsSource) return leftIsSource ? -1 : 1;
+  return compareFileTreeEntries(left, right);
+};
+
+const paths = ['docs/intro.md', 'src/app10.ts', 'src/app2.ts'];
+const preparedInput = prepareFileTreeInput(paths, { sort });
+```
+
+Pass the same `sort` to `new FileTree({ preparedInput, sort })` so later
+insertions use the same order.
 
 ## WebAssembly engine
 

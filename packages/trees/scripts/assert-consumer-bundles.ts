@@ -27,6 +27,33 @@ for (const minimal of [false, true]) {
   }
 }
 
+// Preparing paths before the tree mounts must leave the store and UI out
+// of the initial bundle.
+const input = await Bun.build({
+  entrypoints: ['input-consumer.js'],
+  files: {
+    'input-consumer.js': `
+      export {
+        compareFileTreeEntries,
+        prepareFileTreeInput,
+        preparePresortedFileTreeInput,
+      } from '@pierre/trees/input';
+    `,
+  },
+  target: 'browser',
+  metafile: true,
+});
+for (const path of Object.keys(input.metafile!.inputs)) {
+  if (
+    /\/(render|path-store-wat)\//.test(path) ||
+    /\/((static-)?store|builtInIcons|minimalIcons|web-components)\.js$/.test(
+      path
+    )
+  ) {
+    throw new Error(`Unexpected module in Trees input bundle: ${path}`);
+  }
+}
+
 // A bare import must still register the custom element after tree shaking.
 const registration = await Bun.build({
   entrypoints: ['register.js'],
