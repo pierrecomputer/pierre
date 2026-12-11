@@ -5,6 +5,7 @@ import {
   getUnicodeMeasurementOffsets,
   Metrics,
   needsDomTextMeasurement,
+  needsLayoutTextMeasurement,
   snapTextOffsetToUnicodeBoundary,
 } from '../src/editor/textMeasure';
 import { round } from '../src/editor/utils';
@@ -85,6 +86,19 @@ describe('needsDomTextMeasurement', () => {
   test('returns true for NFD combining marks', () => {
     expect(needsDomTextMeasurement('e\u0301')).toBe(true);
     expect(needsDomTextMeasurement('Cafe\u0301')).toBe(true);
+  });
+});
+
+describe('needsLayoutTextMeasurement', () => {
+  test('returns false for empty and plain ASCII text', () => {
+    expect(needsLayoutTextMeasurement('')).toBe(false);
+    expect(needsLayoutTextMeasurement('hello world')).toBe(false);
+  });
+
+  test('returns true for any non-ASCII run', () => {
+    expect(needsLayoutTextMeasurement('café')).toBe(true);
+    expect(needsLayoutTextMeasurement('中文')).toBe(true);
+    expect(needsLayoutTextMeasurement('a中文b')).toBe(true);
   });
 });
 
