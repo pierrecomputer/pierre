@@ -18,6 +18,7 @@ import type {
   FileTreeDirectoryHandle,
   FileTreeVisibleRow,
 } from '../src/model/publicTypes';
+import { wasmEngine } from '../src/wasm';
 
 const PRESET_NAMES = ['get-item', 'sticky-scroll', 'expansion', 'all'] as const;
 const DEFAULT_PRESET: BenchmarkPresetName = 'get-item';
@@ -832,6 +833,47 @@ function createStickyScrollSequenceWindowReadScenarioFactory(): BenchmarkScenari
   };
 }
 
+// Exercise saving and restoring one open folder in a large, mostly closed tree.
+function createSparseExpansionScenarioFactory(
+  engine: 'js' | 'wasm'
+): BenchmarkScenarioFactory {
+  const name = `expansion/sparse-restore/linux-5x/${engine}`;
+  return {
+    name,
+    build() {
+      const workload = getVirtualizationWorkload('linux-5x');
+      const controller = new FileTreeController({
+        engine: engine === 'wasm' ? wasmEngine : undefined,
+        initialExpandedPaths: [workload.expandedFolders[0]],
+        preparedInput: preparePresortedFileTreeInput(workload.presortedFiles),
+      });
+      if (controller.getActiveEngine() !== engine) {
+        throw new Error(`Expected ${engine} engine for ${name}`);
+      }
+      return {
+        destroy() {
+          controller.destroy();
+        },
+        manifest: {
+          category: 'expansion',
+          fileCount: workload.files.length,
+          name,
+          visibleCount: controller.getVisibleCount(),
+          workload: 'linux-5x',
+        },
+        measure() {
+          const saved = controller.getExpandedPaths();
+          controller.setExpandedPaths([]);
+          controller.setExpandedPaths(saved);
+          return controller.getVisibleCount();
+        },
+        sampleCount: DEFAULT_SAMPLE_COUNT,
+        warmupCount: 0,
+      };
+    },
+  };
+}
+
 function createExpansionProjectionIndexScenarioFactory(): BenchmarkScenarioFactory {
   const name = 'expansion/projection-index/aosp/warm';
 
@@ -1169,6 +1211,8 @@ function createScenarioFactories(): BenchmarkScenarioFactory[] {
     createNoStickyWindowReadScenarioFactory(),
     createExpansionProjectionIndexScenarioFactory(),
     createExpansionControllerToggleScenarioFactory(),
+    createSparseExpansionScenarioFactory('js'),
+    createSparseExpansionScenarioFactory('wasm'),
   ];
 }
 

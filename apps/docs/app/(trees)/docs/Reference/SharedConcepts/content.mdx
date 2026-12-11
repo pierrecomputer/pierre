@@ -49,10 +49,10 @@ runtimes.
 | `id`                      | Stable host identity for the tree.                                     | Coordinate server preload and client hydration, or set a predictable DOM id. |
 | `engine`                  | Optional store preference.                                             | Pass `wasmEngine` from `@pierre/trees/wasm` for eligible prepared input.     |
 | `unloadedDirectories`     | Known empty directories whose children have not arrived.               | Connect a loader or publish child pages manually.                            |
-| `initialExpansion`        | Baseline expansion policy for the first render.                        | Start broadly open, broadly closed, or at a specific depth.                  |
+| `initialExpansion`        | `'closed'` (default), `'open'`, or a non-negative integer depth.       | Start broadly open, broadly closed, or at a specific depth.                  |
 | `initialExpandedPaths`    | Specific paths that should begin expanded.                             | Keep key folders open on first render.                                       |
 | `initialSelectedPaths`    | Paths selected on first render.                                        | Seed selection for previews or restored state.                               |
-| `flattenEmptyDirectories` | Flattens chains of single-child directories into one visible row.      | Compact repo-style trees.                                                    |
+| `flattenEmptyDirectories` | Combines single-child directory chains into one row by default.        | Set to `false` to give each directory its own row.                           |
 | `sort`                    | Client-side ordering for non-presorted input.                          | Secondary path when order must be chosen in the client.                      |
 | `search`                  | Enables the built-in search surface and model search methods.          | Searchable trees.                                                            |
 | `searchBlurBehavior`      | `close` (default), `retain` until interaction, or `keep` after typing. | With `keep`, dismiss search with Escape or `closeSearch()`.                  |

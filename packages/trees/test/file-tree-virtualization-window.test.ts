@@ -36,6 +36,72 @@ describe('file-tree virtualization windows', () => {
     ).toBeNull();
   });
 
+  test.each([false, true])(
+    'bounds callback work on overlapping scrolls (decorations: %s)',
+    async (decorated) => {
+      const { cleanup, dom } = installDom();
+      try {
+        const FileTree = await loadFileTree();
+        const containerWrapper = dom.window.document.createElement('div');
+        dom.window.document.body.appendChild(containerWrapper);
+        const windowSize = 20;
+        let attributeCalls = 0;
+        let decorationCalls = 0;
+        const tree = new FileTree({
+          paths: Array.from({ length: 2000 }, (_, i) => `${i}.ts`),
+          initialVisibleRowCount: windowSize,
+          itemHeight: 30,
+          overscan: 0,
+          getRowAttributes: (row) => {
+            attributeCalls++;
+            return { 'data-review': row.path };
+          },
+          renderRowDecoration: decorated
+            ? ({ item }) => {
+                decorationCalls++;
+                return { text: item.path };
+              }
+            : undefined,
+        });
+        tree.render({ containerWrapper });
+        await flushDom();
+        const root = tree.getFileTreeContainer()?.shadowRoot;
+        const scroller = root?.querySelector(
+          '[data-file-tree-virtualized-scroll]'
+        );
+        if (!(scroller instanceof dom.window.HTMLElement)) {
+          throw new Error('missing scroll element');
+        }
+
+        // An attribute-only tree can reuse the overlap. A live decorator
+        // can refresh every mounted row but should never visit the full tree.
+        for (let step = 1; step <= 5; step++) {
+          attributeCalls = 0;
+          decorationCalls = 0;
+          scroller.scrollTop = step * 30;
+          scroller.dispatchEvent(new dom.window.Event('scroll'));
+          await flushDom();
+          const path = `${windowSize + step - 1}.ts`;
+          const entering = getItemButton(root, dom, path);
+          expect(entering.dataset.review).toBe(path);
+          expect(attributeCalls).toBeLessThanOrEqual(
+            decorated ? windowSize : 1
+          );
+          if (decorated) {
+            expect(
+              entering.querySelector('[data-item-section="decoration"]')
+                ?.textContent
+            ).toBe(path);
+            expect(decorationCalls).toBeLessThanOrEqual(windowSize);
+          }
+        }
+        tree.cleanUp();
+      } finally {
+        cleanup();
+      }
+    }
+  );
+
   test('FileTree renders and updates the visible window on scroll', async () => {
     const { cleanup, dom } = installDom();
     try {

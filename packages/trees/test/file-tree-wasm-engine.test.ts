@@ -2,6 +2,10 @@ import { getVirtualizationWorkload } from '@pierre/tree-test-data';
 import { describe, expect, test } from 'bun:test';
 
 import { preparePresortedFileTreeInput } from '../src/index';
+import {
+  createFileTreeEngine,
+  resolveFileTreeEngine,
+} from '../src/model/engine';
 import { FILE_TREE_RENAME_VIEW } from '../src/model/FileTreeController';
 import { serializeFileTreeSsrPayload } from '../src/ssr';
 import { wasmEngine } from '../src/wasm';
@@ -22,6 +26,45 @@ function rowSummary(
 }
 
 describe('file-tree wasm engine', () => {
+  test('saves and restores depth defaults and hidden flattened folders without listing files', async () => {
+    const Controller = await loadFileTreeController();
+    for (const engine of [undefined, wasmEngine]) {
+      const tree = new Controller({
+        engine: createFileTreeEngine({
+          createStore(options) {
+            const store = resolveFileTreeEngine(engine).createStore(options);
+            store.list = () => {
+              throw new Error('Expansion must not list files');
+            };
+            return store;
+          },
+        }),
+        preparedInput: preparePresortedFileTreeInput([
+          'docs/',
+          'src/lib/deep/file',
+          'src/test/file',
+        ]),
+        flattenEmptyDirectories: true,
+        initialExpansion: 1,
+      });
+      try {
+        expect(tree.getActiveEngine()).toBe(engine == null ? 'js' : 'wasm');
+        expect(tree.getExpandedPaths()).toEqual(['docs/', 'src/']);
+        tree.setExpandedPaths(['src/lib/deep', 'src/lib']);
+        expect(tree.getExpandedPaths()).toEqual(['src/lib/', 'src/lib/deep/']);
+        tree.move('src/lib/', 'docs/lib/');
+        expect(tree.getExpandedPaths()).toEqual([
+          'docs/lib/',
+          'docs/lib/deep/',
+        ]);
+        tree.remove('docs/', { recursive: true });
+        expect(tree.getExpandedPaths()).toEqual([]);
+      } finally {
+        tree.destroy();
+      }
+    }
+  });
+
   test('inline rename keeps literal prefixes and rejects implicit directory collisions', async () => {
     const Controller = await loadFileTreeController();
     for (const engine of [undefined, wasmEngine]) {

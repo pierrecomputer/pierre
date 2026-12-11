@@ -112,10 +112,14 @@ export class ExpandLoader {
           this.wake();
         }
       } else if (edit.operation === 'move' || edit.operation === 'remove') {
-        for (const path of this.#pending) {
-          if (remapPathThroughMutation(path, edit) !== path)
-            this.#pending.delete(path);
+        for (const path of [...this.#pending]) {
+          const moved = remapPathThroughMutation(path, edit);
+          if (moved === path) continue;
+          this.#pending.delete(path);
+          if (moved != null) this.#pending.add(moved);
         }
+        // A move can expose a hidden request without any expansion event.
+        if (edit.operation === 'move') this.wake();
         for (const [path, cursor] of [...this.#cursors]) {
           const moved = remapPathThroughMutation(path, edit);
           if (moved === path) continue;
@@ -167,7 +171,6 @@ export class ExpandLoader {
         ) {
           continue;
         }
-        this.#pending.delete(path);
         if (!expanded) {
           this.#restoring = path;
           try {
@@ -178,7 +181,14 @@ export class ExpandLoader {
         }
         // A row can display an error from any of its flattened ancestors.
         // Retry only those segments, never a parent with its own row.
-        for (const ancestor of ancestors ?? []) this.retry(ancestor.path);
+        for (const ancestor of ancestors ?? []) {
+          if (this.host.store() !== store || !this.#pending.has(path)) break;
+          this.retry(ancestor.path);
+        }
+        // Expansion and retries notify synchronously. A subscriber can
+        // disconnect, reset or move the pending folder during either.
+        if (this.host.store() !== store || !this.#pending.delete(path))
+          continue;
         const state = store.getDirectoryLoadState(path);
         if (state === 'error' || state === 'unloaded') void this.#run(path);
       }
@@ -194,10 +204,18 @@ export class ExpandLoader {
   // Advance the cursor only after an accepted page. Yield a browser task
   // between pages even when a source resolves immediately from a cache.
   async #run(path: string): Promise<void> {
-    const handle = this.host.begin(path);
+    // Register before publishing "loading": a subscriber may disconnect
+    // synchronously and must be able to cancel even this first request.
+    let handle!: FileTreeChildLoad;
+    this.host.store().batch(() => {
+      handle = this.host.begin(path);
+      this.#active.add(handle);
+    });
     const { signal } = handle;
-    if (signal.aborted) return;
-    this.#active.add(handle);
+    if (signal.aborted) {
+      this.#active.delete(handle);
+      return;
+    }
     const forget = () => this.#active.delete(handle);
     signal.addEventListener('abort', forget, { once: true });
     try {

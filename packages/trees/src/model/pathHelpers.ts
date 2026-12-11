@@ -34,17 +34,6 @@ export function getImmediateParentPath(path: string): string | null {
   return ancestorPaths.at(-1) ?? null;
 }
 
-export function getSiblingComparisonKey(
-  path: string,
-  parentPath: string | null
-): string {
-  if (parentPath == null) {
-    return path;
-  }
-
-  return path.startsWith(parentPath) ? path.slice(parentPath.length) : path;
-}
-
 export function isCanonicalDirectoryPath(path: string): boolean {
   return path.endsWith('/');
 }
