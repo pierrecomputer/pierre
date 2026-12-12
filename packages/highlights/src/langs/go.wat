@@ -11,9 +11,9 @@
   ;; group order is the dispatch order in $goWordHl below
   (keyword-table $goWords $mem.goWords $mem.goWords+200
     (group $Token.keyword.control ;; 1: control
-      "go" "if" "for" "else" "goto" "break" "defer" "range" "return" "select" "switch"
+      "go" "else" "goto" "break" "defer" "range" "return" "select" "case"
       "default" "continue" "fallthrough")
-    (group $Token.keyword.control+1536 "case")       ;; 2: control, arms case-expression guard until `:`
+    (group $Token.keyword.control+1536 "if" "for" "switch") ;; 2: control with a block
     (group $Token.keyword.declaration+256 "func")    ;; 3: declaration, next name is a function
     (group $Token.keyword.declaration+512 "type")    ;; 4: declaration, next name is a type
     (group $Token.keyword.declaration+768 "package") ;; 5: declaration, next name is a namespace
@@ -29,7 +29,7 @@
     (group $Token.constant.builtin "nil" "iota"))  ;; 11: built-in constants
 
   ;; Token in the low byte; the high byte selects keyword context:
-  ;; 1=function, 2=type, 3=namespace, 5=struct body pending, 6=case clause.
+  ;; 1=function, 2=type, 3=namespace, 5=struct body pending, 6=control header.
   (func $goWordHl (param $lhs i32) (param $rhs i32) (result i32)
     (keyword-table.value $goWords (local.get $lhs) (local.get $rhs)))
 
@@ -42,8 +42,9 @@
   ;; that directly follows `func`. $typeGroup is the bracket depth inside a
   ;; grouped `type ( ... )` declaration, 0 outside one: at depth 1 each line
   ;; starts a new type spec, so a line break re-arms the type capture. $stack
-  ;; holds two bits per open bracket: 0 for `(` or `[`, 1 for `{`, 2 for
-  ;; `struct {`, and 3 for `{` between `case` and `:`.
+  ;; holds two bits per open bracket: 0 for blocks, parens and brackets,
+  ;; 1 for literals, 2 for `struct {`, and 3 for a pending statement block.
+  ;; $literal allows a literal after a type or where Go can omit the type.
   (func $hlGo
     (local $c i32)
     (local $c2 i32)
@@ -60,6 +61,7 @@
     (local $recv i32)
     (local $typeGroup i32)
     (local $stack i64)
+    (local $literal i32)
     (call $lexEmitLeadingContinuation)
     (block $done
       (loop $next
@@ -124,13 +126,13 @@
                 (if (i32.ge_u (local.get $expect) (i32.const 4))
                   (then (local.set $expect (i32.const 0))))
                 (if (i32.eq (local.get $kind) (i32.const 6))
-                  (then
-                    (if (i64.eq (i64.and (local.get $stack) (i64.const 3)) (i64.const 1))
-                      (then (local.set $stack (i64.or (local.get $stack) (i64.const 2))))))
+                  (then (local.set $stack (i64.or (local.get $stack) (i64.const 3))))
                   (else
                     (if (local.get $kind)
-                      (then (local.set $expect (local.get $kind)))))))
+                      (then (local.set $expect (local.get $kind))))))
+                (local.set $literal (i32.eq (local.get $hl) (enum.get $Token.type.builtin))))
               (else
+                (local.set $literal (i32.ne (local.get $expect) (i32.const 4)))
                 ;; the position and byte after the name and its horizontal blanks
                 (local.set $after (call $lexSkipSpaceAt (local.get $rhs)))
                 (local.set $p (call $goByte (local.get $after)))
@@ -153,6 +155,8 @@
                         (i32.or
                           (i32.eq (local.get $expect) (i32.const 1))
                           (i32.eq (local.get $expect) (i32.const 4)))))
+                    (if (i32.eq (local.get $hl) (enum.get $Token.function.definition))
+                      (then (local.set $stack (i64.or (local.get $stack) (i64.const 3)))))
                     (local.set $expect (i32.const 0)))
                   (else
                     (if (i32.eq (local.get $p) (i32.const "("))
@@ -192,7 +196,8 @@
                                   (then (local.set $hl (enum.get $Token.type)))
                                   (else (local.set $hl (enum.get $Token.variable))))))))))))))
             (call $emitTok (local.get $hl) (local.get $lhs) (local.get $rhs))
-            (br $tail0)))
+            (local.set $member (i32.const 0))
+            (br $next)))
 
         (if
           (i32.or
@@ -212,8 +217,10 @@
             ;; re-arms the conditional one when a name follows on the same
             ;; line - a line break ends the statement instead. Braces end
             ;; any pending capture.
+            (local.set $kind (i32.wrap_i64 (i64.and (local.get $stack) (i64.const 3))))
             (if (byteset.get ")]}" (local.get $c))
               (then
+                (local.set $literal (i32.or (i32.eq (local.get $c) (i32.const "]")) (i32.eq (local.get $kind) (i32.const 2))))
                 (local.set $stack (i64.shr_u (local.get $stack) (i64.const 2)))
                 (if (local.get $typeGroup)
                   (then
@@ -232,11 +239,19 @@
                     (local.set $recv (i32.const 0))
                     (local.set $expect (i32.const 0)))))
               (else
-                (local.set $kind
-                  (select
-                    (i32.add (i32.const 1) (i32.eq (local.get $expect) (i32.const 5)))
-                    (i32.const 0)
-                    (i32.eq (local.get $c) (i32.const "{"))))
+                (if (i32.eq (local.get $c) (i32.const "{"))
+                  (then
+                    (if (i32.eq (local.get $expect) (i32.const 5))
+                      (then (local.set $kind (i32.const 2)))
+                      (else
+                        (if (i32.eq (local.get $kind) (i32.const 3))
+                          (then
+                            (local.set $stack (i64.and (local.get $stack) (i64.const -4)))
+                            (local.set $kind (i32.const 0)))
+                          (else
+                            (local.set $kind (local.get $literal)))))))
+                  (else (local.set $kind (i32.const 0))))
+                (local.set $literal (i32.eq (local.get $kind) (i32.const 1)))
                 (local.set $stack
                   (i64.or (i64.shl (local.get $stack) (i64.const 2)) (i64.extend_i32_u (local.get $kind))))
                 (if (local.get $typeGroup)
@@ -251,7 +266,8 @@
                   (then
                     (local.set $recv (i32.const 0))
                     (local.set $expect (i32.const 0))))))
-            (br $tail0)))
+            (local.set $member (i32.const 0))
+            (br $next)))
         ;; `.` puts the next name in member position
         (if (byteset.get ",.:;" (local.get $c))
           (then
@@ -274,10 +290,10 @@
               (local.get $lhs)
               (global.get $ptr))
             (local.set $member (i32.eq (local.get $c) (i32.const ".")))
-            (if (i32.or (i32.eq (local.get $c) (i32.const ":")) (i32.eq (local.get $c) (i32.const ";")))
-              (then
-                (if (i64.eq (i64.and (local.get $stack) (i64.const 3)) (i64.const 3))
-                  (then (local.set $stack (i64.and (local.get $stack) (i64.const -3)))))))
+            (local.set $literal
+              (i32.and
+                (byteset.get ",:" (local.get $c))
+                (i64.eq (i64.and (local.get $stack) (i64.const 3)) (i64.const 1))))
             (if (i32.eq (local.get $c) (i32.const ";"))
               (then
                 (local.set $recv (i32.const 0))
@@ -307,6 +323,7 @@
 
         (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
         (call $emitTok (enum.get $Token.none) (local.get $lhs) (global.get $ptr)))
+        (local.set $literal (i32.const 0))
         (local.set $member (i32.const 0))
         (br $next))))
 )

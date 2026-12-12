@@ -525,3 +525,30 @@ func build(s []int, x any) {
     assertLineFedParity('go', code);
   }
 );
+
+void t.test(
+  'go: statement labels keep the same color as their references',
+  () => {
+    const code = `func f(ok bool) int {
+retry: for { break retry }
+if ok {
+  goto done
+done: work()
+}
+var cb func()
+_ = Config{run: func() { again: for { continue again } }}
+_ = []Config{{retry: 1}, {done: 2}, {again: 3}}
+_ = cb
+return 0
+}
+`;
+    const kinds = tokenKinds('go', code);
+    for (const name of ['retry', 'done', 'again']) {
+      assert.deepEqual(
+        kinds.filter(([text]) => text === name).map(([, kind]) => kind),
+        ['variable', 'variable', 'property']
+      );
+    }
+    assertLineFedParity('go', code);
+  }
+);
