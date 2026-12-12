@@ -63,7 +63,7 @@
     "string_literal"
     "caret_equal" "caret"
     "percent_equal" "percent"
-    "bang_bang"
+    "non_null"
     "bigint_literal"
     "r_unsigned_shift_equal"
     "tilde"
@@ -251,7 +251,7 @@
   (bitset $LexBits $Lex $mem.jsTokenFlags
     ;; can end an expression: a `/` or `<` after one divides/compares
     (exprEnd
-      "identifier" "number_literal" "bigint_literal" "string_literal" "regexp_literal" "backtick"
+      "non_null" "identifier" "number_literal" "bigint_literal" "string_literal" "regexp_literal" "backtick"
       "r_paren" "r_bracket" "r_brace" "keyword_this" "keyword_true" "keyword_false" "keyword_null"
       "keyword_super" "hash_identifier" "at_identifier" "ctxword_as" "ctxword_async"
       "ctxword_await" "ctxword_from" "ctxword_get" "ctxword_of" "ctxword_set" "ctxword_abstract"
@@ -437,10 +437,13 @@
         (local.set $c (i32.load8_u (global.get $ptr)))
         (block $consume
           (br_if $consume (i32.le_u (i32.sub (local.get $c) (i32.const "0")) (i32.const 9)))
-          (br_if $consume
+          (if
             (i32.le_u
               (i32.sub (i32.or (local.get $c) (i32.const 32)) (i32.const "a"))
-              (i32.const 25)))
+              (i32.const 25))
+            (then
+              (local.set $seenDot (i32.const 1))
+              (br $consume)))
           (br_if $consume (i32.eq (local.get $c) (i32.const "_")))
           ;; +/- directly after a decimal exponent e/E
           (if
@@ -617,7 +620,11 @@
         (return
           (i32.or
             (i32.eq (local.get $t) (enum.get $Lex.ctxword_await))
-            (i32.eq (local.get $t) (enum.get $Lex.ctxword_of))))))
+            (i32.and
+              (i32.eq (local.get $t) (enum.get $Lex.ctxword_of))
+              (i32.and
+                (call $brkTopKind)
+                (i32.ne (bitset.get $LexBits.exprEnd (global.get $prevLto)) (i32.const 0))))))))
     (if (i32.eq (local.get $t) (enum.get $Lex.at_identifier))
       (then (return (i32.const 1))))
     (if (bitset.get $LexBits.exprEnd (local.get $t))
@@ -628,6 +635,17 @@
         (i32.eq (local.get $t) (enum.get $Lex.minus_minus)))
       (then (return (i32.const 0))))
     (i32.const 1))
+
+  (func $jsLineEnd
+    (loop $next
+      (global.set $ptr
+        (call $scanFindSpecial (global.get $ptr) (global.get $end) (i32.const 226) (i32.const 0) (i32.const 1)))
+      (if (i32.gt_u (i32.add (global.get $ptr) (i32.const 3)) (global.get $end)) (then (return)))
+      (if (i32.ne (i32.load8_u (global.get $ptr)) (i32.const 226)) (then (return)))
+      (if (i32.eq (i32.and (i32.load (global.get $ptr)) (i32.const 0x00feffff)) (i32.const 0x00a880e2))
+        (then (return)))
+      (global.set $ptr (i32.add (global.get $ptr) (i32.const 3)))
+      (br $next)))
 
   (func $regexpAllowed (result i32)
     (call $rxAllowedAfter (global.get $lto)))
@@ -880,7 +898,7 @@
           (if (i32.eq (local.get $c2) (i32.const "/"))
             (then
               (global.set $ptr (i32.add (global.get $ptr) (i32.const 2)))
-              (call $scanToLineEnd)
+              (call $jsLineEnd)
               (return (enum.get $Lex.comment))))
           (if (i32.eq (local.get $c2) (i32.const "*"))
             (then
@@ -903,6 +921,10 @@
                       (i32.const 3)))))
               (br $takeDone
                 (i32.or (i32.shl (enum.get $Lex.bang_equal) (i32.const 3)) (i32.const 2)))))
+          (if (i32.and (call $ecmaHasTypeScript) (i32.eqz (global.get $nlBefore)))
+            (then
+              (if (i32.eqz (call $regexpAllowed))
+                (then (br $takeDone (i32.or (i32.shl (enum.get $Lex.non_null) (i32.const 3)) (i32.const 1)))))))
           (br $takeDone (i32.or (i32.shl (enum.get $Lex.bang) (i32.const 3)) (i32.const 1))))
         (case "|"
           (br $family (i32.or (i32.shl (enum.get $Lex.pipe) (i32.const 3)) (i32.const 7))))
@@ -1021,7 +1043,7 @@
               (i32.eq (local.get $c2) (i32.const "!")))
             (then
               (global.set $ptr (i32.add (global.get $ptr) (i32.const 2)))
-              (call $scanToLineEnd)
+              (call $jsLineEnd)
               (return (enum.get $Lex.hash_bang))))
           (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
           (call $scanIdentTail)
@@ -1426,6 +1448,9 @@
         (i32.or (i32.eq (local.get $c) (i32.const "_")) (i32.eq (local.get $c) (i32.const "$")))
         (i32.eq (local.get $c) (i32.const ".")))))
 
+  (func $docTagBoundary (param $c i32) (result i32)
+    (i32.or (call $lexIsSpace (local.get $c)) (byteset.get "*{(" (local.get $c))))
+
   ;; Highlight JSDoc tags inside a documentation comment.
   ;; `@tag` is keyword.jsdoc. A balanced `{...}` group immediately after it
   ;; on the same line is type.jsdoc with punctuation.bracket braces.
@@ -1441,6 +1466,7 @@
     (local $c i32)
     (local $depth i32)
     (local $isParam i32)
+    (local $unbalancedEnd i32)
     (local.set $seg (local.get $lhs))
     (local.set $p (i32.add (local.get $lhs) (local.get $skip)))
     (block $done
@@ -1454,17 +1480,7 @@
         (local.set $c (i32.const 32))
         (if (i32.gt_u (local.get $p) (local.get $lhs))
           (then (local.set $c (i32.load8_u (i32.sub (local.get $p) (i32.const 1))))))
-        (if
-          (i32.eqz
-            (i32.or
-              (i32.or
-                (i32.eq (local.get $c) (i32.const 32))
-                (i32.le_u (i32.sub (local.get $c) (i32.const 9)) (i32.const 4)))
-              (i32.or
-                (i32.eq (local.get $c) (i32.const "*"))
-                (i32.or
-                  (i32.eq (local.get $c) (i32.const "{"))
-                  (i32.eq (local.get $c) (i32.const "("))))))
+        (if (i32.eqz (call $docTagBoundary (local.get $c)))
           (then
             (local.set $p (i32.add (local.get $p) (i32.const 1)))
             (br $scan)))
@@ -1508,12 +1524,22 @@
           (local.set $b (i32.add (local.get $q) (i32.const 1)))
           (local.set $depth (i32.const 1))
           (loop $brace
-            (br_if $noType (i32.ge_u (local.get $b) (local.get $rhs)))
+            (if (i32.ge_u (local.get $b) (local.get $rhs))
+              (then
+                (local.set $unbalancedEnd (local.get $b))
+                (br $noType)))
             (local.set $c (i32.load8_u (local.get $b)))
-            (br_if $noType
-              (i32.or
-                (i32.eq (local.get $c) (i32.const 10))
-                (i32.eq (local.get $c) (i32.const 13))))
+            (if (byteset.get "\n\r" (local.get $c))
+              (then
+                (local.set $unbalancedEnd (local.get $b))
+                (br $noType)))
+            ;; WARNING: after a failed scan, stop each retry at the next tag on that line.
+            (if (i32.and
+                  (i32.lt_u (local.get $b) (local.get $unbalancedEnd))
+                  (i32.eq (local.get $c) (i32.const "@")))
+              (then
+                (br_if $noType
+                  (call $docTagBoundary (i32.load8_u (i32.sub (local.get $b) (i32.const 1)))))))
             (if (i32.eq (local.get $c) (i32.const "{"))
               (then (local.set $depth (i32.add (local.get $depth) (i32.const 1)))))
             (if (i32.eq (local.get $c) (i32.const "}"))

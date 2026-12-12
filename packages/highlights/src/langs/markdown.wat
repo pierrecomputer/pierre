@@ -137,9 +137,16 @@
           ;; A `markdown` or `mdx` body first resumes the fence its previous
           ;; chunk left open at this depth, as the document does at top level;
           ;; the lexer then continues after the closer, or the range is spent.
-          (if (i32.and (global.get $streaming) (i32.ne (call $markdownFenceReg) (i32.const 0)))
+          (if (global.get $streaming)
             (then
-              (br_if $codeDone (call $markdownStreamResume))
+              (if (call $markdownFenceReg)
+                (then (br_if $codeDone (call $markdownStreamResume)))
+                (else
+                  (if (local.get $resume)
+                    (then
+                      (if (global.get $streamRegionKind)
+                        (then (br_if $codeDone (call $streamResumeLang (local.get $lang)))))
+                      (br_if $codeDone (call $streamResumeCommon))))))
               (br_if $codeDone (i32.ge_u (global.get $ptr) (global.get $end)))))
           (if (i32.eq (local.get $lang) (enum.get $Language.markdown))
             (then (call $hlMarkdown))
@@ -1483,6 +1490,11 @@
                   (else
                     (global.set $ptr (call $markdownRunEnd (global.get $ptr) (local.get $lineCache)))
                     (call $emitTok (enum.get $Token.none) (local.get $lhs) (global.get $ptr))))
+                ;; WARNING: extend the cached miss only across the same code span the closer scan skipped.
+                (if (i32.eq (local.get $lhs) (global.get $markdownNoCloseTick))
+                  (then
+                    (global.set $markdownNoCloseTick
+                      (call $scanFindSpecial (global.get $ptr) (local.get $lineCache) (i32.const "`") (i32.const 0) (i32.const 0)))))
                 (br $next)))
 
             ;; `[label](uri)` links. A `[` whose `]` scan would start at or

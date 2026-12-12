@@ -363,7 +363,7 @@
           (i32.and
             (i32.le_u (i32.add (local.get $line) (local.get $n)) (global.get $end))
             (i32.and
-              (call $bashRangeEq (local.get $line) (local.get $delim) (local.get $n))
+              (call $lineDelimiterEq (local.get $line) (local.get $delim) (local.get $n))
               (i32.or
                 (i32.eq (i32.add (local.get $line) (local.get $n)) (global.get $end))
                 (i32.or
@@ -976,13 +976,13 @@
         (local.set $cmd (i32.const 0))
         (br $next)))
     ;; a quoted word can end the chunk before a pending heredoc body starts:
-    ;; keep its delimiter (up to 32 bytes) where the next chunk can read it
+    ;; keep its delimiter where the next chunk can read it
     (if
       (i32.and
         (global.get $streaming)
-        (i32.and (i32.gt_s (local.get $hdLen) (i32.const 0)) (i32.le_u (local.get $hdLen) (i32.const 32))))
+        (i32.gt_s (local.get $hdLen) (i32.const 0)))
       (then
-        (memory.copy (i32.const $mem.streamDelimiter) (local.get $hdDelim) (local.get $hdLen))
+        (call $streamSaveLineDelimiter (local.get $hdDelim) (local.get $hdLen))
         (local.set $hdDelim (i32.const $mem.streamDelimiter)))))
 
   ;; Resume bash-owned stream mode 12: a double-quoted string body left open

@@ -45,6 +45,8 @@
   ;; holds two bits per open bracket: 0 for blocks, parens and brackets,
   ;; 1 for literals, 2 for `struct {`, and 3 for a pending statement block.
   ;; $literal allows a literal after a type or where Go can omit the type.
+  ;; 3 marks a closing bracket and 2 the element type after it. Only the
+  ;; latter can start a composite literal inside a pending control header.
   (func $hlGo
     (local $c i32)
     (local $c2 i32)
@@ -62,6 +64,7 @@
     (local $typeGroup i32)
     (local $stack i64)
     (local $literal i32)
+    (local $element i32)
     (call $lexEmitLeadingContinuation)
     (block $done
       (loop $next
@@ -115,6 +118,7 @@
 
         (if (call $lexIsIdentStart (local.get $c))
           (then
+            (local.set $element (i32.eq (local.get $literal) (i32.const 3)))
             (call $lexScanIdent)
             (local.set $rhs (global.get $ptr))
             (local.set $kind (call $goWordHl (local.get $lhs) (local.get $rhs)))
@@ -135,6 +139,20 @@
                 (local.set $literal (i32.ne (local.get $expect) (i32.const 4)))
                 ;; the position and byte after the name and its horizontal blanks
                 (local.set $after (call $lexSkipSpaceAt (local.get $rhs)))
+                (block $field
+                  (br_if $field (i64.gt_u (i64.sub (i64.and (local.get $stack) (i64.const 3)) (i64.const 1)) (i64.const 1)))
+                  (loop $comments
+                    (br_if $field (i32.gt_u (i32.add (local.get $after) (i32.const 2)) (global.get $end)))
+                    (br_if $field (i32.ne (i32.load16_u (local.get $after)) (i32.const "/*")))
+                    (local.set $after (i32.add (local.get $after) (i32.const 2)))
+                    (loop $stars
+                      (local.set $after
+                        (call $scanFindSpecial (local.get $after) (global.get $end) (i32.const "*") (i32.const 0) (i32.const 1)))
+                      (br_if $field (i32.ne (call $goByte (local.get $after)) (i32.const "*")))
+                      (local.set $after (i32.add (local.get $after) (i32.const 1)))
+                      (br_if $stars (i32.ne (call $goByte (local.get $after)) (i32.const "/"))))
+                    (local.set $after (call $lexSkipSpaceAt (i32.add (local.get $after) (i32.const 1))))
+                    (br $comments)))
                 (local.set $p (call $goByte (local.get $after)))
                 ;; after a receiver, only a name with its own parameter list is
                 ;; the method being defined; a name after `struct` is not `{`
@@ -195,6 +213,8 @@
                                     (i32.const 25))
                                   (then (local.set $hl (enum.get $Token.type)))
                                   (else (local.set $hl (enum.get $Token.variable))))))))))))))
+            (if (i32.and (local.get $element) (local.get $literal))
+              (then (local.set $literal (i32.const 2))))
             (call $emitTok (local.get $hl) (local.get $lhs) (local.get $rhs))
             (local.set $member (i32.const 0))
             (br $next)))
@@ -205,6 +225,7 @@
             (i32.and (i32.eq (local.get $c) (i32.const ".")) (call $lexIsDigit (local.get $c2))))
           (then
             (call $lexScanHexNumber (i32.const 1))
+            (call $lexDecimalExponentAfterDot (local.get $lhs))
             (call $emitTok (enum.get $Token.number) (local.get $lhs) (global.get $ptr))
             (br $tail0)))
 
@@ -220,7 +241,8 @@
             (local.set $kind (i32.wrap_i64 (i64.and (local.get $stack) (i64.const 3))))
             (if (byteset.get ")]}" (local.get $c))
               (then
-                (local.set $literal (i32.or (i32.eq (local.get $c) (i32.const "]")) (i32.eq (local.get $kind) (i32.const 2))))
+                (local.set $literal
+                  (select (i32.const 3) (i32.eq (local.get $kind) (i32.const 2)) (i32.eq (local.get $c) (i32.const "]"))))
                 (local.set $stack (i64.shr_u (local.get $stack) (i64.const 2)))
                 (if (local.get $typeGroup)
                   (then
@@ -244,12 +266,15 @@
                     (if (i32.eq (local.get $expect) (i32.const 5))
                       (then (local.set $kind (i32.const 2)))
                       (else
-                        (if (i32.eq (local.get $kind) (i32.const 3))
+                        (if
+                          (i32.and
+                            (i32.eq (local.get $kind) (i32.const 3))
+                            (i32.ne (local.get $literal) (i32.const 2)))
                           (then
                             (local.set $stack (i64.and (local.get $stack) (i64.const -4)))
                             (local.set $kind (i32.const 0)))
                           (else
-                            (local.set $kind (local.get $literal)))))))
+                            (local.set $kind (i32.ne (local.get $literal) (i32.const 0))))))))
                   (else (local.set $kind (i32.const 0))))
                 (local.set $literal (i32.eq (local.get $kind) (i32.const 1)))
                 (local.set $stack

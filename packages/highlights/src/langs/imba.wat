@@ -230,9 +230,8 @@
     (local $params i32)
     (local $param i32)
     (local $value i32)
+    (local.set $bol (i32.const 1))
     (call $lexEmitLeadingContinuation)
-    ;; a run starts a line unless it resumes a string
-    (local.set $bol (i32.eqz (local.get $lq)))
     (block $done
       (loop $next
         (block $tok
@@ -258,9 +257,11 @@
             (i32.gt_u (global.get $ptr) (local.get $gap))
             (i32.eq (i32.and (local.get $tag) (i32.const -253)) (i32.const 2)))
           (then (local.set $tag (i32.xor (local.get $tag) (i32.const 3)))))
+        (if (call $lexGapHasBreak (local.get $gap) (global.get $ptr))
+          (then (local.set $bol (i32.const 1))))
         (br_if $done (i32.ge_u (global.get $ptr) (global.get $end)))
         ;; the first token of a line: its indent may close a style block
-        (if (i32.or (local.get $bol) (call $lexGapHasBreak (local.get $gap) (global.get $ptr)))
+        (if (local.get $bol)
           (then
             (local.set $p (global.get $ptr))
             (block $start

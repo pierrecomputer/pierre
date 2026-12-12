@@ -106,7 +106,7 @@
             (i32.eq (call $templateByte (i32.add (local.get $p) (i32.const 1))) (i32.const "u"))
             (i32.eq (call $templateByte (i32.add (local.get $p) (i32.const 2))) (i32.const "{")))
           (then
-            (local.set $seg (call $lexFindEither (local.get $p) (i32.const "}") (i32.const 10)))
+            (local.set $seg (call $scanHexRun (i32.add (local.get $p) (i32.const 3)) (i32.const 6)))
             (if (i32.eq (call $templateByte (local.get $seg)) (i32.const "}"))
               (then (local.set $e (i32.add (local.get $seg) (i32.const 1)))))))
         (call $emitTok (enum.get $Token.string.escape) (local.get $p) (local.get $e))
@@ -322,7 +322,7 @@
                         (i32.eq (local.get $c2) (i32.const "u"))
                         (i32.eq (call $templateByte (i32.add (local.get $lhs) (i32.const 2))) (i32.const "{")))
                       (then
-                        (local.set $p (call $lexFindEither (local.get $lhs) (i32.const "}") (i32.const 10)))
+                        (local.set $p (call $scanHexRun (i32.add (local.get $lhs) (i32.const 3)) (i32.const 6)))
                         (if (i32.eq (call $templateByte (local.get $p)) (i32.const "}"))
                           (then (global.set $ptr (i32.add (local.get $p) (i32.const 1)))))))
                     (if
@@ -391,7 +391,9 @@
                   (i32.ge_u (i32.sub (local.get $p) (local.get $lhs)) (i32.const 5))
                   (i32.and
                     (i32.eq (i32.load8_u (i32.sub (local.get $p) (i32.const 1))) (i32.const ":"))
-                    (i32.eq (call $templateByte (i32.add (local.get $p) (i32.const 1))) (i32.const "/"))))
+                    (i32.and
+                      (i32.eq (call $templateByte (local.get $p)) (i32.const "/"))
+                      (i32.eq (call $templateByte (i32.add (local.get $p) (i32.const 1))) (i32.const "/")))))
                 (then
                   (local.set $q (i32.sub (local.get $p) (i32.const 5)))
                   (if
