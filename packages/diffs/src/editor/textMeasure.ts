@@ -1,10 +1,10 @@
 import { getCSSZoom } from '../utils/cssZoom';
 import { getGraphemeSegmenter, h, round } from './utils';
 
-// Upper bound on cached DOM text-width measurements. The cache only holds
-// non-ASCII runs (emoji, ZWJ sequences, variation selectors, combining marks),
-// so it stays small for ordinary code, but capping it prevents unbounded growth
-// on emoji-heavy documents. Past the cap the oldest entry is evicted.
+// Upper bound on cached DOM text-width measurements. The cache holds every
+// non-ASCII run, so it stays small for ordinary code, but capping it prevents
+// unbounded growth on CJK- or emoji-heavy documents. Past the cap the oldest
+// entry is evicted.
 const TEXT_WIDTH_CACHE_LIMIT = 4096;
 
 const COMBINING_MARK_PATTERN = /\p{Mark}/u;
@@ -189,7 +189,7 @@ export class Metrics {
   }
 
   #measureTextWidthWithoutTabs(text: string): number {
-    if (needsDomTextMeasurement(text)) {
+    if (needsDomTextMeasurement(text) || needsLayoutTextMeasurement(text)) {
       return this.domMeasureTextWidth(text);
     }
     return this.canvasMeasureTextWidth(text);
@@ -268,6 +268,22 @@ export class Metrics {
     this.#textWidthCache.clear();
     return hadCachedTextWidths;
   }
+}
+
+/**
+ * Canvas measureText and the layout engine can resolve different fallback
+ * faces for the same non-ASCII run, so measuring those runs on the canvas
+ * drifts from the glyphs the DOM actually lays out. Measure every non-ASCII
+ * run through the DOM to keep carets and selections on the rendered glyph
+ * boundaries.
+ */
+export function needsLayoutTextMeasurement(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) > 0x7f) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Check if the text needs DOM text measurement. */
