@@ -382,6 +382,16 @@
     );
   }
 
+  /* The spoken name of a changed line's gutter cell: read, never shown. */
+  [data-line-label] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   /* Line Color and BG Calculations */
   [data-line],
   [data-gutter-buffer],
