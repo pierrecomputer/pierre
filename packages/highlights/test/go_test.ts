@@ -282,7 +282,7 @@ void t.test(
     assert.equal(exactColor(html, 'any'), distinctColor('type.builtin'));
     assert.equal(exactColor(html, '`json:"w"`'), distinctColor('string'));
     assert.equal(exactColor(html, 'New'), distinctColor('function.definition'));
-    assert.equal(exactColor(html, 'W'), distinctColor('type'));
+    assert.equal(exactColor(html, 'W'), distinctColor('property'));
     assert.equal(exactColor(html, 'r'), distinctColor('variable'));
     assert.equal(exactColor(html, 'return'), distinctColor('keyword.control'));
   }
@@ -414,10 +414,10 @@ void t.test('go: each line of a grouped type declaration names a type', () => {
       name
     );
   }
-  // struct fields keep their own color, and the group's `)` ends the capture
+  // struct fields keep their property color, and the group's `)` ends the capture
   assert.deepEqual(
     kinds.find(([text]) => text === 'next'),
-    ['next', 'variable']
+    ['next', 'property']
   );
   assert.deepEqual(
     kinds.find(([text]) => text === 'x'),
@@ -456,3 +456,99 @@ void t.test('go: banner comments are not doc comments', () => {
     ['/// d', 'comment.doc'],
   ]);
 });
+
+void t.test(
+  'go: struct fields and composite literal keys are properties',
+  () => {
+    const code = `type Server struct {
+	ID   int
+	W, H float64
+	Cfg  Config
+	Next *Node
+	List []Item
+	Inner struct {
+		Host string
+	}
+	Recv <-chan Event
+	Base
+	*Logger
+	sync.Mutex
+	Generic[int]
+}
+type Pair struct { First string; Second int }
+func build(s []int, x any) {
+	Port := 8080
+	_ = Config{
+		ID:   1,
+		Sub:  Nested{Host: s[Start:End]},
+		Port: Port,
+	}
+	_ = struct { Label string }{Label: "ok"}
+	switch x.(type) {
+	case Client, Config{Port: 0}, Worker:
+		_ = Config{Port: 1}
+	}
+}
+`;
+    const kinds = tokenKinds('go', code);
+    const allOf = (name: string) =>
+      kinds.filter(([text]) => text === name).map(([, kind]) => kind);
+    for (const k of [
+      'W',
+      'H',
+      'Cfg',
+      'Next',
+      'List',
+      'Inner',
+      'Recv',
+      'First',
+      'Second',
+      'Mutex',
+      'Sub',
+    ]) {
+      assert.deepEqual(allOf(k), ['property'], k);
+    }
+    for (const k of ['ID', 'Host', 'Label']) {
+      assert.deepEqual(allOf(k), ['property', 'property'], k);
+    }
+    assert.deepEqual(allOf('Port'), [
+      'type',
+      'property',
+      'type',
+      'property',
+      'property',
+    ]);
+    for (const ty of ['Node', 'Base', 'Logger', 'Generic', 'Start', 'Worker']) {
+      assert.deepEqual(allOf(ty), ['type'], ty);
+    }
+    assert.deepEqual(allOf('sync'), ['variable']);
+    assertLineFedParity('go', code);
+  }
+);
+
+void t.test(
+  'go: statement labels keep the same color as their references',
+  () => {
+    const code = `func f(ok bool) int {
+retry: for { break retry }
+if ok {
+  goto done
+done: work()
+}
+var cb func()
+_ = Config{run: func() { again: for { continue again } }}
+_ = []Config{{retry: 1}, {done: 2}, {again: 3}}
+_ = cb
+return 0
+}
+`;
+    const kinds = tokenKinds('go', code);
+    for (const name of ['retry', 'done', 'again']) {
+      assert.deepEqual(
+        kinds.filter(([text]) => text === name).map(([, kind]) => kind),
+        ['variable', 'variable', 'property']
+      );
+    }
+    assertLineFedParity('go', code);
+  }
+);
