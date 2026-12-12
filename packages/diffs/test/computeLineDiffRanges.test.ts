@@ -41,6 +41,20 @@ describe('computeLineDiffRanges word modes', () => {
   for (const preferredDiffLib of DIFF_LIBS) {
     for (const lineDiffType of WORD_MODES) {
       describe(`${preferredDiffLib} ${lineDiffType}`, () => {
+        test.each([
+          ['他喜欢红色汽车', '他喜欢蓝色汽车', '红', '蓝'],
+          ['猫が好きです', '猫も好きです', 'が', 'も'],
+          ['เขาชอบข้าว', 'เขาชอบข่าว', 'ข้', 'ข่'],
+          ['世界мир', '世界друг', 'мир', 'друг'],
+        ])(
+          'localizes edits in %s → %s',
+          (before, after, deletion, addition) => {
+            expect(
+              highlightedText(before, after, lineDiffType, preferredDiffLib)
+            ).toEqual({ deletion: [deletion], addition: [addition] });
+          }
+        );
+
         test('highlights whole Cyrillic words', () => {
           expect(
             highlightedText(

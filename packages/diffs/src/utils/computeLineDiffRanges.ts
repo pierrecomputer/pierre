@@ -106,10 +106,12 @@ const NON_LATIN_WORD_CHAR = new RegExp(
   'u'
 );
 
-// The token shapes of jsdiff's `diffWordsWithSpace`: a newline, a word, a run
-// of other whitespace, or a single other character.
+// A run of letters in these scripts can span a whole sentence. Match each
+// character with its marks, even when it sits next to a word in another script.
+const UNSPACED_CHAR = String.raw`[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]`;
+const UNICODE_WORD = String.raw`(?:(?!${UNSPACED_CHAR})[${UNICODE_WORD_CHARS}])+`;
 const UNICODE_WORD_TOKEN = new RegExp(
-  String.raw`(\r?\n)|[${UNICODE_WORD_CHARS}]+|[^\S\n\r]+|[^${UNICODE_WORD_CHARS}]`,
+  String.raw`\r?\n|${UNSPACED_CHAR}\p{M}*|${UNICODE_WORD}|[^\S\n\r]+|[\s\S]`,
   'gu'
 );
 
