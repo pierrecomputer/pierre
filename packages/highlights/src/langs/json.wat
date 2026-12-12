@@ -25,8 +25,12 @@
     (local $depth i32)
     (local $expectKey i32)
     (local $json5 i32)
+    (local $limit i32)
+    (local $lineEnd i32)
     (local $open i32) ;; a string still open at the chunk end: quote | hl << 8
     (call $lexEmitLeadingContinuation)
+    (local.set $limit (global.get $end))
+    (local.set $lineEnd (i32.const 0))
     (local.set $json5 (i32.eq (local.get $dialect) (i32.const 1)))
     (if (local.get $open)
       (then
@@ -34,7 +38,7 @@
           (call $jsonString
             (i32.shr_u (local.get $open) (i32.const 8))
             (i32.and (local.get $open) (i32.const 0xff))
-            (local.get $json5)
+            (local.get $dialect)
             (global.get $ptr)))))
     (block $done
       (loop $next
@@ -69,7 +73,7 @@
                   (enum.get $Token.string)
                   (local.get $expectKey))
                 (local.get $c)
-                (local.get $json5)
+                (local.get $dialect)
                 (local.get $lhs)))
             (local.set $expectKey (i32.const 0))
             (br $next)))
@@ -152,7 +156,13 @@
                 (br $next)))
             (if (i32.eq (local.get $c) (i32.const "*"))
               (then
+                (if (i32.eq (local.get $dialect) (i32.const 2))
+                  (then
+                    (if (i32.le_u (local.get $lineEnd) (global.get $ptr))
+                      (then (local.set $lineEnd (call $lexFindByte (global.get $ptr) (i32.const 10)))))
+                    (global.set $end (local.get $lineEnd))))
                 (call $lexBlockComment (i32.const 2) (enum.get $Token.comment))
+                (global.set $end (local.get $limit))
                 (br $next)))
             (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
             (call $emitTok (enum.get $Token.none) (local.get $lhs) (global.get $ptr))
@@ -282,7 +292,7 @@
   ;; present. Returns `$quote | $hl << 8` when an escaped line break leaves
   ;; the string open at the end of a streamed chunk, else 0. The lexer keeps
   ;; that value and resumes here, so continued lines lex escapes alike.
-  (func $jsonString (param $hl i32) (param $quote i32) (param $json5 i32) (param $seg i32) (result i32)
+  (func $jsonString (param $hl i32) (param $quote i32) (param $dialect i32) (param $seg i32) (result i32)
     (local $c i32)
     (local $e i32)
     (block $done
@@ -313,7 +323,7 @@
         (if
           (i32.or
             (i32.eq (local.get $c) (i32.const "u"))
-            (i32.and (local.get $json5) (i32.eq (local.get $c) (i32.const "x"))))
+            (i32.and (i32.eq (local.get $dialect) (i32.const 1)) (i32.eq (local.get $c) (i32.const "x"))))
           (then
             (local.set $e
               (call $utf8SpanEnd
@@ -321,7 +331,12 @@
                   (i32.add (global.get $ptr) (i32.const 2))
                   (select (i32.const 4) (i32.const 2) (i32.eq (local.get $c) (i32.const "u"))))
                 (global.get $end))))
-          (else (local.set $e (call $lexEscapeEnd (global.get $ptr)))))
+          (else
+            (local.set $e (call $lexEscapeEnd (global.get $ptr)))
+            (if (i32.eq (local.get $dialect) (i32.const 2))
+              (then
+                (if (byteset.get "\r\n" (local.get $c))
+                  (then (local.set $e (i32.add (global.get $ptr) (i32.const 1)))))))))
         (call $emitTok (enum.get $Token.string.escape) (global.get $ptr) (local.get $e))
         (global.set $ptr (local.get $e))
         (local.set $seg (global.get $ptr))

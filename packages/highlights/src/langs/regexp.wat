@@ -32,6 +32,7 @@
       (loop $l
         (local.set $c (call $templateByte (local.get $p)))
         (br_if $no (i32.or (i32.eqz (local.get $c)) (byteset.get "\n\r" (local.get $c))))
+        (br_if $no (i32.and (i32.eq (local.get $c) (i32.const 92)) (i32.ne (local.get $close) (i32.const ")"))))
         (if (i32.eq (local.get $c) (local.get $close))
           (then (return (local.get $p))))
         (local.set $p (i32.add (local.get $p) (i32.const 1)))
@@ -92,7 +93,10 @@
           (then (local.set $p (call $scanHexRun (local.get $p) (i32.const 2)))))
         (if (i32.eq (local.get $c) (i32.const "u"))
           (then (local.set $p (call $scanHexRun (local.get $p) (i32.const 4)))))
-        (if (i32.and (i32.eq (local.get $c) (i32.const "c")) (call $lexIsIdentStart (call $templateByte (local.get $p))))
+        (if
+          (i32.and
+            (i32.eq (local.get $c) (i32.const "c"))
+            (i32.le_u (i32.sub (i32.or (call $templateByte (local.get $p)) (i32.const 32)) (i32.const "a")) (i32.const 25)))
           (then (local.set $p (i32.add (local.get $p) (i32.const 1)))))))
     (global.set $ptr (local.get $p))
     (call $emitTok (local.get $hl) (local.get $lhs) (local.get $p)))
@@ -246,10 +250,9 @@
               (then
                 (local.set $p (call $regexpFindOnLine (local.get $p) (i32.const ")")))
                 (global.set $ptr
-                  (select
-                    (local.get $p)
-                    (call $lexFindEither (local.get $lhs) (i32.const 10) (i32.const 13))
-                    (local.get $p)))
+                  (if (result i32) (local.get $p)
+                    (then (local.get $p))
+                    (else (call $lexFindEither (local.get $lhs) (i32.const 10) (i32.const 13)))))
                 (call $emitTok (enum.get $Token.comment) (local.get $lhs) (global.get $ptr))
                 (br $next)))
             (if (i32.eq (local.get $c) (i32.const "P"))

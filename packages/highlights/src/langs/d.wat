@@ -243,7 +243,7 @@
   ;; `;` or `:`. $dq is 1 while a `"` string is open and $qDepth the brace
   ;; depth of an open `q{...}`; all three carry across chunks. $afterType (a
   ;; type came last, so `name(` defines a function) and $member (after `.`)
-  ;; reset at line breaks, which every chunk starts after.
+  ;; reset on line breaks outside comments.
   (func $hlD
     (local $c i32)
     (local $c2 i32)
@@ -259,8 +259,6 @@
     (local $afterType i32)
     (local $member i32)
     (call $lexEmitLeadingContinuation)
-    (local.set $afterType (i32.const 0))
-    (local.set $member (i32.const 0))
     (block $done
       (loop $next
         (if (local.get $dq)

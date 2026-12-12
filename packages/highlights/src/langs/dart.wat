@@ -177,6 +177,7 @@
     (local $expect i32)
     (local $member i32)
     (local $afterType i32)
+    (local $angles i32)
     (local $strKind i32)
     (local $seg i32)
     (local $interp i32)
@@ -462,7 +463,9 @@
             (local.set $member (i32.const 0))
             (local.set $expect (i32.const 0))
             (if (i32.eq (local.get $c) (i32.const ";"))
-              (then (local.set $afterType (i32.const 0))))
+              (then
+                (local.set $angles (i32.const 0))
+                (local.set $afterType (i32.const 0))))
             (br $next)))
         (if (i32.eq (local.get $c) (i32.const ":"))
           (then
@@ -559,12 +562,20 @@
             (local.set $member (i32.const 0))
             ;; the angles of a generic - `>>` closes two - and a nullable
             ;; `?` keep the type pending; any other operator ends it
-            ;; a spaced operator is never type syntax: `count > limit()`
             (if (call $lexIsTypeGlue (local.get $lhs) (global.get $ptr))
               (then
-                (if (i32.ne (local.get $gap) (local.get $lhs))
-                  (then (local.set $afterType (i32.const 0)))))
-              (else (local.set $afterType (i32.const 0))))
+                (if (i32.and (i32.ne (local.get $angles) (i32.const 0)) (i32.eq (local.get $c) (i32.const ">")))
+                  (then
+                    (local.set $angles (i32.sub (local.get $angles) (i32.sub (global.get $ptr) (local.get $lhs))))
+                    (if (i32.lt_s (local.get $angles) (i32.const 0)) (then (local.set $angles (i32.const 0)))))
+                  (else
+                    (if (i32.ne (local.get $gap) (local.get $lhs))
+                      (then (local.set $afterType (i32.const 0))))
+                    (if (i32.and (local.get $afterType) (i32.eq (local.get $c) (i32.const "<")))
+                      (then (local.set $angles (i32.add (local.get $angles) (i32.const 1))))))))
+              (else
+                (local.set $angles (i32.const 0))
+                (local.set $afterType (i32.const 0))))
             (br $next)))
 
         (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))

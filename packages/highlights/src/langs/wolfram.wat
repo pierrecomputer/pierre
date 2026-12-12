@@ -23,11 +23,13 @@
   ;; Advance $ptr over a symbol name: letters, digits, `$`, and UTF-8. A
   ;; `_` starts a pattern blank, so the name ends before it.
   (func $wlName
-    (local $lhs i32)
-    (local.set $lhs (global.get $ptr))
-    (call $scanIdentRun (i32.const "$"))
-    (global.set $ptr
-      (call $scanFindSpecial (local.get $lhs) (global.get $ptr) (i32.const "_") (i32.const 0) (i32.const 0))))
+    (local $c i32)
+    (loop $name
+      (local.set $c (call $templateByte (global.get $ptr)))
+      (if (i32.and (call $lexIsIdentContinue (local.get $c)) (i32.ne (local.get $c) (i32.const "_")))
+        (then
+          (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
+          (br $name)))))
 
   ;; Advance $ptr over digits with at most one point; `..` stays an operator.
   (func $wlDigits

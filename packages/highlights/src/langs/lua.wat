@@ -9,10 +9,8 @@
     (local $bracket i32)
     (local $c i32)
     (local $eq i32)
-    (local $i i32)
     (local $lhs i32)
     (local $p i32)
-    (local $closed i32)
     (local.set $lhs (global.get $ptr))
     (local.set $bracket (i32.add (global.get $ptr) (local.get $prefix)))
     (if (i32.ge_u (local.get $bracket) (global.get $end))
@@ -34,6 +32,12 @@
         (i32.ne (i32.load8_u (local.get $p)) (i32.const "[")))
       (then (return (i32.const 0))))
     (global.set $ptr (i32.add (local.get $p) (i32.const 1)))
+    (call $luaLongBody (local.get $lhs) (local.get $eq) (local.get $hl)))
+
+  (func $luaLongBody (param $lhs i32) (param $eq i32) (param $hl i32) (result i32)
+    (local $p i32)
+    (local $i i32)
+    (local $closed i32)
     (block $done
       (loop $scan
         (global.set $ptr (call $lexFindByte (global.get $ptr) (i32.const "]")))
@@ -61,27 +65,7 @@
         (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
         (br $scan)))
     (call $emitTok (local.get $hl) (local.get $lhs) (global.get $ptr))
-    ;; An open long bracket continues in the next stream chunk with its
-    ;; closing `]=...=]` as the fixed delimiter. Build it only when streaming
-    ;; and only when it fits the 32-byte delimiter region: the bytes past
-    ;; that region hold the lexer checkpoints and keyword tables, and a
-    ;; `--[` followed by thousands of `=` must not overwrite them. A longer
-    ;; delimiter simply ends the token at the chunk, like $streamSetFixed.
-    (if
-      (i32.and
-        (i32.eqz (local.get $closed))
-        (i32.and
-          (global.get $streaming)
-          (i32.le_u (i32.add (local.get $eq) (i32.const 2)) (i32.const 32))))
-      (then
-        (i32.store8 (i32.const $mem.streamDelimiter) (i32.const "]"))
-        (memory.fill (i32.const $mem.streamDelimiter+1) (i32.const "=") (local.get $eq))
-        (i32.store8 (i32.add (i32.const $mem.streamDelimiter+1) (local.get $eq)) (i32.const "]"))
-        (call $streamSetFixed
-          (i32.const $mem.streamDelimiter)
-          (i32.add (local.get $eq) (i32.const 2))
-          (local.get $hl))))
-    (i32.const 1))
+    (select (i32.const 0) (i32.add (local.get $eq) (i32.const 1)) (local.get $closed)))
 
   ;; $skip 1 resumes inside `\z` blanks, 2 after an escaped line break. Returns
   ;; the quote while the string runs past $end (plus 256 inside `\z` blanks), else 0.
@@ -171,7 +155,13 @@
     (local $next i32)
     (local $p i32)
     (local $zq i32) ;; quote of a string left open after `\z` at a chunk end
+    (local $long i32)
+    (local $longHl i32)
     (call $lexEmitLeadingContinuation)
+    (if (local.get $long)
+      (then
+        (local.set $long
+          (call $luaLongBody (global.get $ptr) (i32.sub (local.get $long) (i32.const 1)) (local.get $longHl)))))
     (if (local.get $zq)
       (then (local.set $zq (call $luaStringTail
           (i32.and (local.get $zq) (i32.const 255))
@@ -195,7 +185,9 @@
             (i32.eq (local.get $c) (i32.const "-"))
             (i32.eq (local.get $next) (i32.const "-")))
           (then
-            (if (call $luaLong (i32.const 2) (enum.get $Token.comment))
+            (local.set $longHl (enum.get $Token.comment))
+            (local.set $long (call $luaLong (i32.const 2) (local.get $longHl)))
+            (if (i32.ne (global.get $ptr) (local.get $lhs))
               (then (br $token)))
             (call $lexLineComment
               (i32.const 2)
@@ -226,7 +218,9 @@
             (br $token)))
         (if (i32.eq (local.get $c) (i32.const "["))
           (then
-            (if (call $luaLong (i32.const 0) (enum.get $Token.string))
+            (local.set $longHl (enum.get $Token.string))
+            (local.set $long (call $luaLong (i32.const 0) (local.get $longHl)))
+            (if (i32.ne (global.get $ptr) (local.get $lhs))
               (then
                 (local.set $decl (i32.const 0))
                 (local.set $member (i32.const 0))
@@ -237,6 +231,7 @@
             (i32.and (i32.eq (local.get $c) (i32.const ".")) (call $lexIsDigit (local.get $next))))
           (then
             (call $lexScanHexNumber (i32.const 0))
+            (call $lexDecimalExponentAfterDot (local.get $lhs))
             (call $emitTok (enum.get $Token.number) (local.get $lhs) (global.get $ptr))
             (local.set $decl (i32.const 0))
             (local.set $member (i32.const 0))

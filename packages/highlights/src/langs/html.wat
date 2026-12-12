@@ -61,6 +61,53 @@
         (i32.eq (local.get $t) (i32.const 32))
         (i32.le_u (i32.sub (local.get $t) (i32.const 9)) (i32.const 4)))))
 
+  (func $htmlTextKind (param $p i32) (param $len i32) (result i32)
+    (if (i32.eq (local.get $len) (i32.const 8))
+      (then
+        (if (i64.eq (i64.or (i64.load (local.get $p)) (i64.const 0x2020202020202020)) (i64.const "textarea"))
+          (then (return (i32.const 60))))))
+    (if (i32.eq (local.get $len) (i32.const 5))
+      (then
+        (if (i64.eq
+              (i64.and (i64.or (i64.load (local.get $p)) (i64.const 0x2020202020)) (i64.const 0xffffffffff))
+              (i64.const "title"))
+          (then (return (i32.const 61))))))
+    (i32.const 0))
+
+  (func $htmlRcdata (param $kind i32)
+    (local $from i32)
+    (local $name i32)
+    (local $len i32)
+    (local $c i32)
+    (local.set $len (select (i32.const 8) (i32.const 5) (i32.eq (local.get $kind) (i32.const 60))))
+    (local.set $from (global.get $ptr))
+    (block $done
+      (loop $next
+        (global.set $ptr (call $lexFindEither (global.get $ptr) (i32.const "<") (i32.const "&")))
+        (br_if $done (i32.ge_u (global.get $ptr) (global.get $end)))
+        (if (i32.eq (i32.load8_u (global.get $ptr)) (i32.const "&"))
+          (then
+            (call $emitTok (enum.get $Token.none) (local.get $from) (global.get $ptr))
+            (local.set $from (global.get $ptr))
+            (if (call $htmlEntity)
+              (then
+                (local.set $from (global.get $ptr))
+                (br $next))))
+          (else
+            (local.set $name (i32.add (global.get $ptr) (i32.const 2)))
+            (if
+              (i32.and
+                (i32.eq (i32.load8_u offset=1 (global.get $ptr)) (i32.const "/"))
+                (i32.le_u (i32.add (local.get $name) (local.get $len)) (global.get $end)))
+              (then
+                (local.set $c (call $templateByte (i32.add (local.get $name) (local.get $len))))
+                (if (i32.or (call $lexIsSpace (local.get $c)) (byteset.get ">/" (local.get $c)))
+                  (then (br_if $done (call $htmlTextKind (local.get $name) (local.get $len)))))))))
+        (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
+        (br $next)))
+    (call $emitTok (enum.get $Token.none) (local.get $from) (global.get $ptr))
+    (call $streamSetRegion (local.get $kind)))
+
   ;; scan a character reference at `&`; emits it as string.escape and returns 1,
   ;; or returns 0 leaving $ptr on the `&`
   (func $htmlEntity (result i32)
@@ -269,6 +316,8 @@
   ;; script, sets the waiting mark; any other name clears it.
   (func $htmlLangName (param $kind i32) (param $lhs i32) (param $rhs i32) (result i32)
     (local $w i32)
+    (if (i32.eq (i32.and (local.get $kind) (i32.const -2)) (i32.const 60))
+      (then (return (local.get $kind))))
     (local.set $kind (i32.and (local.get $kind) (i32.const 63)))
     (if (i32.eq (i32.sub (local.get $rhs) (local.get $lhs)) (i32.const 4))
       (then
@@ -522,6 +571,8 @@
     (local $save i32)
     (local $continued i32)
     (local $close i32)
+    (if (i32.ge_u (local.get $kind) (i32.const 60))
+      (then (call $htmlRcdata (local.get $kind)) (return)))
     (local.set $from (global.get $ptr))
     (local.set $close (select (i32.const 1) (local.get $kind) (i32.le_u (i32.sub (local.get $kind) (i32.const 17)) (i32.const 1))))
     (block $found
@@ -600,6 +651,8 @@
     (call $emitTok (enum.get $Token.punctuation.bracket.html) (local.get $lhs) (global.get $ptr))
     (local.set $q (call $htmlNameEnd (global.get $ptr)))
     (local.set $kind (call $rawTextKind (global.get $ptr) (local.get $q)))
+    (if (i32.and (i32.eqz (local.get $kind)) (i32.eq (local.get $region) (i32.const 9)))
+      (then (local.set $kind (call $htmlTextKind (global.get $ptr) (i32.sub (local.get $q) (global.get $ptr))))))
     (call $emitTok (enum.get $Token.tag) (global.get $ptr) (local.get $q))
     (global.set $ptr (local.get $q))
     (local.set $save (global.get $end))

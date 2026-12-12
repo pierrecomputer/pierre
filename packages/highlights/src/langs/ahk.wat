@@ -140,6 +140,7 @@
     (local $mid i32)
     (local $pos i32)
     (local $args i32)
+    (local $noKey i32)
     (local $section i32)
     (local $expect i32)
     (local $member i32)
@@ -152,6 +153,7 @@
           (then
             (local.set $mid (i32.const 0))
             (local.set $pos (i32.const 0))
+            (local.set $noKey (i32.const 0))
             (local.set $args (i32.const 0))))
         (call $emitGap (local.get $gap) (global.get $ptr))
         (br_if $done (i32.ge_u (global.get $ptr) (global.get $end)))
@@ -247,14 +249,15 @@
         (if (i32.eq (local.get $c) (i32.const "{"))
           (then
             ;; a key name like `{Enter}` in command text
-            (if (local.get $args)
+            (if (i32.and (local.get $args) (i32.eqz (local.get $noKey)))
               (then
                 (global.set $ptr (call $scanFind3 (local.get $lhs) (i32.const "}") (i32.const 10) (i32.const 13)))
                 (if (i32.eq (call $templateByte (global.get $ptr)) (i32.const "}"))
                   (then
                     (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
                     (call $emitTok (enum.get $Token.string.special) (local.get $lhs) (global.get $ptr))
-                    (br $next)))))))
+                    (br $next)))
+                (local.set $noKey (i32.const 1))))))
         (if (i32.eq (local.get $c) (i32.const ","))
           (then
             (global.set $ptr (i32.add (local.get $lhs) (i32.const 1)))

@@ -118,12 +118,14 @@
     (local $upper i32)
     (local $atMember i32)
     (local $js i32)
+    (local $lineEnd i32)
     (local $decl i32)
     (local $params i32)
     (local $enum i32)
     (local $member i32)
     (local $bind i32)
     (call $lexEmitLeadingContinuation)
+    (local.set $lineEnd (i32.const 0))
     (block $done
       (loop $next
         (if (local.get $js)
@@ -134,10 +136,10 @@
               (then (local.set $p (call $qmlValueEnd (global.get $ptr)))))
             (if (i32.eqz (local.get $p))
               (then
-                (local.set $lhs (global.get $ptr))
-                (call $scanToLineEnd)
-                (local.set $p (global.get $ptr))
-                (global.set $ptr (local.get $lhs))
+                (if (i32.ge_u (global.get $ptr) (local.get $lineEnd))
+                  (then
+                    (local.set $lineEnd (call $lexFindEither (global.get $ptr) (i32.const 10) (i32.const 13)))))
+                (local.set $p (local.get $lineEnd))
                 (if (i32.eq (call $templateByte (local.get $p)) (i32.const 13))
                   (then (local.set $p (i32.add (local.get $p) (i32.const 1)))))
                 (if (i32.eq (call $templateByte (local.get $p)) (i32.const 10))

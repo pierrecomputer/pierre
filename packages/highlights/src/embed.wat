@@ -228,6 +228,11 @@
     (local.set $kind (global.get $streamRegionKind))
     (if (i32.eq (local.get $kind) (i32.const 9))
       (then (return (call $htmlStreamResumeTag))))
+    (if (i32.eq (i32.and (local.get $kind) (i32.const -2)) (i32.const 60))
+      (then
+        (global.set $streamRegionKind (i32.const 0))
+        (call $htmlRcdata (local.get $kind))
+        (return (i32.ge_u (global.get $ptr) (global.get $end)))))
     (if (i32.eq (local.get $kind) (i32.const 10))
       (then (return (call $xmlStreamResumeTag))))
     (if (i32.eq (local.get $kind) (i32.const 11))

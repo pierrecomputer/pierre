@@ -94,6 +94,28 @@
             (br $l)))
         (br $done))))
 
+  (func $lexDecimalExponentAfterDot (param $lhs i32)
+    (local $p i32)
+    (local $c i32)
+    (if (i32.gt_u (i32.add (global.get $ptr) (i32.const 3)) (global.get $end)) (then (return)))
+    (if (i32.ne (i32.or (i32.load16_u (global.get $ptr)) (i32.const 0x2000)) (i32.const ".e"))
+      (then (return)))
+    (local.set $p (i32.add (global.get $ptr) (i32.const 2)))
+    (local.set $c (i32.load8_u (local.get $p)))
+    (if (byteset.get "+-" (local.get $c))
+      (then
+        (local.set $p (i32.add (local.get $p) (i32.const 1)))
+        (if (i32.ge_u (local.get $p) (global.get $end)) (then (return)))))
+    (if (i32.eqz (call $lexIsDigit (i32.load8_u (local.get $p)))) (then (return)))
+    (loop $integer
+      (local.set $c (i32.load8_u (local.get $lhs)))
+      (if (i32.eqz (i32.or (call $lexIsDigit (local.get $c)) (i32.eq (local.get $c) (i32.const "_"))))
+        (then (return)))
+      (local.set $lhs (i32.add (local.get $lhs) (i32.const 1)))
+      (br_if $integer (i32.lt_u (local.get $lhs) (global.get $ptr))))
+    (global.set $ptr (local.get $p))
+    (call $lexScanNumberBody (i32.const 0)))
+
   ;; Extend the shared numeric run for hexadecimal floats, whose fractional
   ;; part may begin with an a-f digit (`0x1.fp+3`) or be empty (`0x1.p2`).
   ;; Requiring an exponent preserves members such as Swift's `0xff.distance`.
@@ -596,19 +618,77 @@
             (i32.const 25)))))
     (i32.const 0))
 
+  ;; WARNING: the checkpoint has only 32 bytes. Long labels keep their
+  ;; first 24 bytes and a 64-bit FNV-1a hash of the rest.
+  (func $lineDelimiterHash (param $p i32) (param $n i32) (result i64)
+    (local $h i64)
+    (local $stop i32)
+    (local.set $stop (i32.add (local.get $p) (local.get $n)))
+    (local.set $p (i32.add (local.get $p) (i32.const 24)))
+    (local.set $h (i64.const 0xcbf29ce484222325))
+    (loop $hash
+      (local.set $h (i64.mul (i64.xor (local.get $h) (i64.load8_u (local.get $p))) (i64.const 0x100000001b3)))
+      (local.set $p (i32.add (local.get $p) (i32.const 1)))
+      (br_if $hash (i32.lt_u (local.get $p) (local.get $stop))))
+    (local.get $h))
+
+  (func $streamSaveLineDelimiter (param $p i32) (param $n i32)
+    (if (i32.eq (local.get $p) (i32.const $mem.streamDelimiter)) (then (return)))
+    (if (i32.gt_u (local.get $n) (i32.const 32))
+      (then
+        (i64.store offset=24 (i32.const $mem.streamDelimiter) (call $lineDelimiterHash (local.get $p) (local.get $n)))
+        (local.set $n (i32.const 24))))
+    (memory.copy (i32.const $mem.streamDelimiter) (local.get $p) (local.get $n)))
+
+  ;; do the $n bytes at $a equal those at $b? The whole run must fit before
+  ;; $end; the masked wide loads may pass it into the input slack.
+  (func $lineDelimiterEq (param $a i32) (param $b i32) (param $n i32) (result i32)
+    (local $mask i64)
+    (if (i32.gt_u (i32.add (local.get $a) (local.get $n)) (global.get $end))
+      (then (return (i32.const 0))))
+    (if (i32.and (i32.eq (local.get $b) (i32.const $mem.streamDelimiter)) (i32.gt_u (local.get $n) (i32.const 32)))
+      (then
+        (if (i64.ne (i64.load (local.get $a)) (i64.load (local.get $b))) (then (return (i32.const 0))))
+        ;; WARNING: do not hash across lines when a long label has a common prefix.
+        (if (i32.lt_u
+              (call $scanFindSpecial (local.get $a) (i32.add (local.get $a) (local.get $n))
+                (i32.const 10) (i32.const 0) (i32.const 1))
+              (i32.add (local.get $a) (local.get $n)))
+          (then (return (i32.const 0))))
+        (if (i64.ne (call $lineDelimiterHash (local.get $a) (local.get $n)) (i64.load offset=24 (local.get $b)))
+          (then (return (i32.const 0))))
+        (local.set $n (i32.const 24))))
+    (if (i32.eqz (local.get $n))
+      (then (return (i32.const 1))))
+    (block $done
+      (loop $cmp
+        (if (i32.lt_u (local.get $n) (i32.const 8))
+          (then
+            (local.set $mask
+              (i64.shr_u
+                (i64.const -1)
+                (i64.extend_i32_u (i32.shl (i32.sub (i32.const 8) (local.get $n)) (i32.const 3)))))
+            (if
+              (i64.ne
+                (i64.and (i64.load (local.get $a)) (local.get $mask))
+                (i64.and (i64.load (local.get $b)) (local.get $mask)))
+              (then (return (i32.const 0))))
+            (br $done)))
+        (if (i64.ne (i64.load (local.get $a)) (i64.load (local.get $b)))
+          (then (return (i32.const 0))))
+        (local.set $a (i32.add (local.get $a) (i32.const 8)))
+        (local.set $b (i32.add (local.get $b) (i32.const 8)))
+        (local.set $n (i32.sub (local.get $n) (i32.const 8)))
+        (br_if $cmp (local.get $n))))
+    (i32.const 1))
+
   ;; Save a whole-line delimiter for Bash or Terraform heredocs.
   ;; $trim 1 permits leading tabs, 2 also permits spaces. Bits 4 and 8
-  ;; mark word closers (see $lineDelimiterEnds). Delimiters longer than
-  ;; 32 bytes cannot be checkpointed (see $streamSetFixed).
+  ;; mark word closers (see $lineDelimiterEnds).
   (func $streamSetLine (param $delimiter i32) (param $len i32) (param $trim i32) (param $hl i32)
-    (if
-      (i32.and
-        (global.get $streaming)
-        (i32.and
-          (i32.le_u (local.get $len) (i32.const 32))
-          (i32.eq (global.get $ptr) (global.get $eof))))
+    (if (i32.and (global.get $streaming) (i32.eq (global.get $ptr) (global.get $eof)))
       (then
-        (memory.copy (i32.const $mem.streamDelimiter) (local.get $delimiter) (local.get $len))
+        (call $streamSaveLineDelimiter (local.get $delimiter) (local.get $len))
         (global.set $streamMode (i32.const 22))
         (global.set $streamA (local.get $len))
         (global.set $streamB (local.get $trim))
@@ -621,7 +701,7 @@
   ;; ERB start tag or ERB tag, 28 a Haml or Pug body, 29 an HTTP or Hurl body,
   ;; 14-16 a CSS preprocessor style body, 17-18 a TypeScript or plain-text
   ;; script, 38-39 a ShaderLab HLSL or GLSL body, 42 a Stylus style body,
-  ;; 92-93 an Org or Wikitext source block, 96 a Glimmer template. The owning
+  ;; 60-61 HTML textarea/title, 92-93 an Org or Wikitext source block, 96 a Glimmer template. The owning
   ;; lexer resumes start tags through $streamResumeLang.
   (func $streamSetRegion (param $kind i32)
     (if (i32.and (global.get $streaming) (i32.eq (global.get $ptr) (global.get $eof)))
@@ -764,7 +844,6 @@
   (func $streamResumeLine (result i32)
     (local $c i32)
     (local $candidate i32)
-    (local $i i32)
     (local $lhs i32)
     (local $matched i32)
     (local $p i32)
@@ -790,21 +869,7 @@
                 (local.set $candidate (i32.add (local.get $candidate) (i32.const 1)))
                 (br $trim)))))
         (local.set $matched
-          (i32.le_u (i32.add (local.get $candidate) (global.get $streamA)) (global.get $end)))
-        (local.set $i (i32.const 0))
-        (block $compareDone
-          (loop $compare
-            (br_if $compareDone (i32.eqz (local.get $matched)))
-            (br_if $compareDone (i32.ge_u (local.get $i) (global.get $streamA)))
-            (if
-              (i32.ne
-                (i32.load8_u (i32.add (local.get $candidate) (local.get $i)))
-                (i32.load8_u (i32.add (i32.const $mem.streamDelimiter) (local.get $i))))
-              (then
-                (local.set $matched (i32.const 0))
-                (br $compareDone)))
-            (local.set $i (i32.add (local.get $i) (i32.const 1)))
-            (br $compare)))
+          (call $lineDelimiterEq (local.get $candidate) (i32.const $mem.streamDelimiter) (global.get $streamA)))
         (if (local.get $matched)
           (then
             (global.set $ptr (i32.add (local.get $candidate) (global.get $streamA)))

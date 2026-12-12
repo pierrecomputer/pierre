@@ -197,6 +197,7 @@ export function ansiTokens(
               }
               style = { htmlStyle };
             }
+            if (state.styles.size >= 512) state.styles.clear();
             state.styles.set(key, style);
           }
         }

@@ -673,9 +673,10 @@
                 (i32.le_u (i32.add (local.get $p) (i32.const 4)) (global.get $end))
                 (i32.eq (i32.load (local.get $p)) (i32.const "<!--")))
               (then
-                (local.set $lineEnd (call $markdownLineEnd (local.get $p)))
-                (local.set $to (call $markdownHtmlEnd (local.get $p) (local.get $lineEnd)))
-                (local.set $lineEnd (call $markdownAfterLine (local.get $lineEnd)))
+                (if (i32.ge_u (local.get $p) (local.get $lineCache))
+                  (then (local.set $lineCache (call $markdownLineEnd (local.get $p)))))
+                (local.set $to (call $markdownHtmlEnd (local.get $p) (local.get $lineCache)))
+                (local.set $lineEnd (call $markdownAfterLine (local.get $lineCache)))
                 ;; markdown may not open this comment (a heading, emphasis): lex its
                 ;; line alone, as a line-fed stream does; an HTML range to the line
                 ;; end is an open comment, here or at a later `<!--`

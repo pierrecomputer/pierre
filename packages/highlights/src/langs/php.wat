@@ -239,36 +239,6 @@
         (br $l)))
     (local.get $p))
 
-  ;; do the $n bytes at $a equal those at $b? The whole run must fit before
-  ;; $end; the masked wide loads may pass it into the input slack.
-  (func $phpBytesEq (param $a i32) (param $b i32) (param $n i32) (result i32)
-    (local $mask i64)
-    (if (i32.gt_u (i32.add (local.get $a) (local.get $n)) (global.get $end))
-      (then (return (i32.const 0))))
-    (if (i32.eqz (local.get $n))
-      (then (return (i32.const 1))))
-    (block $done
-      (loop $cmp
-        (if (i32.lt_u (local.get $n) (i32.const 8))
-          (then
-            (local.set $mask
-              (i64.shr_u
-                (i64.const -1)
-                (i64.extend_i32_u (i32.shl (i32.sub (i32.const 8) (local.get $n)) (i32.const 3)))))
-            (if
-              (i64.ne
-                (i64.and (i64.load (local.get $a)) (local.get $mask))
-                (i64.and (i64.load (local.get $b)) (local.get $mask)))
-              (then (return (i32.const 0))))
-            (br $done)))
-        (if (i64.ne (i64.load (local.get $a)) (i64.load (local.get $b)))
-          (then (return (i32.const 0))))
-        (local.set $a (i32.add (local.get $a) (i32.const 8)))
-        (local.set $b (i32.add (local.get $b) (i32.const 8)))
-        (local.set $n (i32.sub (local.get $n) (i32.const 8)))
-        (br_if $cmp (local.get $n))))
-    (i32.const 1))
-
   ;; The `}` that closes the brace before $p on the same line and within
   ;; 512 bytes, or 0. The bound keeps a line of unclosed braces linear.
   (func $phpBraceEnd (param $p i32) (result i32)
@@ -583,15 +553,13 @@
         (global.set $streamB (local.get $q))))
     (local.get $status))
 
-    ;; Emit a heredoc/nowdoc body that starts at $body and ends at the first
+  ;; Emit a heredoc/nowdoc body that starts at $body and ends at the first
   ;; line whose first non-blank run is the $n-byte label at $delim followed
   ;; by a non-identifier byte (`EOT;` closes, `EOTX` does not). $interp is 1
   ;; for a heredoc, whose body interpolates. Returns 1 with $ptr after the
   ;; label. An unterminated body runs to $end and returns 0; in streaming it
   ;; becomes php-owned stream mode 14 so the next chunk keeps looking for the
-  ;; closer: the label is copied into the 32-byte stream delimiter, its
-  ;; length into $streamA, and $interp into $streamB. Longer labels cannot be
-  ;; checkpointed and simply end at the chunk.
+  ;; closer. $streamA holds the label length and $streamB holds $interp.
   (func $phpHeredocBody (param $body i32) (param $delim i32) (param $n i32) (param $interp i32) (result i32)
     (local $c i32)
     (local $closed i32)
@@ -603,7 +571,7 @@
       (loop $scan
         (br_if $scanned (i32.ge_u (local.get $line) (global.get $end)))
         (local.set $start (call $phpBlanksAt (local.get $line)))
-        (if (call $phpBytesEq (local.get $start) (local.get $delim) (local.get $n))
+        (if (call $lineDelimiterEq (local.get $start) (local.get $delim) (local.get $n))
           (then
             (local.set $c (i32.add (local.get $start) (local.get $n)))
             ;; the label must not be a prefix of a longer word
@@ -630,9 +598,9 @@
     (if (i32.eqz (local.get $closed))
       (then
         (global.set $ptr (global.get $end))
-        (if (i32.and (global.get $streaming) (i32.le_u (local.get $n) (i32.const 32)))
+        (if (global.get $streaming)
           (then
-            (memory.copy (i32.const $mem.streamDelimiter) (local.get $delim) (local.get $n))
+            (call $streamSaveLineDelimiter (local.get $delim) (local.get $n))
             (global.set $streamMode (i32.const 14))
             (global.set $streamA (local.get $n))
             (global.set $streamB (local.get $interp))))
@@ -936,6 +904,7 @@
             (i32.and (i32.eq (local.get $c) (i32.const ".")) (call $lexIsDigit (local.get $next))))
           (then
             (call $lexScanNumber)
+            (call $lexDecimalExponentAfterDot (local.get $lhs))
             (call $emitTok (enum.get $Token.number) (local.get $lhs) (global.get $ptr))
             (br $reset)))
         (if (call $lexIsIdentStart (local.get $c))

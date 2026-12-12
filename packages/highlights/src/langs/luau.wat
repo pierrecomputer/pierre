@@ -70,7 +70,13 @@
     (local $interp i32)
     (local $zq i32) ;; quote of a string left open after `\z` at a chunk end
     (local $eol i32) ;; the line end that $luauTemplate scans to, found once per line
+    (local $long i32)
+    (local $longHl i32)
     (call $lexEmitLeadingContinuation)
+    (if (local.get $long)
+      (then
+        (local.set $long
+          (call $luaLongBody (global.get $ptr) (i32.sub (local.get $long) (i32.const 1)) (local.get $longHl)))))
     (local.set $eol (i32.const 0))
     (if (local.get $zq)
       (then (local.set $zq (call $luaStringTail
@@ -100,7 +106,9 @@
             (i32.eq (local.get $c) (i32.const "-"))
             (i32.eq (local.get $next) (i32.const "-")))
           (then
-            (if (call $luaLong (i32.const 2) (enum.get $Token.comment))
+            (local.set $longHl (enum.get $Token.comment))
+            (local.set $long (call $luaLong (i32.const 2) (local.get $longHl)))
+            (if (i32.ne (global.get $ptr) (local.get $lhs))
               (then (br $token)))
             (call $lexLineComment
               (i32.const 2)
@@ -134,7 +142,9 @@
             (br $token)))
         (if (i32.eq (local.get $c) (i32.const "["))
           (then
-            (if (call $luaLong (i32.const 0) (enum.get $Token.string))
+            (local.set $longHl (enum.get $Token.string))
+            (local.set $long (call $luaLong (i32.const 0) (local.get $longHl)))
+            (if (i32.ne (global.get $ptr) (local.get $lhs))
               (then
                 (local.set $decl (i32.const 0))
                 (local.set $member (i32.const 0))
@@ -145,6 +155,7 @@
             (i32.and (i32.eq (local.get $c) (i32.const ".")) (call $lexIsDigit (local.get $next))))
           (then
             (call $lexScanHexNumber (i32.const 0))
+            (call $lexDecimalExponentAfterDot (local.get $lhs))
             (call $emitTok (enum.get $Token.number) (local.get $lhs) (global.get $ptr))
             (local.set $decl (i32.const 0))
             (local.set $member (i32.const 0))

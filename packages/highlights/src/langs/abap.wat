@@ -125,7 +125,7 @@
     (local $c2 i32)
     (local $hl i32)
     (local $lhs i32)
-    (local $rhs i32)
+    (local $hyphen i32)
     (local $p i32)
     (local $v i32)
     (local $sel i32)
@@ -212,17 +212,20 @@
             ;; the first word, then any hyphenated run (`field-symbols`, `ls_row-field`)
             (call $scanIdentRun (i32.const "_"))
             (local.set $p (global.get $ptr))
-            (if
+            (local.set $c2 (call $templateByte (i32.add (local.get $p) (i32.const 1))))
+            (local.set $hyphen
               (i32.and
                 (i32.eq (call $templateByte (local.get $p)) (i32.const "-"))
-                (call $lexIsIdentContinue (call $templateByte (i32.add (local.get $p) (i32.const 1)))))
-              (then (call $scanIdentRun (i32.const "-"))))
-            (local.set $rhs (global.get $ptr))
+                (i32.or
+                  (call $lexIsNameStart (local.get $c2))
+                  (call $lexIsDigit (local.get $c2)))))
             (local.set $v (i32.const -1))
             (if (i32.eqz (local.get $sel))
               (then
+                (if (local.get $hyphen)
+                  (then (call $scanIdentRun (i32.const "-"))))
                 (local.set $v
-                  (call $lexLowerCopy (local.get $lhs) (local.get $rhs) (i32.const $mem.lexLowerScratch)))
+                  (call $lexLowerCopy (local.get $lhs) (global.get $ptr) (i32.const $mem.lexLowerScratch)))
                 (local.set $c (local.get $v))
                 (local.set $v
                   (keyword-table.value $abapWords
@@ -263,7 +266,7 @@
                 ;; `CALL METHOD` and `CALL FUNCTION` call; they define nothing
                 (if (i32.eq (local.get $want) (i32.const 3))
                   (then (local.set $expect (i32.const 0))))
-                (call $emitTok (local.get $hl) (local.get $lhs) (local.get $rhs))
+                (call $emitTok (local.get $hl) (local.get $lhs) (global.get $ptr))
                 (br $next)))
             ;; a name ends at its first hyphen, a component selector
             (global.set $ptr (local.get $p))
@@ -288,7 +291,7 @@
                 (if (i32.eq (local.get $want) (i32.const 4))
                   (then (local.set $hl (enum.get $Token.function))))))
             (call $emitTok (local.get $hl) (local.get $lhs) (local.get $p))
-            (if (i32.lt_u (i32.add (local.get $p) (i32.const 1)) (local.get $rhs))
+            (if (local.get $hyphen)
               (then
                 (global.set $ptr (i32.add (local.get $p) (i32.const 1)))
                 (call $emitTok (enum.get $Token.punctuation.delimiter) (local.get $p) (global.get $ptr))
