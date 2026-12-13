@@ -5,6 +5,7 @@ import {
   getUnicodeMeasurementOffsets,
   Metrics,
   needsDomTextMeasurement,
+  needsLayoutTextMeasurement,
   snapTextOffsetToUnicodeBoundary,
 } from '../src/editor/textMeasure';
 import { round } from '../src/editor/utils';
@@ -85,6 +86,19 @@ describe('needsDomTextMeasurement', () => {
   test('returns true for NFD combining marks', () => {
     expect(needsDomTextMeasurement('e\u0301')).toBe(true);
     expect(needsDomTextMeasurement('Cafe\u0301')).toBe(true);
+  });
+});
+
+describe('needsLayoutTextMeasurement', () => {
+  test('returns false for empty and plain ASCII text', () => {
+    expect(needsLayoutTextMeasurement('')).toBe(false);
+    expect(needsLayoutTextMeasurement('hello world')).toBe(false);
+  });
+
+  test('returns true for any non-ASCII run', () => {
+    expect(needsLayoutTextMeasurement('café')).toBe(true);
+    expect(needsLayoutTextMeasurement('中文')).toBe(true);
+    expect(needsLayoutTextMeasurement('a中文b')).toBe(true);
   });
 });
 
@@ -243,6 +257,42 @@ describe('Metrics.measureTextWidth (tab stops)', () => {
       return width;
     });
 
+    // Non-ASCII text (e.g. CJK) now routes through domMeasureTextWidth(),
+    // which reads element widths from getBoundingClientRect(). jsdom performs
+    // no layout, so without this stub those runs measure at zero width and the
+    // tab-stop assertions below regress. Supply the same width model as the
+    // canvas stub, expanding tabs to the next tab stop like CSS `tab-size`.
+    const ch = 10;
+    const tabSize = 4;
+    const originalGetBoundingClientRect =
+      HTMLElement.prototype.getBoundingClientRect;
+    Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      value(this: HTMLElement): DOMRect {
+        let width = 0;
+        for (const char of this.textContent ?? '') {
+          if (char === '\t') {
+            const columns = width / ch;
+            width = (Math.floor(columns / tabSize) + 1) * tabSize * ch;
+          } else {
+            const codePoint = char.codePointAt(0)!;
+            width += codePoint >= 0x4e00 && codePoint <= 0x9fff ? 20 : 10;
+          }
+        }
+        return {
+          width,
+          height: 0,
+          top: 0,
+          left: 0,
+          right: width,
+          bottom: 0,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        };
+      },
+    });
+
     const root = document.createElement('div');
     document.body.appendChild(root);
     const metrics = new Metrics();
@@ -250,6 +300,10 @@ describe('Metrics.measureTextWidth (tab stops)', () => {
 
     return {
       cleanup(): void {
+        Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
+          configurable: true,
+          value: originalGetBoundingClientRect,
+        });
         globalThis.getComputedStyle = realGetComputedStyle;
         cleanup();
       },
