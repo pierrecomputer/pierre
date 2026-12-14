@@ -39,6 +39,7 @@ export {
   FileTree,
   preloadFileTree,
   serializeFileTreeSsrPayload,
+  type PreloadFileTreeStyleOptions,
 } from './render/FileTree';
 export type {
   FileTreeAddEvent,

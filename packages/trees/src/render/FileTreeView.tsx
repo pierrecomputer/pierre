@@ -15,6 +15,7 @@ import { MiddleTruncate } from '../components/OverflowText';
 import {
   CONTEXT_MENU_SLOT_NAME,
   CONTEXT_MENU_TRIGGER_TYPE,
+  FILE_TREE_GUIDE_STYLE_ATTRIBUTE,
   HEADER_SLOT_NAME,
 } from '../constants';
 import type { RemappedIcon } from '../iconConfig';
@@ -54,6 +55,7 @@ import type { GitStatus } from '../publicTypes';
 import type { SVGSpriteNames } from '../sprite';
 import { DEFAULT_FILE_TREE_LABELS } from '../utils/fileTreeLabels';
 import { GIT_STATUS_LABEL } from '../utils/gitStatusPresentation';
+import { removeShadowStyle, setShadowStyle } from '../utils/shadowStyle';
 import { shouldBumpControllerRevision } from './controllerSnapshotSubscription';
 import {
   focusElement,
@@ -1576,6 +1578,7 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
     nameTruncationPriority,
     estimatedVisibleRowCount = 0,
     initialViewportHeight = FILE_TREE_DEFAULT_VIEWPORT_HEIGHT,
+    onServerGuideStyleText,
   } = viewProps;
   const contextMenuAnchorRef = useRef<HTMLDivElement>(null);
   const contextMenuTriggerRef = useRef<HTMLButtonElement>(null);
@@ -4013,6 +4016,33 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
   const guideStyleText = getFileTreeGuideStyleText(
     focusedVisibleRow?.ancestorPaths.at(-1) ?? null
   );
+  onServerGuideStyleText?.(guideStyleText);
+  // The focused folder's guide goes in a shadow root stylesheet
+  // (setShadowStyle) instead of a <style> rendered here, since a CSP without
+  // 'unsafe-inline' blocks that.
+  useLayoutEffect(() => {
+    const shadowRoot = rootRef.current?.getRootNode();
+    if (!(shadowRoot instanceof ShadowRoot)) {
+      return;
+    }
+    if (guideStyleText === '') {
+      removeShadowStyle(shadowRoot, FILE_TREE_GUIDE_STYLE_ATTRIBUTE);
+    } else {
+      setShadowStyle(
+        shadowRoot,
+        FILE_TREE_GUIDE_STYLE_ATTRIBUTE,
+        guideStyleText
+      );
+    }
+  }, [guideStyleText]);
+  useLayoutEffect(() => {
+    const shadowRoot = rootRef.current?.getRootNode();
+    return () => {
+      if (shadowRoot instanceof ShadowRoot) {
+        removeShadowStyle(shadowRoot, FILE_TREE_GUIDE_STYLE_ATTRIBUTE);
+      }
+    };
+  }, []);
   const activeDescendantId =
     isSearchOpen && focusedPath != null
       ? getFileTreeFocusedRowDomId(
@@ -4323,10 +4353,6 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
         position: 'relative',
       }}
     >
-      <style
-        data-file-tree-guide-style="true"
-        dangerouslySetInnerHTML={{ __html: guideStyleText }}
-      />
       <slot name={HEADER_SLOT_NAME} data-type="header-slot" />
       {searchEnabled ? (
         <div
