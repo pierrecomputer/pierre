@@ -58,6 +58,24 @@ describe('wide directory additions', () => {
     }
   );
 
+  test('preserves pinned roots through wide batch merges and compaction', () => {
+    const store = new PathStore(
+      { paths: Array.from({ length: 150 }, (_, i) => 'file' + i) },
+      (a, b) => Number(b === 'last') - Number(a === 'last')
+    );
+    store.batch([
+      { type: 'add', path: 'last' },
+      { type: 'add', path: 'dir/file' },
+    ]);
+    expect(store.getVisibleIndex('last')).toBe(0);
+    const before = store.list();
+    store.cleanup({ mode: 'aggressive' });
+    expect(store.list()).toEqual(before);
+    store.add('abc');
+    expect(store.getVisibleIndex('last')).toBe(0);
+    expect(store.getVisibleIndex('abc')).toBe(2);
+  });
+
   test('ordering roots keeps the wide batch fast path inside a folder', () => {
     const { store, reads } = measureSiblingReads(() => {
       throw new Error('Should not compare descendants as roots');
