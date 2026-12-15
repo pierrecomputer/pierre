@@ -666,7 +666,7 @@ function findChildInsertIndex(
   if (
     last != null &&
     state.snapshot.options.sort === 'default' &&
-    compareSiblingNodesDefault(state, childId, last) >= 0
+    compareSiblingNodes(state, childId, last) >= 0
   ) {
     return high;
   }
@@ -745,7 +745,7 @@ export function flushChildOrder(
   for (const [index, sortedCount] of pending) {
     const { childIds } = index;
     const added = childIds.slice(sortedCount);
-    added.sort((left, right) => compareSiblingNodesDefault(state, left, right));
+    added.sort((left, right) => compareSiblingNodes(state, left, right));
     let end = sortedCount;
     for (let i = added.length - 1; i >= 0; i--) {
       const childId = added[i];
@@ -790,29 +790,54 @@ function removeChildReference(
   }
 }
 
-function compareSiblingNodes(
+// Input preparation and streaming use their usual order. A stable sort of
+// just the root IDs preserves that order for siblings of equal priority.
+export function applyRootOrder(
   state: PathStoreState,
-  leftId: NodeId,
-  rightId: NodeId
-): number {
-  const sortOption = state.snapshot.options.sort;
-  if (sortOption === 'default') {
-    return compareSiblingNodesDefault(state, leftId, rightId);
-  }
+  compare: NonNullable<PathStoreState['compareRootNames']>
+): void {
+  state.compareRootNames = compare;
+  const index = getDirectoryIndex(state, state.snapshot.rootId);
+  index.childIds.sort((left, right) =>
+    compareRoots(state, requireNode(state, left), requireNode(state, right))
+  );
+  updateChildPositionsFrom(index, 0);
+}
 
-  return sortOption(
-    createCompareEntry(state, leftId),
-    createCompareEntry(state, rightId)
+function compareRoots(
+  state: PathStoreState,
+  left: PathStoreNode,
+  right: PathStoreNode
+): number {
+  const { segmentTable } = state.snapshot;
+  return state.compareRootNames!(
+    getSegmentValue(segmentTable, left.nameId),
+    getSegmentValue(segmentTable, right.nameId)
   );
 }
 
-function compareSiblingNodesDefault(
+function compareSiblingNodes(
   state: PathStoreState,
   leftId: NodeId,
   rightId: NodeId
 ): number {
   const leftNode = requireNode(state, leftId);
   const rightNode = requireNode(state, rightId);
+  if (
+    state.compareRootNames != null &&
+    leftNode.parentId === state.snapshot.rootId
+  ) {
+    const priority = compareRoots(state, leftNode, rightNode);
+    if (priority !== 0) return priority;
+  }
+
+  const sort = state.snapshot.options.sort;
+  if (sort !== 'default') {
+    return sort(
+      createCompareEntry(state, leftId),
+      createCompareEntry(state, rightId)
+    );
+  }
 
   const leftIsDirectory = isDirectoryNode(leftNode);
   const rightIsDirectory = isDirectoryNode(rightNode);

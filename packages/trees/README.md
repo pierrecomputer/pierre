@@ -94,30 +94,27 @@ const tree = new FileTree({ preparedInput });
 Use `prepareFileTreeInput(paths)` for raw input. Use
 `preparePresortedFileTreeInput(paths)` when the final order is already known.
 
-Use `compareFileTreeEntries` as the fallback in a custom sort to keep folders
-first and order names naturally within each group. For example, put the `src`
-root first while preserving the usual order everywhere else.
+Pass `rootOrder` to pin top-level names in the order listed. For example, this
+puts `src` above `docs` and keeps `app2.ts` before `app10.ts`.
 
 ```ts
-import {
-  compareFileTreeEntries,
-  type FileTreeSortComparator,
-  prepareFileTreeInput,
-} from '@pierre/trees/input';
+import { FileTree } from '@pierre/trees';
 
-const sort: FileTreeSortComparator = (left, right) => {
-  const leftIsSource = left.segments[0] === 'src';
-  const rightIsSource = right.segments[0] === 'src';
-  if (leftIsSource !== rightIsSource) return leftIsSource ? -1 : 1;
-  return compareFileTreeEntries(left, right);
-};
-
-const paths = ['docs/intro.md', 'src/app10.ts', 'src/app2.ts'];
-const preparedInput = prepareFileTreeInput(paths, { sort });
+const tree = new FileTree({
+  paths: ['docs/intro.md', 'src/app10.ts', 'src/app2.ts'],
+  rootOrder: ['src'],
+});
 ```
 
-Pass the same `sort` to `new FileTree({ preparedInput, sort })` so later
-insertions use the same order.
+Use exact names without a trailing slash. A name can refer to a file or a
+folder, including one added later. Unlisted roots and all descendants keep their
+usual order. The setting survives `resetPaths`. Prepare paths and feed
+`streamPaths` in the same order you would use without pinned roots.
+
+For other ordering rules, pass a custom `sort` to both `prepareFileTreeInput`
+and `new FileTree`. Use `compareFileTreeEntries` from `@pierre/trees/input` as a
+fallback for natural ordering. A nonempty `rootOrder` takes precedence at the
+root. On its own it keeps fast batch insertion and ordered streams available.
 
 ## WebAssembly engine
 
@@ -135,10 +132,10 @@ const tree = new FileTree({
 ```
 
 The engine tries WebAssembly when building or resetting a tree from a nonempty
-presorted prepared input with the default sort. It uses JavaScript for other
-inputs and when the runtime or Content Security Policy blocks WebAssembly.
-Compilation is lazy and the compiled module is reused. Each tree owns its store,
-and its mutations stay on that store until the next reset.
+presorted prepared input with the default sort and no pinned roots. It uses
+JavaScript for other inputs and when the runtime or Content Security Policy
+blocks WebAssembly. Compilation is lazy and the compiled module is reused. Each
+tree owns its store, and its mutations stay on that store until the next reset.
 
 An empty tree that starts on JavaScript stays on JavaScript as paths stream in.
 Choosing Wasm does not start a worker. Inspect `data-file-tree-engine` on the

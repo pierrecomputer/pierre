@@ -389,7 +389,11 @@ function runAggressiveCleanup(state: PathStoreState): void {
     'store.cleanup.aggressive.rebuildSnapshot',
     () => {
       const builder = new PathStoreBuilder(builderOptions);
-      builder.appendPaths(canonicalPaths);
+      // Pinned roots put whole subtrees out of input sort order. This
+      // listing already follows the live store's sibling order.
+      if (state.compareRootNames != null)
+        builder.appendPresortedPaths(canonicalPaths);
+      else builder.appendPaths(canonicalPaths);
       return builder.finish();
     }
   );
