@@ -66,6 +66,37 @@ test('preserves default input order for streams and uses JS for pinned roots', a
   tree.destroy();
 });
 
+test('multi-item drops validate presorted paths even when a pinned root moves first', async () => {
+  const Controller = await loadFileTreeController();
+  const errors: string[] = [];
+  const tree = new Controller({
+    paths: ['a/one', 'a/two', 'src/two'],
+    presorted: true,
+    rootOrder: ['src'],
+    initialExpansion: 'open',
+    initialSelectedPaths: ['a/one', 'a/two'],
+    dragAndDrop: { onDropError: (error) => errors.push(error) },
+  });
+  const drop = () => {
+    tree.startDrag('a/one');
+    tree.setDragTarget({
+      kind: 'directory',
+      directoryPath: 'src/',
+      hoveredPath: 'src/',
+      flattenedSegmentPath: null,
+    });
+    return tree.completeDrag();
+  };
+  expect(drop()).toBe(false);
+  expect(errors).toEqual(['Destination already exists: "src/two"']);
+  expect(tree.getItem('a/one')).not.toBeNull();
+  tree.move('src/two', 'src/keep');
+  expect(drop()).toBe(true);
+  expect(tree.getItem('src/one')).not.toBeNull();
+  expect(tree.getItem('src/two')).not.toBeNull();
+  tree.destroy();
+});
+
 test('focus recovery and custom sort respect root priority', async () => {
   const Controller = await loadFileTreeController();
   const tree = new Controller({

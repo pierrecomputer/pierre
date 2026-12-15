@@ -7,7 +7,10 @@ import type {
   PathStoreVisibleRow as PathStoreVisibleRowData,
 } from '@pierre/path-store';
 
-import type { FileTreePreparedInput } from '../preparedInput';
+import {
+  type FileTreePreparedInput,
+  preparePresortedFileTreeInput,
+} from '../preparedInput';
 import { ChildLoads, unwrapLoadBatch } from './childLoads';
 import {
   buildDropOperations,
@@ -1773,7 +1776,16 @@ export class FileTreeController
     operations: readonly FileTreeBatchOperation[]
   ): void {
     const currentPaths = this.#store.list();
-    const validationStore = this.#createStore(currentPaths);
+    // The live listing groups siblings in display order. Pinned roots can
+    // violate the input order checked by presorted, so reuse the known tree
+    // order directly instead of sorting all paths again.
+    const validationStore =
+      this.#compareRootNames == null
+        ? this.#createStore(currentPaths)
+        : this.#createStore(
+            undefined,
+            preparePresortedFileTreeInput(currentPaths)
+          );
     validationStore.batch(operations);
   }
 
