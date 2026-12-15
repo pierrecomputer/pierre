@@ -3,6 +3,7 @@
   (import "./segments.wat")
   (import "./state.wat")
   (import "./ingest.wat")
+  (import "./preorder.wat")
   (import "./lookup.wat")
   (import "./projection.wat")
   (import "./mutate.wat")
@@ -30,13 +31,18 @@
     (call $inputDrop))
 
   (func (export "storeInit") (param $lines i32)
-    (call $storeInit (local.get $lines)))
+    (call $storeInit (local.get $lines))
+    (global.set $maxDepth (i32.const 0))
+    (call $set (i32.const $A.stack) (i32.const 128) (i32.const 0)))
 
   (func (export "ingest") (param $ptr i32) (param $len i32) (param $validate i32) (result i32)
     (call $ingest (local.get $ptr) (i32.add (local.get $ptr) (local.get $len)) (local.get $validate)))
 
   (func (export "finishIngest")
     (call $buildChildren)
+    (call $finishLinks))
+
+  (func $finishLinks (export "finishLinks")
     (call $startLookups)
     (call $inputDrop))
 

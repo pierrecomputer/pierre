@@ -63,6 +63,8 @@ export type {
   FileTreePathStreamOptions,
   FileTreePathStreamResult,
   FileTreeChildPage,
+  FileTreeCompactOptions,
+  FileTreeCompactSource,
   FileTreeDirectoryLoadState,
   FileTreeDropTarget,
   FileTreeExpandedChangeListener,

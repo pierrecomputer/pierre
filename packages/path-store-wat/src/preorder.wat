@@ -1,13 +1,13 @@
 (module
-  (import "../../src/path-store.wat")
+  (import "./ingest.wat")
 
-  ;; Benchmark-only preorder. ASCII depth (+32), kind, escaped basename, LF.
+  ;; Compact preorder v1. ASCII depth (+32), kind, escaped basename, LF.
   ;; A directory introduces the parent id for the next depth. No full path
   ;; is reconstructed. Stack entries survive chunk boundaries until finish.
   (global $maxDepth (mut i32) (i32.const 0))
   (func (export "preorder") (param $p i32) (param $len i32) (result i32)
     (local $end i32) (local $depth i32) (local $kind i32) (local $flags i32)
-    (local $start i32) (local $parent i32) (local $id i32) (local $count i32)
+    (local $pathLen i32) (local $start i32) (local $parent i32) (local $id i32) (local $count i32)
     (local.set $end (i32.add (local.get $p) (local.get $len)))
     (block $done
       (loop $record
@@ -37,6 +37,13 @@
         (local.set $parent (i32.const 0))
         (if (local.get $depth)
           (then (local.set $parent (call $get (i32.const $A.stack) (local.get $depth)))))
+        ;; The second stack region holds each ancestor's encoded prefix
+        ;; length, including the slash. Both regions fit in the initial stack.
+        (local.set $pathLen (i32.add (i32.sub (local.get $p) (local.get $start))
+          (call $get (i32.const $A.stack) (i32.add (i32.const 128) (local.get $depth)))))
+        (if (i32.ge_u (local.get $pathLen) (i32.const 16384)) (then (unreachable)))
+        (call $set (i32.const $A.stack) (i32.add (i32.const 129) (local.get $depth))
+          (i32.add (local.get $pathLen) (i32.const 1)))
         (global.set $maxDepth (local.get $depth))
         (local.set $depth (i32.add (local.get $depth) (i32.const 1)))
         (local.set $id (call $pushNode (local.get $parent)

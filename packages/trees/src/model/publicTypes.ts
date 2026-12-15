@@ -124,6 +124,21 @@ export type FileTreeChildLoader = (
   request: { cursor?: string; signal: AbortSignal }
 ) => Promise<FileTreeChildPageResult>;
 
+/** Experimental snapshot of a canonical, default-order Wasm tree. */
+export interface FileTreeCompactOptions {
+  version: 1;
+  /** Files and explicit empty directories, including the preview. */
+  pathCount: number;
+  /** All files and directories, excluding the root. */
+  nodeCount: number;
+  estimatedVisibleRowCount?: number;
+}
+
+/** Uncompressed preorder bytes, at most 256 KiB per chunk. */
+export type FileTreeCompactSource = (request: {
+  signal: AbortSignal;
+}) => AsyncIterable<Uint8Array>;
+
 export interface FileTreePathStreamOptions {
   /**
    * Reserve space during this run for the final visible row count, including

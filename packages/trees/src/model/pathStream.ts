@@ -2,6 +2,7 @@ import { comparePreparedPaths, parseInputPath } from '@pierre/path-store';
 
 import type { FileTreeStore } from './engine';
 import type {
+  FileTreeCompactSource,
   FileTreePathSource,
   FileTreePathStream,
   FileTreePathStreamResult,
@@ -56,21 +57,44 @@ function publish(store: FileTreeStore, paths: string[], after?: string): void {
 
 // Cancellation must also settle when next() never resolves. Remove the
 // abort listener after every pull instead of retaining one per source chunk.
-async function pull(
-  iterator: AsyncIterator<readonly string[]>,
-  signal: AbortSignal
-) {
+async function pull<T>(iterator: AsyncIterator<T>, signal: AbortSignal) {
   let stop!: () => void;
   try {
-    return await new Promise<IteratorResult<readonly string[]>>(
-      (resolve, reject) => {
-        stop = () => resolve({ done: true, value: undefined });
-        signal.addEventListener('abort', stop, { once: true });
-        void Promise.resolve(iterator.next()).then(resolve, reject);
-      }
-    );
+    return await new Promise<IteratorResult<T>>((resolve, reject) => {
+      stop = () => resolve({ done: true, value: undefined });
+      signal.addEventListener('abort', stop, { once: true });
+      void Promise.resolve(iterator.next()).then(resolve, reject);
+    });
   } finally {
     signal.removeEventListener('abort', stop);
+  }
+}
+
+// Cancel a blocked producer without waiting for next() or return(). The
+// caller aborts the source signal on failure so a worker can release a pull.
+export async function* compactChunks(
+  source: FileTreeCompactSource,
+  signal: AbortSignal
+): AsyncGenerator<Uint8Array> {
+  signal.throwIfAborted();
+  const iterator = source({ signal })[Symbol.asyncIterator]();
+  let complete = false;
+  try {
+    for (;;) {
+      signal.throwIfAborted();
+      const item = await pull(iterator, signal);
+      signal.throwIfAborted();
+      if (item == null || item.done === true) {
+        complete = true;
+        return;
+      }
+      yield item.value;
+    }
+  } finally {
+    if (!complete)
+      void Promise.resolve()
+        .then(() => iterator.return?.())
+        .catch(() => {});
   }
 }
 

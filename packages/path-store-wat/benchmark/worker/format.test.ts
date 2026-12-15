@@ -6,7 +6,7 @@ import { PathStore } from '../../lib/store';
 import { transformWat, wat2wasm } from '../../scripts/build';
 import { encodePreorder, partition, records } from './format';
 
-const source = new URL('./preorder.wat', import.meta.url);
+const source = new URL('../../src/path-store.wat', import.meta.url);
 const wasm = new WebAssembly.Module(
   wat2wasm(source.pathname, transformWat(source).code)
 );

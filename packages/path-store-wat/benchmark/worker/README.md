@@ -1,9 +1,10 @@
 # Worker and streaming experiments
 
-This is a browser benchmark of the Wasm path store. The package build and
-FileTree API are unchanged. Run from the repo root with the workspace's
-Playwright Chromium installed. The harness serves generated fixtures on loopback
-with cross-origin isolation and closes the browser and server.
+This browser benchmark compares Wasm store placement and ingestion. The
+[FileTree demo](#filetree-demo) below uses a subset of these experiments. Run
+from the repo root with the workspace's Playwright Chromium installed. The
+harness serves generated fixtures on loopback with cross-origin isolation and
+closes the browser and server.
 
 ```sh
 export AGENT=1
@@ -85,3 +86,47 @@ temporary private views for shared memory.
 The shard probe checks static row composition. IDs, root sibling positions,
 ancestor indexes and edits would require a global mapping. The probe retains an
 extra reference store outside the timed build for verification.
+
+## FileTree demo
+
+Run `moonx docs:dev-trees --ignore-ci-checks` and open
+`/trees-dev/streaming?engine=wasm&bulk=1`. The link above the tree switches
+between compact and progressive loading. Hydrate both AOSP gzip assets with Git
+LFS. If only the JSON gzip is available, run
+`bun apps/docs/scripts/generateAospArtifacts.ts --compact-only` from the root.
+
+The experimental `model.loadCompactPaths(source, options)` requires a fully
+loaded Wasm preview in default order, limited to 8,192 nodes. Supply an async
+iterable of uncompressed bytes from `source({ signal })` and a manifest with
+`version: 1`, `pathCount`, `nodeCount` and optionally
+`estimatedVisibleRowCount`. Use the preorder encoding above with explicit
+directories only for empty leaves. Stream the entire snapshot including the
+exact preview prefix. Limits are 256 KiB per chunk, 128 MiB total, 4 million
+nodes and 16 KiB per encoded path. The path count includes empty directories.
+The node count includes all directories and excludes the root.
+
+The demo worker fetches one gzip asset and transfers pages with one-page
+lookahead. Before reporting EOF it verifies the seed revision, the SHA-256 of
+the concatenated SHA-256 digests of the uncompressed 256 KiB pages. The model
+validates encoding, framing, order, collisions, counts and the prefix. Sources
+other than the demo are responsible for checking their own revision.
+
+A private Wasm instance on main accepts the stream. Index and count passes visit
+ranges of 32,768 nodes and yield at task boundaries. Completion publishes one
+reset, preserving preview selection, focus and expansion. New folders use the
+configured expansion defaults. No intermediate prefix is published. The returned
+handle supports `cancel()` and `done`, with `committed` counting only new paths.
+Structural edits and lazy loads cancel the replacement. Invalid input leaves the
+preview intact. The ordinary `streamPaths` API still supports progressive
+commits.
+
+The separate experimental `model.findFirstFile(query, signal)` scans the Wasm
+child lists cooperatively in tree order, including collapsed folders. It returns
+a canonical file path or null and rejects stale or aborted reads. The demo opens
+ancestors and jumps to the result. This lookup leaves the existing all-matches
+filter unchanged.
+
+Set `TREES_AOSP_BENCH=1` for the full-asset tests in
+`apps/docs/test/e2e/trees-dev-streaming.pw.ts`. The matched end-jump cases time
+network release until the loaded count and final row are in the DOM.
+`TREES_AOSP_CPU_RATE=4` enables Chromium CPU throttling.

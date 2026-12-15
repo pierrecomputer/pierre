@@ -5,8 +5,21 @@ import {
 } from '@pierre/path-store';
 
 import type { FileTreeEngine } from '../engine';
+import type { FileTreeCompactOptions } from './publicTypes';
 
-export type FileTreeStore = StoreMethods & { readonly engineKind?: 'wasm' };
+export type FileTreeStore = StoreMethods & {
+  readonly engineKind?: 'wasm';
+  findFirstFile?(
+    query: string,
+    wait: () => Promise<void>
+  ): Promise<string | null>;
+  stageCompact?(
+    chunks: AsyncIterable<Uint8Array>,
+    listing: FileTreeCompactOptions,
+    options: PathStoreConstructorOptions,
+    wait: () => Promise<void>
+  ): Promise<{ store: FileTreeStore; lastPath: string }>;
+};
 
 // Derive signatures from the JS store. An engine only needs to implement
 // the methods the controller actually calls.

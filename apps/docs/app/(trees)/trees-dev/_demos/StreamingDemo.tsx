@@ -6,11 +6,12 @@ import {
   useFileTree,
 } from '@pierre/trees/react';
 import { RotateCcw } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
 
 import { useTreesDevSettings } from '../_components/TreesDevSettingsProvider';
 import { type AospSeed, streamOptions } from '../_lib/aospStream';
-import { streamAosp } from '../_lib/streamAosp';
+import { compactAosp, streamAosp } from '../_lib/streamAosp';
 import { useDemoInput } from '../_lib/useDemoInput';
 
 interface Props {
@@ -24,10 +25,13 @@ const button =
 
 export function StreamingDemo(props: Props) {
   const { flattenEmptyDirectories } = useTreesDevSettings();
+  const params = useSearchParams();
+  const bulk = params.get('bulk') === '1' && params.get('engine') === 'wasm';
   const [attempt, setAttempt] = useState(0);
   return (
     <Run
-      key={String(flattenEmptyDirectories) + attempt}
+      key={String(bulk) + String(flattenEmptyDirectories) + attempt}
+      bulk={bulk}
       flattenEmptyDirectories={flattenEmptyDirectories}
       {...props}
       replay={() => setAttempt((n) => n + 1)}
@@ -39,8 +43,13 @@ function Run({
   seed,
   preloadedData,
   replay,
+  bulk,
   flattenEmptyDirectories,
-}: Props & { replay: () => void; flattenEmptyDirectories: boolean }) {
+}: Props & {
+  bulk: boolean;
+  replay: () => void;
+  flattenEmptyDirectories: boolean;
+}) {
   const input = useDemoInput(seed.paths);
   const { model } = useFileTree({
     ...streamOptions,
@@ -64,19 +73,26 @@ function Run({
     let frame = 0;
     let last = start;
     let disposed = false;
-    const run = model.streamPaths(
-      ({ signal }) =>
-        streamAosp(seed, signal, (n) => {
-          files = n;
-        }),
-      {
-        after: seed.paths.at(-1),
-        estimatedVisibleRowCount: flattenEmptyDirectories
-          ? seed.flattenedRows
-          : seed.rows,
-      }
-    );
-
+    const estimatedVisibleRowCount = flattenEmptyDirectories
+      ? seed.flattenedRows
+      : seed.rows;
+    const run = bulk
+      ? model.loadCompactPaths(({ signal }) => compactAosp(seed, signal), {
+          version: 1,
+          pathCount: seed.files,
+          nodeCount: seed.rows,
+          estimatedVisibleRowCount,
+        })
+      : model.streamPaths(
+          ({ signal }) =>
+            streamAosp(seed, signal, (n) => {
+              files = n;
+            }),
+          {
+            after: seed.paths.at(-1),
+            estimatedVisibleRowCount,
+          }
+        );
     // Sample the rendered gap once per frame. Keep the meter off the path
     // of individual commits and stop sampling on completion or unmount.
     function sample(now: number, done = false) {
@@ -108,6 +124,8 @@ function Run({
       if (disposed) return;
       cancelAnimationFrame(frame);
       files = seed.paths.length + result.committed;
+      if (result.status === 'cancelled')
+        setError('Load cancelled to preserve local changes');
       if (result.status === 'error') setError(String(result.error));
       sample(performance.now(), true);
     });
@@ -116,7 +134,7 @@ function Run({
       cancelAnimationFrame(frame);
       run.cancel();
     };
-  }, [model, seed, flattenEmptyDirectories]);
+  }, [model, seed, flattenEmptyDirectories, bulk]);
 
   // Exercise exactly the same range as a native scrollbar drag, including
   // positions the model cannot resolve to a path yet.
@@ -128,6 +146,38 @@ function Run({
       pane.scrollTop = fraction * (pane.scrollHeight - pane.clientHeight);
   }
 
+  const request = useRef<AbortController | null>(null);
+  const [found, setFound] = useState('');
+  useEffect(() => () => request.current?.abort(), []);
+  async function find(value: string) {
+    request.current?.abort();
+    const abort = new AbortController();
+    request.current = abort;
+    const start = performance.now();
+    setFound('Searching…');
+    try {
+      const path = await model.findFirstFile(value, abort.signal);
+      if (abort.signal.aborted) return;
+      if (path != null) {
+        for (
+          let slash = path.indexOf('/');
+          slash >= 0;
+          slash = path.indexOf('/', slash + 1)
+        ) {
+          const folder = model.getItem(path.slice(0, slash + 1));
+          if (folder != null && 'expand' in folder && !folder.isExpanded())
+            folder.expand();
+        }
+        model.scrollToPath(path);
+      }
+      setFound(
+        `${path ?? 'No matching file'} · ${Math.round(performance.now() - start)} ms`
+      );
+    } catch (error) {
+      if (!abort.signal.aborted) setFound(String(error));
+    }
+  }
+
   const complete = stats.files === seed.files;
   return (
     <section className="mx-auto flex max-w-4xl flex-col gap-4">
@@ -136,6 +186,15 @@ function Run({
         <p className="text-muted-foreground mt-1 text-sm">
           Scroll, select a file or fold a directory while the Android source
           tree loads. Jump ahead to see how quickly the listing catches up.
+        </p>
+        <p className="mt-2 text-sm">
+          {bulk ? 'Compact bulk load' : 'Progressive stream'} ·{' '}
+          <a
+            className="underline"
+            href={bulk ? '?engine=wasm' : '?engine=wasm&bulk=1'}
+          >
+            {bulk ? 'Try progressive commits' : 'Try compact Wasm load'}
+          </a>
         </p>
       </header>
       <div className="bg-background overflow-hidden rounded-xl border border-[var(--color-border)]">
@@ -171,12 +230,21 @@ function Run({
           />
         </div>
         <div className="flex flex-wrap justify-between gap-x-6 gap-y-1 px-4 py-3 text-sm tabular-nums">
-          <span data-loaded={stats.files}>
+          <span
+            data-loaded={stats.files}
+            data-elapsed-ms={Math.round(stats.elapsed)}
+          >
             {number.format(stats.files)} / {number.format(seed.files)} files
           </span>
           <span className="text-muted-foreground">
-            {error != null ? 'Stopped' : complete ? 'Loaded' : 'Streaming'} ·{' '}
-            {(stats.elapsed / 1000).toFixed(1)} s
+            {error != null
+              ? 'Stopped'
+              : complete
+                ? 'Loaded'
+                : bulk
+                  ? 'Building'
+                  : 'Streaming'}{' '}
+            · {(stats.elapsed / 1000).toFixed(1)} s
           </span>
           <span data-waits={stats.waits}>
             {stats.waits} viewport {stats.waits === 1 ? 'wait' : 'waits'} ·{' '}
@@ -184,6 +252,36 @@ function Run({
           </span>
         </div>
       </div>
+      {bulk && (
+        <form
+          className="flex flex-wrap items-center gap-2 text-sm"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const path = new FormData(event.currentTarget).get('path');
+            if (typeof path === 'string') void find(path);
+          }}
+        >
+          <input
+            name="path"
+            required
+            aria-label="File path contains"
+            placeholder="File path contains"
+            className="rounded-md border border-[var(--color-border)] px-3 py-1.5"
+            onChange={() => {
+              request.current?.abort();
+              setFound('');
+            }}
+          />
+          <button
+            type="submit"
+            className={button + ' disabled:opacity-50'}
+            disabled={!complete}
+          >
+            Find first file
+          </button>
+          <output className="text-muted-foreground break-all">{found}</output>
+        </form>
+      )}
       {error != null && (
         <p role="alert" className="text-sm">
           {error}. Replay to try again.
@@ -191,9 +289,11 @@ function Run({
       )}
       <p className="text-muted-foreground text-xs leading-relaxed">
         All folders start open. The first {number.format(seed.paths.length)}{' '}
-        files come with the page. A worker decodes the download, and Trees adds
-        up to 128 paths per main-thread commit. A wait counts each time unloaded
-        rows enter the viewport.
+        files come with the page.{' '}
+        {bulk
+          ? 'A worker decompresses compact records. The preview stays interactive until Trees verifies and publishes the full listing.'
+          : 'A worker decodes the download, and Trees adds up to 128 paths per main-thread commit.'}{' '}
+        A wait counts each time unloaded rows enter the viewport.
       </p>
     </section>
   );

@@ -70,11 +70,17 @@ export interface EngineExports {
   findChild(parent: number, name: number): number;
   findInsertIndex(directory: number, child: number, end: number): number;
   finishIngest(): void;
+  indexDirs(start: number, end: number): void;
+  allocateChildren(): void;
+  fillChildren(start: number, end: number): void;
+  finishLinks(): void;
+  countRange(start: number, end: number): void;
   flattenChain(id: number): void;
   flattenedChild(id: number): number;
   flattenTerminal(id: number): number;
   ingest(ptr: number, len: number, validate: number): number;
   initCounts(): void;
+  preorder(ptr: number, len: number): number;
   inputBegin(len: number): number;
   inputDrop(): void;
   internSegment(ptr: number, len: number): number;

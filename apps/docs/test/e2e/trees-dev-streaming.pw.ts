@@ -157,3 +157,161 @@ for (const engine of ['js', 'wasm']) {
     ).toBeInViewport();
   });
 }
+
+// Hold the network while the real preview changes. Measure release through
+// the first rendering opportunity after publication, including validation.
+for (const bulk of [false, true]) {
+  const mode = bulk ? 'compact' : 'progressive';
+  test(`@diagnostic ${mode} AOSP publishes behind a selected, scrolled preview`, async ({
+    page,
+  }) => {
+    test.skip(
+      process.env.TREES_AOSP_BENCH !== '1',
+      'Requires full AOSP fixtures'
+    );
+    test.setTimeout(90_000);
+    const rate = Number(process.env.TREES_AOSP_CPU_RATE ?? 1);
+    const client = await page.context().newCDPSession(page);
+    await client.send('Emulation.setCPUThrottlingRate', { rate });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(
+      bulk ? '**/aosp-compact.gz' : '**/aosp-files.json.gz',
+      async (route) => {
+        await held;
+        await route.continue();
+      }
+    );
+    const pane = page.locator('[data-file-tree-virtualized-scroll]');
+    const first = page
+      .locator('button[data-item-path="art/adbconnection/adbconnection.cc"]')
+      .first();
+    try {
+      await page.goto(
+        '/trees-dev/streaming?engine=wasm' + (bulk ? '&bulk=1' : '')
+      );
+      await expect
+        .poll(() => pane.evaluate((el) => el.scrollHeight))
+        .toBeGreaterThan(1_000_000);
+      await first.click();
+      await expect(first).toHaveAttribute('aria-selected', 'true');
+      await page.getByRole('button', { name: 'End', exact: true }).click();
+      await expect(
+        page.locator('[data-file-tree-stream-gap]')
+      ).toBeInViewport();
+      await page.evaluate(() => {
+        performance.mark('release');
+      });
+    } finally {
+      release();
+    }
+    const timing = await page.evaluate(async () => {
+      const start = performance.getEntriesByName('release')[0].startTime;
+      let previous = start,
+        maxGap = 0;
+      do {
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => resolve())
+        );
+        const now = performance.now();
+        maxGap = Math.max(maxGap, now - previous);
+        previous = now;
+        if (now - start > 75000)
+          throw new Error(document.body.innerText.slice(-1200));
+      } while (
+        document.querySelector('[data-loaded]')?.getAttribute('data-loaded') !==
+          '1592568' ||
+        document
+          .querySelector('file-tree-container')
+          ?.shadowRoot?.querySelector(
+            '[data-item-path="trusty/vendor/google/aosp/pylintrc"]'
+          ) == null
+      );
+      return { elapsed: previous - start, maxGap };
+    });
+    console.log(JSON.stringify({ mode, rate, ...timing }));
+    await expect(
+      page.locator('[data-item-path="trusty/vendor/google/aosp/pylintrc"]')
+    ).toBeInViewport();
+    await page.getByRole('button', { name: 'Top', exact: true }).click();
+    await expect(first).toHaveAttribute('aria-selected', 'true');
+    if (!bulk) return;
+    const path = 'trusty/vendor/google/aosp/pylintrc';
+    await page.getByRole('textbox', { name: 'File path contains' }).fill(path);
+    await page.getByRole('button', { name: 'Find first file' }).click();
+    await expect(page.locator('output')).toContainText(path);
+    console.log('Cold lookup', await page.locator('output').innerText());
+    await expect(
+      page.locator('[data-item-path="trusty/vendor/google/aosp/pylintrc"]')
+    ).toBeInViewport();
+  });
+}
+
+test('@diagnostic compact AOSP keeps a folded preview and the current scroll position', async ({
+  page,
+}) => {
+  test.skip(
+    process.env.TREES_AOSP_BENCH !== '1',
+    'Requires compact AOSP fixture'
+  );
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/aosp-compact.gz', async (route) => {
+    await held;
+    await route.continue();
+  });
+  const pane = page.locator('[data-file-tree-virtualized-scroll]');
+  const folder = page
+    .locator('button[data-item-path="art/adbconnection/"]:visible')
+    .first();
+  let top = 0;
+  try {
+    await page.goto('/trees-dev/streaming?engine=wasm&bulk=1');
+    await expect
+      .poll(() => pane.evaluate((el) => el.scrollHeight))
+      .toBeGreaterThan(1_000_000);
+    await folder.click();
+    await expect(folder).toHaveAttribute('aria-expanded', 'false');
+    await pane.evaluate((el) => {
+      el.scrollTop = 3200;
+    });
+    top = await pane.evaluate((el) => el.scrollTop);
+  } finally {
+    release();
+  }
+  await expect(page.locator('[data-loaded]')).toHaveAttribute(
+    'data-loaded',
+    '1592568'
+  );
+  expect(await pane.evaluate((el) => el.scrollTop)).toBe(top);
+  await page.getByRole('button', { name: 'Top', exact: true }).click();
+  await expect(folder).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('a mismatched compact revision releases the reserved range and keeps the preview', async ({
+  page,
+}) => {
+  const { gzipSync } = await import('node:zlib');
+  await page.route('**/aosp-compact.gz', (route) =>
+    route.fulfill({ body: gzipSync(' .stale\n') })
+  );
+  await page.goto('/trees-dev/streaming?engine=wasm&bulk=1');
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'revision differs' })
+  ).toBeVisible();
+  await expect(page.locator('[data-loaded]')).toHaveAttribute(
+    'data-loaded',
+    '1024'
+  );
+  await expect
+    .poll(() =>
+      page
+        .locator('[data-file-tree-virtualized-scroll]')
+        .evaluate((el) => el.scrollHeight)
+    )
+    .toBeLessThan(100_000);
+});

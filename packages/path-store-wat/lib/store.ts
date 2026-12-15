@@ -51,6 +51,12 @@ import type {
 } from '@pierre/path-store';
 
 import {
+  type CompactListing,
+  ingestCompact,
+  verifyPrefix,
+  visitRanges,
+} from './compact';
+import {
   ArrayId,
   DEPTH_SHIFT,
   Engine,
@@ -69,6 +75,7 @@ import {
   subscribe,
 } from './events';
 import type { EventState } from './events';
+import { findFileId } from './findFile';
 
 const ROOT_ID = 0;
 const ROW_STRIDE = 6;
@@ -212,6 +219,35 @@ export class PathStore {
 
   // --- construction -------------------------------------------------------
 
+  // Keep the live instance queryable until the entire replacement is
+  // indexed. A fresh store also gives the staged build its own JS caches.
+  public async stageCompact(
+    chunks: AsyncIterable<Uint8Array>,
+    listing: CompactListing,
+    options: PathStoreConstructorOptions,
+    wait: () => Promise<void>
+  ): Promise<{ store: PathStore; lastPath: string }> {
+    if (
+      this.getNodeCount() > 8192 ||
+      this.#loadInfoById.size > 0 ||
+      this.#options.sort !== 'default'
+    )
+      throw new Error('Compact load requires a small, fully loaded preview');
+    const preview = this.list();
+    const store = new PathStore({ module: this.#module, ...this.#options });
+    const engine = store.#engine;
+    await ingestCompact(engine, chunks, listing, wait);
+    const ex = engine.exports;
+    store.#configure(options);
+    await wait();
+    await visitRanges(ex.nodeCount(), ex.countRange, wait, true);
+    await wait();
+    ex.compact();
+    engine.sync();
+    await wait();
+    return { store, lastPath: verifyPrefix(engine, preview) };
+  }
+
   #build(options: WasmPathStoreConstructorOptions): void {
     const exports = this.#engine.exports;
     exports.reset();
@@ -231,6 +267,16 @@ export class PathStore {
       this.#ingest(entries.map((entry) => entry.path));
     }
 
+    this.#configure(options);
+    exports.initCounts();
+    exports.compact();
+    this.#engine.sync();
+  }
+
+  // Both staged and synchronous builds use the same expansion defaults
+  // and explicit overrides, including the explicit-open optimization.
+  #configure(options: PathStoreConstructorOptions): void {
+    const exports = this.#engine.exports;
     const initialExpansion = options.initialExpansion ?? 'closed';
     exports.configure(
       this.#options.flattenEmptyDirectories ? 1 : 0,
@@ -255,10 +301,6 @@ export class PathStore {
         exports.openAll();
       }
     }
-
-    exports.initCounts();
-    exports.compact();
-    this.#engine.sync();
   }
 
   // Keep the directory stack and last path alive between batches. The
@@ -527,6 +569,15 @@ export class PathStore {
       .i32(ArrayId.pool)
       .slice(start, start + this.#childCount(id));
     return Array.from(children, (child) => this.#materializePath(child));
+  }
+
+  // Query only the first match, without constructing a full listing.
+  public async findFirstFile(
+    query: string,
+    wait: () => Promise<void>
+  ): Promise<string | null> {
+    const id = await findFileId(this.#engine, query, wait);
+    return id == null ? null : this.#materializePath(id);
   }
 
   public list(path?: string): string[] {

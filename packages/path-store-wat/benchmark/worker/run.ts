@@ -77,7 +77,7 @@ put('', '<!doctype html><body></body>', 'text/html');
 
 // Globals are instance-local even when memory is shared. Export the complete
 // control state for same-build, single-writer adoption before any edits.
-const source = transformWat(location('./preorder.wat')).code;
+const source = transformWat(location('../../src/path-store.wat')).code;
 const globals = Array.from(
   source.matchAll(/\(global (\$\w+) \(mut i32\)/g),
   (m) => m[1]

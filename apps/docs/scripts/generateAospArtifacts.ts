@@ -1,6 +1,4 @@
 #!/usr/bin/env bun
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { resolve as resolvePath } from 'node:path';
 // Produces the artifacts the trees-dev demo needs to serve the AOSP
 // workload without loading the full 141 MB fixture inside the Vercel function:
 //
@@ -13,11 +11,16 @@ import { resolve as resolvePath } from 'node:path';
 //   3. aospSeed.json — initial paths and visible row count for streaming.
 //
 // Run from the repo root: `bun apps/docs/scripts/generateAospArtifacts.ts`.
-import { gzipSync } from 'node:zlib';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { resolve as resolvePath } from 'node:path';
+import { gunzipSync, gzipSync } from 'node:zlib';
 
+import { encodePreorder } from '../../../packages/path-store-wat/lib/encodeCompact';
 import { preparePaths as sortCanonicalPaths } from '../../../packages/path-store/src/builder';
 import { PathStore } from '../../../packages/path-store/src/store';
 import { AOSP_PAGE_SIZE } from '../app/(trees)/trees-dev/_lib/aospPages';
+import { COMPACT_PAGE_BYTES } from '../app/(trees)/trees-dev/_lib/compactPages';
 
 const PREVIEW_PATH_COUNT = 100;
 const repoRoot = resolvePath(import.meta.dirname, '../../..');
@@ -61,6 +64,39 @@ function deriveAllExpandedPaths(paths: readonly string[]): string[] {
   }
 
   return [...folders];
+}
+
+// Hash fixed uncompressed pages so the worker can check the revision
+// without keeping the download or relying on gzip chunk boundaries.
+function compactRevision(paths: readonly string[]): string {
+  const bytes = encodePreorder(paths);
+  const revision = createHash('sha256');
+  for (let i = 0; i < bytes.length; i += COMPACT_PAGE_BYTES)
+    revision.update(
+      createHash('sha256')
+        .update(bytes.subarray(i, i + COMPACT_PAGE_BYTES))
+        .digest()
+    );
+  writeFileSync(
+    resolvePath(gzOutputDir, 'aosp-compact.gz'),
+    gzipSync(bytes, { level: 6 })
+  );
+  return revision.digest('hex');
+}
+
+const seedPath = resolvePath(
+  repoRoot,
+  'apps/docs/app/(trees)/trees-dev/_lib/aospSeed.json'
+);
+// Reuse the hydrated listing when the original raw fixture is unavailable.
+if (process.argv.includes('--compact-only')) {
+  const { paths } = JSON.parse(
+    gunzipSync(readFileSync(gzOutputPath)).toString()
+  );
+  const seed = JSON.parse(readFileSync(seedPath, 'utf8'));
+  seed.compactRevision = compactRevision(paths);
+  writeFileSync(seedPath, JSON.stringify(seed, null, 2) + '\n');
+  process.exit(0);
 }
 
 console.log(`[aosp] reading ${sourcePath}`);
@@ -114,6 +150,7 @@ writeFileSync(
       rows,
       flattenedRows,
       paths: sortedPaths.slice(0, AOSP_PAGE_SIZE),
+      compactRevision: compactRevision(sortedPaths),
     },
     null,
     2
