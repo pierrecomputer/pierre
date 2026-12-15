@@ -58,8 +58,14 @@ export function createFileTreeEngine(impl: FileTreeEngineImpl): FileTreeEngine {
 }
 
 export function resolveFileTreeEngine(
-  engine: FileTreeEngine | undefined
+  engine: FileTreeEngine | undefined,
+  compareRootNames?: (left: string, right: string) => number
 ): FileTreeEngineImpl {
+  if (compareRootNames != null) {
+    return {
+      createStore: (options) => new PathStore(options, compareRootNames),
+    };
+  }
   return engine == null
     ? defaultEngine
     : (engine as unknown as FileTreeEngineImpl);

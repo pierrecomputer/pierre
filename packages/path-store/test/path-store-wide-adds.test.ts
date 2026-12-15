@@ -15,10 +15,15 @@ function add(path: string): PathStoreOperation {
 
 // Observe array reads on a real store, without a timing threshold or counters
 // in production. A chunk scan, position repair or splice touches each sibling.
-function measureSiblingReads() {
+function measureSiblingReads(
+  compareRootNames?: (left: string, right: string) => number
+) {
   const finish = spyOn(PathStoreBuilder.prototype, 'finish');
   try {
-    const store = new PathStore({ initialExpansion: 'open', paths: ['wide/'] });
+    const store = new PathStore(
+      { initialExpansion: 'open', paths: ['wide/'] },
+      compareRootNames
+    );
     const result = finish.mock.results[0];
     if (result.type !== 'return') throw new Error('Missing builder result');
     const { directories, rootId } = result.value;
@@ -52,6 +57,16 @@ describe('wide directory additions', () => {
       expect(getVisiblePaths(store, 992, 1024)).toEqual(paths.slice(991));
     }
   );
+
+  test('ordering roots keeps the wide batch fast path inside a folder', () => {
+    const { store, reads } = measureSiblingReads(() => {
+      throw new Error('Should not compare descendants as roots');
+    });
+    const paths = Array.from({ length: 1024 }, (_, i) => `wide/file${i}`);
+    store.batch(paths.map(add).reverse());
+    expect(reads()).toBeLessThan(64 * paths.length);
+    expect(store.list()).toEqual(paths);
+  });
 
   test('empty added directories defer their lookup maps', () => {
     const { store, index, directories } = measureSiblingReads();

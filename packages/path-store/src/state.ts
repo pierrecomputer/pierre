@@ -29,6 +29,7 @@ export interface MoveTarget {
 
 export interface PathStoreState {
   activeNodeCount: number;
+  compareRootNames?: (left: string, right: string) => number;
   collapsedDirectoryIds: Set<NodeId>;
   collapseNewDirectoriesByDefault: boolean;
   defaultExpansion: PathStoreInitialExpansion;

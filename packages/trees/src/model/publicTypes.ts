@@ -58,14 +58,16 @@ export interface FileTreeGitStatusPatch {
 interface FileTreeStoreOptions {
   /**
    * Pass `wasmEngine` from `@pierre/trees/wasm` to prefer WebAssembly
-   * for nonempty presorted prepared input with the default sort. JavaScript
-   * is the default and fallback. Each reset re-evaluates the preference.
+   * for nonempty presorted prepared input with default sorting and no pinned
+   * roots. JavaScript is the default and fallback on each reset.
    */
   engine?: FileTreeEngine;
   flattenEmptyDirectories?: boolean;
   initialExpansion?: FileTreeInitialExpansion;
   initialExpandedPaths?: readonly FileTreePublicId[];
   presorted?: boolean;
+  /** Pin top-level names in this order, before other roots. Uses the JS engine. */
+  rootOrder?: readonly string[];
   sort?: 'default' | FileTreeSortComparator;
 }
 
