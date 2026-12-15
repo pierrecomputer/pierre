@@ -11,6 +11,17 @@ export function normalizeInputPath(
   inputPath: string
 ): NormalizedInputPath | null {
   const isDirectory = inputPath.endsWith('/');
+  if (
+    inputPath !== '' &&
+    !inputPath.startsWith('/') &&
+    !inputPath.includes('//')
+  ) {
+    return {
+      isDirectory,
+      path: isDirectory ? inputPath.slice(0, -1) : inputPath,
+    };
+  }
+
   let normalizedPath = '';
   let segmentStart = -1;
 
