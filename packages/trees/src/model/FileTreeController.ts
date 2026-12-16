@@ -21,7 +21,7 @@ import {
   resolveDraggedPathsForStart,
 } from './dragAndDrop';
 import { resolveFileTreeEngine } from './engine';
-import type { FileTreeEngineImpl, FileTreeStore } from './engine';
+import type { FileTreeEngineImpl, FileTreeStore, RootOrder } from './engine';
 import { ExpandLoader } from './expandLoader';
 import { resolveFileTreeInput } from './inputResolution';
 import type {
@@ -177,7 +177,7 @@ export class FileTreeController
   #streamBudget?: StreamScrollBudget;
   #expandLoader: ExpandLoader | null = null;
   readonly #engine: FileTreeEngineImpl;
-  readonly #compareRootNames?: (left: string, right: string) => number;
+  readonly #rootOrder?: RootOrder;
   readonly #listeners = new Set<FileTreeControllerListener>();
   readonly #mutationListeners: MutationListenerByType = new Map();
   #dragAndDropConfig: FileTreeDragAndDropConfig | null = null;
@@ -258,10 +258,13 @@ export class FileTreeController
       for (const name of rootOrder) {
         if (!ranks.has(name)) ranks.set(name, ranks.size);
       }
-      this.#compareRootNames = (left, right) =>
-        (ranks.get(left) ?? ranks.size) - (ranks.get(right) ?? ranks.size);
+      this.#rootOrder = {
+        names: [...ranks.keys()],
+        compare: (left, right) =>
+          (ranks.get(left) ?? ranks.size) - (ranks.get(right) ?? ranks.size),
+      };
     }
-    this.#engine = resolveFileTreeEngine(engine, this.#compareRootNames);
+    this.#engine = resolveFileTreeEngine(engine);
     if (dragAndDrop != null && dragAndDrop !== false) {
       this.#dragAndDropConfig = dragAndDrop === true ? {} : dragAndDrop;
     }
@@ -1528,7 +1531,7 @@ export class FileTreeController
       const root = slash < 0 ? row : row.slice(0, slash + 1);
       const candidate = { ...parseInputPath(root), depth: 1 };
       const priority =
-        this.#compareRootNames?.(candidate.basename, target.basename) ?? 0;
+        this.#rootOrder?.compare(candidate.basename, target.basename) ?? 0;
       const order = priority === 0 ? compare(candidate, target) : priority;
       if (order < 0) {
         previous = root;
@@ -1780,7 +1783,7 @@ export class FileTreeController
     // violate the input order checked by presorted, so reuse the known tree
     // order directly instead of sorting all paths again.
     const validationStore =
-      this.#compareRootNames == null
+      this.#rootOrder == null
         ? this.#createStore(currentPaths)
         : this.#createStore(
             undefined,
@@ -1794,14 +1797,17 @@ export class FileTreeController
     preparedInput?: FileTreePreparedInput,
     initialExpandedPathsOverride?: readonly string[]
   ): FileTreeStore {
-    return this.#engine.createStore({
-      ...this.#baseOptions,
-      paths,
-      preparedInput,
-      ...(initialExpandedPathsOverride !== undefined
-        ? { initialExpandedPaths: initialExpandedPathsOverride }
-        : {}),
-    });
+    return this.#engine.createStore(
+      {
+        ...this.#baseOptions,
+        paths,
+        preparedInput,
+        ...(initialExpandedPathsOverride !== undefined
+          ? { initialExpandedPaths: initialExpandedPathsOverride }
+          : {}),
+      },
+      this.#rootOrder
+    );
   }
 
   #getListedPaths(): readonly string[] {
