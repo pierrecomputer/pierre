@@ -60,6 +60,7 @@ export interface EngineExports {
   collapseNewDirs(): number;
   collectRows(start: number, count: number): void;
   compact(): void;
+  compareRootPriority(a: number, b: number): number;
   compareSiblings(a: number, b: number): number;
   configure(flatten: number, defaultExpansion: number, hostSort: number): void;
   createFile(parent: number, ptr: number, len: number): number;
@@ -96,6 +97,7 @@ export interface EngineExports {
   rowContext(index: number): void;
   scratchBegin(len: number): number;
   segmentCount(): number;
+  setRootRanks(unlisted: number, empty: number): void;
   segmentsAscii(): number;
   setCollapseNewDirs(value: number): void;
   setExpanded(id: number, value: number): void;
