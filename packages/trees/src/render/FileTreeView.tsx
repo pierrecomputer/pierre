@@ -1109,7 +1109,7 @@ type RowPresses = Map<RowPress, KeyboardEvent | null>;
 // flow paths can share the same logical invariants by passing in a frame
 // with a different `registerButton` target.
 type FileTreeRenderRowFrame = {
-  compactLabels: boolean;
+  preserveScrollOnPointerFocus: boolean;
   canReuseRows: boolean;
   getRowAttributes: FileTreeViewProps['getRowAttributes'];
   nameTruncationPriority: FileTreeViewProps['nameTruncationPriority'];
@@ -1276,31 +1276,18 @@ function renderStyledRow(
         }}
       />
     );
-  // A fast fling can replace every slot at once. A plain button needs
-  // just one text node. Keep structured labels for interactive segments
-  // and rows with inline actions, decorations or editing controls.
-  const plain =
-    frame.compactLabels &&
-    !row.isFlattened &&
-    !dragAndDropEnabled &&
-    !decorationLaneEnabled &&
-    !isRenamingRow &&
-    row.loadState == null;
-  const rowContent = plain
-    ? singleLineName(row.name)
-    : renderFileTreeRowContent(row, resolveIcon, {
-        loadLabel: getLoadLabel(row, labels),
-        nameTruncationPriority: frame.nameTruncationPriority,
-        actionLaneEnabled,
-        customDecoration,
-        decorationLaneEnabled,
-        dragTargetFlattenedSegmentPath:
-          dragTarget?.flattenedSegmentPath ?? null,
-        gitDecoration,
-        gitLaneActive,
-        renameInput,
-        showDecorativeActionAffordance,
-      });
+  const rowContent = renderFileTreeRowContent(row, resolveIcon, {
+    loadLabel: getLoadLabel(row, labels),
+    nameTruncationPriority: frame.nameTruncationPriority,
+    actionLaneEnabled,
+    customDecoration,
+    decorationLaneEnabled,
+    dragTargetFlattenedSegmentPath: dragTarget?.flattenedSegmentPath ?? null,
+    gitDecoration,
+    gitLaneActive,
+    renameInput,
+    showDecorativeActionAffordance,
+  });
   const attributeProps = computeFileTreeRowElementAttributes({
     ariaLabel: getFileTreeRowAccessibleName(
       row,
@@ -1313,9 +1300,7 @@ function renderStyledRow(
       ? getFileTreeFocusedRowDomId(instanceId, targetPath, isParked)
       : undefined,
     extraAttributes: frame.getRowAttributes?.(row),
-    extraStyle: plain
-      ? { ...style, paddingInlineStart: `${row.depth * 14 + 4}px` }
-      : style,
+    extraStyle: style,
     features: {
       actionLaneEnabled,
       contextMenuButtonVisibility: actionLaneEnabled
@@ -1345,9 +1330,6 @@ function renderStyledRow(
   });
   const commonProps = {
     ...attributeProps,
-    // Sticky copies deliberately omit aria-expanded. Preserve the
-    // expansion state for the glyph without duplicating the a11y node.
-    'data-item-compact': plain ? (row.isExpanded ? 'expanded' : '') : undefined,
     onContextMenu:
       contextMenuEnabled || dragAndDropEnabled
         ? (event: MouseEvent) => {
@@ -1423,7 +1405,7 @@ function renderStyledRow(
 
         if (controller.isSearchOpen()) {
           event.preventDefault();
-        } else if (frame.compactLabels && event.button === 0) {
+        } else if (frame.preserveScrollOnPointerFocus && event.button === 0) {
           event.preventDefault();
           event.currentTarget.focus({ preventScroll: true });
         }
@@ -3867,7 +3849,7 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
         // A pointer can focus the clipped edge of a visible row. Preserve
         // its viewport while keyboard navigation still reveals new rows.
         !(
-          viewProps.compactLabels === true &&
+          viewProps.preserveScrollOnPointerFocus === true &&
           activeTreeElementPath === focusedPath
         ) &&
         pendingStickyFocusPath !== focusedPath &&
@@ -3961,7 +3943,7 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
     stickyFolders,
     stickyOverlayHeight,
     totalScrollableHeight,
-    viewProps.compactLabels,
+    viewProps.preserveScrollOnPointerFocus,
     visibleRows,
   ]);
 
@@ -4466,7 +4448,8 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
   // for where each ref is registered, which is the invariant sticky reuse
   // depends on.
   const flowRowFrame: FileTreeRenderRowFrame = {
-    compactLabels: viewProps.compactLabels === true,
+    preserveScrollOnPointerFocus:
+      viewProps.preserveScrollOnPointerFocus === true,
     nameTruncationPriority,
     canReuseRows,
     getRowAttributes: viewProps.getRowAttributes,

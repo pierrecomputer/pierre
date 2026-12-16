@@ -973,42 +973,6 @@
     }
   }
 
-  /* Keep the same button and glyph geometry through preview adoption.
-   * ::before belongs to the focus ring. The glyph sorts before the label. */
-  [data-type='item'][data-item-compact] {
-    overflow: hidden;
-    white-space: nowrap;
-
-    &::after {
-      content: '';
-      order: -1;
-      box-sizing: border-box;
-      flex: 0 0 9px;
-      height: 12px;
-      margin: 0 3px;
-      border: 1px solid currentColor;
-      border-radius: 1px;
-      color: var(--trees-fg-muted);
-    }
-
-    &[data-item-type='folder']::after {
-      flex-basis: 7px;
-      height: 7px;
-      margin: 0 4px;
-      border-width: 1.5px 1.5px 0 0;
-      transform: rotate(45deg);
-    }
-
-    &[data-item-compact='expanded']::after,
-    &[aria-expanded='true']::after {
-      transform: rotate(135deg);
-    }
-
-    &[data-item-selected='true']::after {
-      color: currentColor;
-    }
-  }
-
   [data-type='item'][data-file-tree-sticky-row='true'] {
     pointer-events: auto;
   }

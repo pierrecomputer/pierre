@@ -101,7 +101,7 @@ export function startPreview(
 
   // Decode only as far as the last requested row. Appending to the
   // existing projection avoids charging the whole prefix on first paint.
-  const parents = [''];
+  const parents = [-1];
   let cursor = 0;
   const unpack = (chunk: string | string[]) =>
     typeof chunk === 'string'
@@ -119,7 +119,7 @@ export function startPreview(
     path: string;
     depth: number;
     folder: boolean;
-    parent: string;
+    parent: number;
   }[] = [];
   function project(end: number) {
     while (rows.length < end && cursor < entries.length) {
@@ -128,10 +128,10 @@ export function startPreview(
       if (depth > skip) continue;
       const parent = parents[depth];
       const suffix = entry.slice(1);
-      const path = parent + suffix;
+      const path = (rows[parent]?.path ?? '') + suffix;
       const folder = suffix.endsWith('/');
       const name = folder ? suffix.slice(0, -1) : suffix;
-      parents[depth + 1] = path;
+      parents[depth + 1] = rows.length;
       skip = closed.has(path) ? depth : Infinity;
       rows.push({ name, path, depth, folder, parent });
     }
@@ -171,6 +171,83 @@ export function startPreview(
     const tabIndex =
       path === (focused !== '' ? focused : rows[0]?.path) ? 0 : -1;
     if (button.tabIndex !== tabIndex) button.tabIndex = tabIndex;
+  }
+
+  // Use the SSR sprite and the same spacing and label sections as
+  // renderFileTreeRowContent. Only static markup belongs in this template.
+  const sections = document.createElement('template');
+  sections.innerHTML =
+    '<div data-item-section="icon"><svg aria-hidden="true" data-align-capitals="false" viewBox="0 0 16 16" width="16" height="16"><use></use></svg></div>' +
+    '<div data-item-section="content"></div>';
+
+  // Reuse guide nodes on a fling. Walk visible parents so a flattened
+  // directory contributes one guide, regardless of how many names it joins.
+  function label(
+    button: HTMLButtonElement,
+    row: (typeof rows)[number],
+    parent: string
+  ) {
+    const content = button.lastElementChild!;
+    const icon = content.previousElementSibling!;
+    let spacing = icon.previousElementSibling;
+    if (row.depth === 0) spacing?.remove();
+    else {
+      if (spacing == null) {
+        spacing = document.createElement('div');
+        spacing.setAttribute('data-item-section', 'spacing');
+        button.prepend(spacing);
+      }
+      while (spacing.childElementCount > row.depth)
+        spacing.lastElementChild!.remove();
+      while (spacing.childElementCount < row.depth) {
+        const guide = document.createElement('div');
+        guide.dataset.itemSection = 'spacing-item';
+        spacing.append(guide);
+      }
+      let index = row.parent;
+      for (
+        let guide = spacing.lastElementChild;
+        guide != null;
+        guide = guide.previousElementSibling
+      ) {
+        const ancestor = rows[index];
+        if (guide.getAttribute('data-ancestor-path') !== ancestor.path)
+          guide.setAttribute('data-ancestor-path', ancestor.path);
+        index = ancestor.parent;
+      }
+    }
+    const svg = icon.firstElementChild!;
+    const symbol = row.folder
+      ? 'file-tree-icon-chevron'
+      : 'file-tree-icon-file';
+    if (svg.getAttribute('data-icon-name') !== symbol) {
+      svg.setAttribute('data-icon-name', symbol);
+      svg.firstElementChild!.setAttribute('href', '#' + symbol);
+    }
+    if (!row.name.includes('/')) {
+      let name = content.firstElementChild;
+      if (name?.hasAttribute('data-truncate-container') !== true) {
+        name = document.createElement('span');
+        name.setAttribute('data-truncate-container', 'truncate');
+        content.replaceChildren(name);
+      }
+      name.textContent = row.name;
+      return;
+    }
+    const path = document.createElement('span');
+    path.dataset.itemFlattenedPath = 'true';
+    const segments = document.createElement('span');
+    segments.dataset.itemFlattenedSubitems = 'true';
+    for (const name of row.name.split('/')) {
+      if (segments.childElementCount > 0) segments.append('/');
+      parent += name + '/';
+      const segment = document.createElement('span');
+      segment.dataset.itemFlattenedSubitem = parent;
+      segment.textContent = name;
+      segments.append(segment);
+    }
+    path.append(segments);
+    content.replaceChildren(path);
   }
 
   // Keep the native scroller and spacer. Swap only the inner window, so
@@ -294,23 +371,20 @@ export function startPreview(
         button.dataset.type = 'item';
         button.setAttribute('role', 'treeitem');
         button.style.minHeight = height + 'px';
-        button.dataset.itemCompact = '';
-        button.append(document.createTextNode(''));
+        button.append(sections.content.cloneNode(true));
         strip.append(button);
       }
       const type = row.folder ? 'folder' : 'file';
       const y = (i - start) * height + 'px';
-      const inset = row.depth * 14 + 4 + 'px';
       if (button.dataset.itemType !== type) button.dataset.itemType = type;
       if (button.style.top !== y) button.style.top = y;
-      if (button.style.paddingInlineStart !== inset)
-        button.style.paddingInlineStart = inset;
       button.dataset.itemPath = row.path;
-      if (button.dataset.itemParentPath !== row.parent)
-        button.dataset.itemParentPath = row.parent;
+      const parent = rows[row.parent]?.path ?? '';
+      if (button.dataset.itemParentPath !== parent)
+        button.dataset.itemParentPath = parent;
       if (button.getAttribute('aria-level') !== String(row.depth + 1))
         button.setAttribute('aria-level', String(row.depth + 1));
-      button.firstChild!.nodeValue = row.name;
+      label(button, row, parent);
       if (row.folder)
         button.setAttribute('aria-expanded', String(!closed.has(row.path)));
       else button.removeAttribute('aria-expanded');
@@ -473,7 +547,7 @@ export function startPreview(
         toggleFolder(path);
         row.setAttribute('aria-expanded', String(!closed.has(path)));
       } else if (key === 'ArrowRight') next++;
-      else next = rows.findIndex((r) => r.path === parent);
+      else next = parent;
       project(next + 1);
       const entry = rows[next];
       if (entry == null) return;
@@ -589,7 +663,7 @@ export function startPreview(
     if (focused !== '') model.focusPath(focused);
     model.render({
       fileTreeContainer: host,
-      compactLabels: true,
+      preserveScrollOnPointerFocus: true,
       initialScrollTop: top,
       parkFocusedRow: active && focused !== '',
     });

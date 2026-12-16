@@ -401,8 +401,8 @@ export interface FileTreeRenderProps {
   parkFocusedRow?: boolean;
   /** Native scroll offset to restore when replacing an interactive preview. */
   initialScrollTop?: number;
-  /** Use single-line labels with simple CSS glyphs for plain rows. */
-  compactLabels?: boolean;
+  /** Keep the viewport in place when clicking a partially clipped row. */
+  preserveScrollOnPointerFocus?: boolean;
   containerWrapper?: HTMLElement;
   fileTreeContainer?: HTMLElement;
 }

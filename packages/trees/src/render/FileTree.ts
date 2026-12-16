@@ -704,7 +704,7 @@ export class FileTree
     fileTreeContainer,
     parkFocusedRow,
     initialScrollTop,
-    compactLabels,
+    preserveScrollOnPointerFocus,
   }: FileTreeRenderProps): void {
     const host = this.#prepareHost(
       fileTreeContainer ?? this.#fileTreeContainer,
@@ -716,7 +716,7 @@ export class FileTree
       ...this.#getViewProps(),
       parkFocusedRow,
       initialScrollTop,
-      compactLabels,
+      preserveScrollOnPointerFocus,
     });
   }
 

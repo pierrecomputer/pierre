@@ -875,3 +875,82 @@ test('pressing a clipped file keeps the visible rows in place after publication'
     expect(await offset()).toBe(top);
   }
 });
+
+test('compact preview preserves the server hierarchy through recycling and publication', async ({
+  browser,
+  page,
+  baseURL,
+}) => {
+  const url = '/trees-dev/streaming?engine=wasm&bulk=1';
+  const selector = '[data-file-tree-virtualized-scroll]';
+  const pane = page.locator(selector);
+  // Measure the actual text and guide positions. Correct aria-level alone
+  // did not prevent a flattened parent from appearing to the right of its files.
+  function hierarchy(scroll: Element) {
+    const folder = 'art/artd/binder/com/android/server/art/';
+    return ['art/artd/binder/', folder, folder + 'ArtConstants.aidl'].map(
+      (path) => {
+        const row = scroll.querySelector(
+          '[role="treeitem"][data-item-path="' + path + '"]'
+        )!;
+        const left = row.getBoundingClientRect().left;
+        const label = document.createRange();
+        label.selectNodeContents(
+          document.createTreeWalker(row, NodeFilter.SHOW_TEXT).nextNode()!
+        );
+        return {
+          x: label.getBoundingClientRect().left - left,
+          icon: row.querySelector('use')?.getAttribute('href'),
+          segments: [
+            ...row.querySelectorAll('[data-item-flattened-subitem]'),
+          ].map((el) => el.getAttribute('data-item-flattened-subitem')),
+          guides: [...row.querySelectorAll('[data-ancestor-path]')].map(
+            (el) => ({
+              path: el.getAttribute('data-ancestor-path'),
+              x: el.getBoundingClientRect().left - left,
+              height: el.getBoundingClientRect().height,
+            })
+          ),
+        };
+      }
+    );
+  }
+  const server = await browser.newPage({ baseURL, javaScriptEnabled: false });
+  await server.goto(url);
+  const expected = await server.locator(selector).evaluate(hierarchy);
+  await server.close();
+  expect(expected.map((row) => row.guides.length)).toEqual([2, 3, 4]);
+  expect(expected[1].segments).toHaveLength(4);
+  expect(expected[2].x).toBeGreaterThan(expected[1].x);
+
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const fullLoad = process.env.TREES_AOSP_BENCH === '1';
+  await page.route('**/aosp-compact.gz', async (route) => {
+    await held;
+    if (fullLoad) await route.continue();
+    else await route.fulfill({ status: 503, body: '' });
+  });
+  try {
+    await page.goto(url);
+    await expect
+      .poll(() => pane.evaluate((el) => el.scrollHeight))
+      .toBeGreaterThan(1_000_000);
+    expect(await pane.evaluate(hierarchy)).toEqual(expected);
+    const child = pane.locator('[data-item-path$="/ArtConstants.aidl"]');
+    await pane.hover();
+    await page.mouse.wheel(0, 3200);
+    await expect(child).toHaveCount(0);
+    await page.mouse.wheel(0, -3200);
+    await expect(child).toBeInViewport();
+    expect(await pane.evaluate(hierarchy)).toEqual(expected);
+  } finally {
+    release();
+  }
+  if (fullLoad) {
+    await page.locator('[data-loaded="1592568"]').waitFor({ timeout: 60000 });
+    expect(await pane.evaluate(hierarchy)).toEqual(expected);
+  }
+});

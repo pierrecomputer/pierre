@@ -105,6 +105,7 @@ function Run({
   const input = useDemoInput(seed.paths);
   const { model } = useFileTree({
     ...streamOptions,
+    icons: bulk ? 'minimal' : undefined,
     overscan: bulk ? 3 : undefined,
     ...input,
     flattenEmptyDirectories,

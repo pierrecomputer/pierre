@@ -23,8 +23,7 @@ function markup(compact: boolean, flattenEmptyDirectories: boolean) {
   if (compact && cached != null) return cached;
   const { id, shadowHtml } = preloadFileTree({
     ...streamOptions,
-    // Compact rows use CSS glyphs and do not need per-extension SVGs.
-    // The live tree installs its own icon set on publication.
+    // Share the small file and chevron sprite with the preview and live tree.
     icons: compact ? 'minimal' : undefined,
     overscan: compact ? 3 : undefined,
     flattenEmptyDirectories,
