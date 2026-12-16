@@ -292,6 +292,37 @@ test('@diagnostic compact AOSP keeps a folded preview and the current scroll pos
   await expect(folder).toHaveAttribute('aria-expanded', 'false');
 });
 
+test('a cached worker bootstrap missing its isolation header falls back to a verified build', async ({
+  page,
+  request,
+}) => {
+  const bootstrap = /\/turbopack-worker-[^/]+\.js(?:\?|$)/;
+  const response = page.waitForRequest(bootstrap);
+  // Model an immutable response cached before the demo enabled isolation.
+  await page.route(bootstrap, async (route) => {
+    const original = await route.fetch();
+    const headers = original.headers();
+    delete headers['cross-origin-embedder-policy'];
+    await route.fulfill({ response: original, headers });
+  });
+  await page.goto('/trees-dev/streaming?engine=wasm&bulk=1');
+  const url = (await response).url();
+  // A fresh prefetch must receive the header even without Sec-Fetch-Dest.
+  const prefetched = await request.get(url);
+  expect(prefetched.headers()['cross-origin-embedder-policy']).toBe(
+    'credentialless'
+  );
+  await expect(page.locator('[data-loaded]')).toHaveAttribute(
+    'data-loaded',
+    '1592568'
+  );
+  await expect(page.getByText(/Main-thread index/)).toBeVisible();
+
+  await page.unroute(bootstrap);
+  await page.getByRole('button', { name: 'Replay' }).click();
+  await expect(page.getByText(/Worker index/)).toBeVisible();
+});
+
 test('a mismatched compact revision releases the reserved range and keeps the preview', async ({
   page,
 }) => {

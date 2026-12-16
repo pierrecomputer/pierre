@@ -47,8 +47,9 @@ const nextConfig = {
   headers() {
     return [
       {
-        source: '/_next/static/chunks/:path*',
-        has: [{ type: 'header', key: 'sec-fetch-dest', value: 'worker' }],
+        // All dedicated Turbopack workers share an immutable bootstrap URL.
+        // A prefetch must cache the same isolation header as a worker request.
+        source: '/_next/static/chunks/turbopack-worker-:hash.js',
         headers: [
           { key: 'Cross-Origin-Embedder-Policy', value: 'credentialless' },
         ],

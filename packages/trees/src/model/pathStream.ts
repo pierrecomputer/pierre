@@ -207,8 +207,15 @@ export function compactBuilder(
           if (typeof data === 'string') reject(new Error(data));
           else resolve(data);
         };
-        worker.onerror = worker.onmessageerror = () =>
-          reject(new Error('Compact worker failed'));
+        worker.onerror = (event) => {
+          // A blocked worker script dispatches a plain Event before it can
+          // read the source. Use the ordinary builder in that case only.
+          if (event instanceof ErrorEvent)
+            reject(new Error(`Compact worker crashed: ${event.message}`));
+          else resolve(null);
+        };
+        worker.onmessageerror = () =>
+          reject(new Error('Could not receive the compact worker result'));
         worker.postMessage({ request, input: workerOptions.input });
       });
     } finally {

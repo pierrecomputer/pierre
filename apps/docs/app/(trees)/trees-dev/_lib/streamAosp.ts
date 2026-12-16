@@ -1,4 +1,5 @@
 import type { AospSeed } from './aospStream';
+import { downloadCompact } from './compactPages';
 
 // Pull one page ahead so decoding overlaps FileTree commits. The worker
 // cannot queue the full listing while a slower browser catches up.
@@ -45,6 +46,12 @@ async function* pages(signal: AbortSignal, revision: string | null) {
 }
 
 export async function* compactAosp(seed: AospSeed, signal: AbortSignal) {
+  // Reaching this fallback on an isolated page means the shared builder
+  // was unavailable. A second worker would reuse the same bootstrap URL.
+  if (globalThis.crossOriginIsolated) {
+    yield* downloadCompact(seed.compactRevision, signal);
+    return;
+  }
   for await (const page of pages(signal, seed.compactRevision)) {
     if (!(page instanceof ArrayBuffer))
       throw new Error('Expected compact page');

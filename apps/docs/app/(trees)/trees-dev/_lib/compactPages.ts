@@ -1,5 +1,16 @@
 export const COMPACT_PAGE_BYTES = 256 * 1024;
 
+// Use the same decompression and revision check when the browser cannot
+// start the shared worker and the main thread has to build the index.
+export async function* downloadCompact(revision: string, signal?: AbortSignal) {
+  const response = await fetch('/trees-dev/aosp-compact.gz', { signal });
+  if (!response.ok || response.body == null)
+    throw new Error(`AOSP download failed (${response.status})`);
+  const bytes = response.body.pipeThrough(new DecompressionStream('gzip'));
+  for await (const page of readCompactPages(bytes, revision))
+    yield new Uint8Array(page);
+}
+
 // Transfer fixed-size pages independent of the network and gzip framing.
 // Only the hashes remain here after the buffer is detached. End of stream
 // is a commit signal, so never report it before verifying the revision.

@@ -122,6 +122,7 @@ function Run({
     };
   }, [model, prepare]);
   const [stats, setStats] = useState({
+    mainThreadBuild: false,
     files: seed.paths.length,
     elapsed: 0,
     waits: 0,
@@ -138,20 +139,27 @@ function Run({
     let frame = 0;
     let last = start;
     let disposed = false;
+    let mainThreadBuild = false;
     const estimatedVisibleRowCount = flattenEmptyDirectories
       ? seed.flattenedRows
       : seed.rows;
     const run = bulk
-      ? model.loadCompactPaths(({ signal }) => compactAosp(seed, signal), {
-          version: 1,
-          worker: {
-            create: createCompactWorker,
-            input: seed.compactRevision,
+      ? model.loadCompactPaths(
+          ({ signal }) => {
+            mainThreadBuild = true;
+            return compactAosp(seed, signal);
           },
-          pathCount: seed.files,
-          nodeCount: seed.rows,
-          estimatedVisibleRowCount,
-        })
+          {
+            version: 1,
+            worker: {
+              create: createCompactWorker,
+              input: seed.compactRevision,
+            },
+            pathCount: seed.files,
+            nodeCount: seed.rows,
+            estimatedVisibleRowCount,
+          }
+        )
       : model.streamPaths(
           ({ signal }) =>
             streamAosp(seed, signal, (n) => {
@@ -179,6 +187,7 @@ function Run({
       }
       if (done || now - last >= 120) {
         setStats({
+          mainThreadBuild,
           files,
           elapsed: now - start,
           waits,
@@ -345,6 +354,11 @@ function Run({
                   ? 'Building'
                   : 'Streaming'}{' '}
             · {(stats.elapsed / 1000).toFixed(1)} s
+            {bulk &&
+              complete &&
+              (stats.mainThreadBuild
+                ? ' · Main-thread index'
+                : ' · Worker index')}
           </span>
           <span data-waits={stats.waits}>
             {stats.waits} viewport {stats.waits === 1 ? 'wait' : 'waits'} ·{' '}
