@@ -132,10 +132,11 @@ const tree = new FileTree({
 ```
 
 The engine tries WebAssembly when building or resetting a tree from a nonempty
-presorted prepared input with the default sort and no pinned roots. It uses
-JavaScript for other inputs and when the runtime or Content Security Policy
-blocks WebAssembly. Compilation is lazy and the compiled module is reused. Each
-tree owns its store, and its mutations stay on that store until the next reset.
+presorted prepared input with the default sort, including trees with
+`rootOrder`. It uses JavaScript for other inputs and when the runtime or Content
+Security Policy blocks WebAssembly. Compilation is lazy and the compiled module
+is reused. Each tree owns its store, and its mutations stay on that store until
+the next reset.
 
 An empty tree that starts on JavaScript stays on JavaScript as paths stream in.
 Choosing Wasm does not start a worker. Inspect `data-file-tree-engine` on the
