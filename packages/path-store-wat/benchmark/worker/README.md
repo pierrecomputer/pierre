@@ -125,7 +125,7 @@ for checking their own revision.
 
 On a cross-origin-isolated page, the optional `worker: { create, input }`
 argument supplies a trusted, single-use worker running `compactWorker` from
-`@pierre/trees/wasm`. It builds and validates the entire index in shared Wasm
+`@pierre/trees/worker`. It builds and validates the entire index in shared Wasm
 memory. The main thread terminates the worker and adopts the heap, keeping
 subsequent viewport reads synchronous. The compact demo opts into COOP
 `same-origin` and COEP `credentialless` on direct navigation. Check opener

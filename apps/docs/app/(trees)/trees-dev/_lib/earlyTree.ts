@@ -663,9 +663,10 @@ export function startPreview(
     if (focused !== '') model.focusPath(focused);
     model.render({
       fileTreeContainer: host,
-      preserveScrollOnPointerFocus: true,
-      initialScrollTop: top,
-      parkFocusedRow: active && focused !== '',
+      preview: {
+        scrollTop: Math.max(0, top),
+        hasFocus: active && focused !== '',
+      },
     });
     const current = pane();
     if (current != null) {

@@ -702,10 +702,13 @@ export class FileTree
   public render({
     containerWrapper,
     fileTreeContainer,
-    parkFocusedRow,
-    initialScrollTop,
-    preserveScrollOnPointerFocus,
+    preview,
   }: FileTreeRenderProps): void {
+    if (
+      preview != null &&
+      (!Number.isFinite(preview.scrollTop) || preview.scrollTop < 0)
+    )
+      throw new RangeError('Expected a non-negative preview scroll offset');
     const host = this.#prepareHost(
       fileTreeContainer ?? this.#fileTreeContainer,
       containerWrapper
@@ -714,9 +717,7 @@ export class FileTree
     this.#syncHeaderSlotContent();
     renderFileTreeRoot(wrapper, {
       ...this.#getViewProps(),
-      parkFocusedRow,
-      initialScrollTop,
-      preserveScrollOnPointerFocus,
+      preview,
     });
   }
 

@@ -1,4 +1,4 @@
-import { compactWorker } from '@pierre/trees/wasm';
+import { compactWorker } from '@pierre/trees/worker';
 
 import { downloadCompact } from './compactPages';
 

@@ -704,8 +704,9 @@ export function wat2wasm(
     // WABT supports feature flags during validation but its declaration
     // accepts no arguments. Validate shared modules with the runtime instead.
     if (!threads) wasmModule.validate();
-    else new WebAssembly.Module(wasmModule.toBinary({}).buffer);
-    return wasmModule.toBinary({}).buffer;
+    const bytes = wasmModule.toBinary({}).buffer;
+    if (threads) new WebAssembly.Module(bytes);
+    return bytes;
   } finally {
     wasmModule.destroy();
   }

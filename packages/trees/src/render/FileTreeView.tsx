@@ -1694,7 +1694,7 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
   // shouldBumpControllerRevision for the full rationale.
   const hasSeenInitialControllerSnapshotRef = useRef(false);
   const [activeItemPath, setActiveItemPath] = useState<string | null>(() =>
-    viewProps.parkFocusedRow === true ? controller.getFocusedPath() : null
+    viewProps.preview?.hasFocus === true ? controller.getFocusedPath() : null
   );
   const [contextHoverPath, setContextHoverPath] = useState<string | null>(null);
   const contextMenuPointerRef = useRef<{ x?: number; y?: number }>({});
@@ -1812,7 +1812,7 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
 
   // Start in the preview's viewport so that a fling does not pay for
   // rendering the first page again before mounting its actual rows.
-  const initialTop = useRef(viewProps.initialScrollTop).current;
+  const initialTop = useRef(viewProps.preview?.scrollTop).current;
   // A sticky ancestor should not cover the focused preview row while
   // adopting a scrolled viewport. Resume sticky navigation on movement.
   const protectedTopRef = useRef(initialTop ?? 0);
@@ -1851,7 +1851,7 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
     if (
       initialTop == null ||
       initialTop === 0 ||
-      viewProps.parkFocusedRow !== true
+      viewProps.preview?.hasFocus !== true
     )
       return false;
     const y = controller.getFocusedIndex() * itemHeight - initialTop;
@@ -3511,7 +3511,8 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
         capture: true,
       });
     }
-    scrollElement.addEventListener('file-tree-wheel-position', onScroll);
+    if (initialTop != null)
+      scrollElement.addEventListener('file-tree-wheel-position', onScroll);
     scrollElement.addEventListener('scroll', onScroll, { passive: true });
     scrollElement.addEventListener('wheel', onPreScroll, { passive: true });
     scrollElement.addEventListener('touchmove', onPreScroll, { passive: true });
@@ -3848,10 +3849,7 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
         focusedPathChanged &&
         // A pointer can focus the clipped edge of a visible row. Preserve
         // its viewport while keyboard navigation still reveals new rows.
-        !(
-          viewProps.preserveScrollOnPointerFocus === true &&
-          activeTreeElementPath === focusedPath
-        ) &&
+        !(initialTop != null && activeTreeElementPath === focusedPath) &&
         pendingStickyFocusPath !== focusedPath &&
         !shouldPreserveStickyKeyboardFocusViewport &&
         scrollFocusedRowIntoView(
@@ -3943,7 +3941,7 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
     stickyFolders,
     stickyOverlayHeight,
     totalScrollableHeight,
-    viewProps.preserveScrollOnPointerFocus,
+    initialTop,
     visibleRows,
   ]);
 
@@ -4448,8 +4446,7 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
   // for where each ref is registered, which is the invariant sticky reuse
   // depends on.
   const flowRowFrame: FileTreeRenderRowFrame = {
-    preserveScrollOnPointerFocus:
-      viewProps.preserveScrollOnPointerFocus === true,
+    preserveScrollOnPointerFocus: initialTop != null,
     nameTruncationPriority,
     canReuseRows,
     getRowAttributes: viewProps.getRowAttributes,
@@ -4516,6 +4513,7 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
       data-file-tree-has-git-lane={gitLaneActive ? 'true' : undefined}
       data-flattened-truncation={flattenedSegmentsTruncation}
       data-file-tree-virtualized-root="true"
+      data-file-tree-interactive-scroll={initialTop != null || undefined}
       onDragLeave={dragAndDropEnabled ? handleTreeDragLeave : undefined}
       onDragOver={dragAndDropEnabled ? handleTreeDragOver : undefined}
       onDrop={dragAndDropEnabled ? handleTreeDrop : undefined}
@@ -4580,8 +4578,9 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
         ref={scrollRef}
         data-file-tree-virtualized-scroll="true"
         onPointerDownCapture={(event) => {
+          if (initialTop == null || event.button !== 0) return;
           const button = getEventRowButton(event.target);
-          if (initialTop != null && event.button === 0 && button != null) {
+          if (button != null) {
             const path = button.dataset.itemPath;
             pressedRowRef.current =
               button.dataset.fileTreeStickyRow === 'true'
@@ -4590,8 +4589,6 @@ export function FileTreeView(viewProps: FileTreeViewProps): JSX.Element {
                 : windowRows.find((row) => getFileTreeRowPath(row) === path);
           }
           stickyPressRef.current =
-            initialTop != null &&
-            event.button === 0 &&
             button?.dataset.fileTreeStickyRow === 'true'
               ? button.dataset.itemPath
               : undefined;

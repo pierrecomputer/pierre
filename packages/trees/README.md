@@ -16,6 +16,8 @@ Choose the entry points you need.
 - `@pierre/trees/ssr` — preload helpers for declarative-shadow-DOM SSR
 - `@pierre/trees/web-components` — custom-element registration side effect
 - `@pierre/trees/wasm` — optional WebAssembly store
+- `@pierre/trees/worker` — experimental compact listing builder for a dedicated
+  worker
 
 The tree renders inside a shadow root and keeps public state keyed by canonical
 path strings, not internal numeric IDs.
@@ -229,6 +231,65 @@ or `error`. Each result includes the number of paths committed by this run and
 the last committed path. Resume the same listing with `after: result.lastPath`
 and pass the estimate again if needed. Reset, move, removal and `cleanUp()` stop
 the stream. Reconcile conflicting edits before resuming.
+
+### Load a compact snapshot (experimental)
+
+Use `loadCompactPaths` when the server can supply one complete listing in
+default tree order. Start with a nonempty, fully loaded Wasm preview of at most
+8,192 nodes. Custom sorts, pinned root order and connected folder loaders are
+unsupported. The preview stays queryable during the build. The snapshot must
+contain its exact prefix. A successful load publishes one reset and preserves
+expansion, focus and selection. Invalid input leaves the preview intact.
+Structural edits cancel the load.
+
+```ts
+import { FileTree, preparePresortedFileTreeInput } from '@pierre/trees';
+import { wasmEngine } from '@pierre/trees/wasm';
+
+const tree = new FileTree({
+  engine: wasmEngine,
+  preparedInput: preparePresortedFileTreeInput(['src/a.ts']),
+});
+const run = tree.loadCompactPaths(
+  async function* () {
+    yield new TextEncoder().encode(' /src\n!.a.ts\n!.b.ts\n');
+  },
+  { version: 1, pathCount: 2, nodeCount: 3 }
+);
+const result = await run.done;
+if (result.status === 'error') throw result.error;
+```
+
+Each UTF-8 record contains the zero-based depth plus 32 as one ASCII byte, the
+kind (`/` for a parent, `+` for an empty directory, `.` for a file), the
+basename and LF. Emit each parent once before its descendants. Escape LF, lone
+surrogates and U+E000 as U+E000 followed by four lowercase hex digits for that
+UTF-16 code unit. Maximum depth is 94. Encoded paths must be shorter than 16 KiB
+excluding the final directory slash. Supply nonempty chunks up to 256 KiB each,
+totaling at most 128 MiB. `pathCount` counts files and empty directories.
+`nodeCount` also counts their parents, excludes the root and must be at most 4
+million. Verify any application-specific revision before ending the iterable.
+`result.committed` counts paths added beyond the preview.
+
+To build off-thread, supply `worker: { create, input }` in the options.
+`create()` must return a new, trusted module worker from the same Trees release.
+Its entry point sets `self.onmessage = compactWorker(readBytes)`, importing
+`compactWorker` from `@pierre/trees/worker`. The worker's `readBytes(input)`
+returns the same uncompressed listing as the ordinary source. The worker owns
+shared Wasm memory until the handoff. Subsequent viewport reads are synchronous.
+Without cross-origin isolation or shared memory, the ordinary source receives an
+abort signal and the Wasm builder yields on the calling thread. Worker data
+errors fail the load.
+
+`tree.findFirstFile(query, signal)` searches the Wasm model in tree order,
+including collapsed folders, without constructing the full path list. It returns
+a path or `null` and rejects on cancellation or structural edits.
+
+The demo's pre-hydration renderer is specific to the demo. If replacing your own
+interactive preview, restore selection with `restoreSelection(paths, anchor)`
+and call `render({ fileTreeContainer, preview: { scrollTop, hasFocus } })` on
+first mount. This keeps pointer targets active during scrolling. Set model focus
+before mounting and restore DOM focus if your preview owned it.
 
 ## Load folders on demand
 

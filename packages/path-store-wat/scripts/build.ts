@@ -65,7 +65,7 @@ export function transformWat(
 // The worker and owner instantiate the very same module. Export all mutable
 // state to the reserved [1088,2048) bytes when relinquishing the heap.
 // Keep this separate so ordinary stores still work without Wasm threads.
-export function sharedEngine(code: string): Uint8Array {
+export function handoffEngine(code: string): Uint8Array {
   const globals = Array.from(
     code.matchAll(/\(global (\$\w+) \(mut i32\)/g),
     (match) => match[1]
@@ -86,9 +86,14 @@ export function sharedEngine(code: string): Uint8Array {
   );
   const builder =
     code.trimEnd().slice(0, -1) +
-    `(func (export "releaseHeap") ${save.join(' ')})
+    `(func (export "releaseHeap") (result i32) ${save.join(' ')} (global.get $heapTop))
     (func (export "acquireHeap") ${restore.join(' ')}))`;
-  const optimized = optimizeWasm(wat2wasm('builder.wat', builder));
+  return optimizeWasm(wat2wasm('builder.wat', builder));
+}
+
+// Import the owner's heap after optimization. The private version is
+// also useful for comparing shared and copied handoffs in the benchmark.
+export function sharedEngine(optimized: Uint8Array): Uint8Array {
   const shared = wasmToText(optimized)
     .replace(/\(memory \(;0;\) 4\)/, '')
     .replace(
@@ -113,7 +118,7 @@ if (import.meta.main) {
   );
   writeFileSync(
     new URL('../dist/path-store.wasm.shared.wasm.mjs', moduleUrl),
-    `export default "${Buffer.from(sharedEngine(code)).toString('base64')}";\n`,
+    `export default "${Buffer.from(sharedEngine(handoffEngine(code))).toString('base64')}";\n`,
     'utf-8'
   );
   console.log(

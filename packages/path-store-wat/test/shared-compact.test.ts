@@ -2,12 +2,14 @@ import { expect, test } from 'bun:test';
 
 import { encodePreorder } from '../lib/encodeCompact';
 import { PathStore } from '../lib/store';
-import { sharedEngine, transformWat } from '../scripts/build';
+import { handoffEngine, sharedEngine, transformWat } from '../scripts/build';
 import { compileEngine } from './_engine';
 
 const compiled = new WebAssembly.Module(
   sharedEngine(
-    transformWat(new URL('../src/path-store.wat', import.meta.url)).code
+    handoffEngine(
+      transformWat(new URL('../src/path-store.wat', import.meta.url)).code
+    )
   )
 );
 const paths = ['one/a', 'two/folder/', 'two/z🍂'];

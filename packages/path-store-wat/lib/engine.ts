@@ -55,7 +55,7 @@ export const ERROR_UNSORTED = 6;
 
 export interface EngineExports {
   /** Present only in the module used for worker handoff. */
-  releaseHeap?(): void;
+  releaseHeap?(): number;
   acquireHeap?(): void;
   activeNodeCount(): number;
   addFlag(id: number, flag: number): void;

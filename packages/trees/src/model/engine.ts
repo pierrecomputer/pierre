@@ -7,6 +7,12 @@ import {
 import type { FileTreeEngine } from '../engine';
 import type { FileTreeCompactOptions } from './publicTypes';
 
+export interface CompactHeap {
+  module: WebAssembly.Module;
+  memory: WebAssembly.Memory;
+}
+export type CompactBuilder = (request: unknown) => Promise<CompactHeap | null>;
+
 export type FileTreeStore = StoreMethods & {
   readonly engineKind?: 'wasm';
   findFirstFile?(
@@ -18,10 +24,7 @@ export type FileTreeStore = StoreMethods & {
     listing: FileTreeCompactOptions,
     options: PathStoreConstructorOptions,
     wait: () => Promise<void>,
-    build?: (request: unknown) => Promise<{
-      module: WebAssembly.Module;
-      memory: WebAssembly.Memory;
-    } | null>
+    build?: CompactBuilder
   ): Promise<{ store: FileTreeStore; lastPath: string }>;
 };
 

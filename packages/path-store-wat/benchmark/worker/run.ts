@@ -1,16 +1,10 @@
 import { encodePresortedPathBytes } from '@pierre/path-store';
 import { getVirtualizationWorkload } from '@pierre/tree-test-data';
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { cpus } from 'node:os';
 import { gunzipSync, gzipSync } from 'node:zlib';
 
-import {
-  optimizeWasm,
-  transformWat,
-  wasmToText,
-  wat2wasm,
-} from '../../scripts/build';
+import { handoffEngine, sharedEngine, transformWat } from '../../scripts/build';
 import { encodePreorder, partition } from './format';
 
 const location = (path: string) => new URL(path, import.meta.url).pathname;
@@ -78,42 +72,11 @@ put('', '<!doctype html><body></body>', 'text/html');
 // Globals are instance-local even when memory is shared. Export the complete
 // control state for same-build, single-writer adoption before any edits.
 const source = transformWat(location('../../src/path-store.wat')).code;
-const globals = Array.from(
-  source.matchAll(/\(global (\$\w+) \(mut i32\)/g),
-  (m) => m[1]
-);
-if (globals.length === 0 || globals.length * 4 > 960)
-  throw new Error('Check reserved memory layout');
-const save = globals.map(
-  (g, i) => `(i32.store (i32.const ${1088 + i * 4}) (global.get ${g}))`
-);
-const restore = globals.map(
-  (g, i) => `(global.set ${g} (i32.load (i32.const ${1088 + i * 4})))`
-);
-const wat =
-  source.trimEnd().slice(0, -1) +
-  `(func (export "save") (result i32) ${save.join(' ')} (global.get $heapTop))
-   (func (export "restore") ${restore.join(' ')}))`;
-const wasm = optimizeWasm(wat2wasm('worker.wat', wat));
+const wasm = handoffEngine(source);
 put('engine', wasm, 'application/wasm');
-// Assemble exactly the same optimized instructions with an imported shared
-// memory. Use the workspace's WABT with threads enabled only for this probe.
-const wabt = await createRequire(location('../../../wat-tools/package.json'))(
-  'wabt'
-)();
-const shared = wasmToText(wasm)
-  .replace(/\(memory \(;0;\) 4\)/, '')
-  .replace(
-    '(module',
-    '(module (import "env" "memory" (memory 4 16384 shared))'
-  );
-const compiled = wabt.parseWat('shared.wat', shared, { threads: true });
-compiled.validate({ threads: true });
-put('shared', compiled.toBinary({}).buffer, 'application/wasm');
-compiled.destroy();
+put('shared', sharedEngine(wasm), 'application/wasm');
 
-// Instrument only this browser bundle. No experimental access to instance
-// state, shared imports or unchecked input is shipped by the package.
+// Expose the raw engine only to this benchmark's trusted fixture readers.
 const bundle = await Bun.build({
   entrypoints: [
     location('./client.ts'),

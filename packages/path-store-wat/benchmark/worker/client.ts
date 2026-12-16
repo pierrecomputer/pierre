@@ -20,8 +20,8 @@ interface Options {
   shards?: number[];
 }
 interface Control {
-  save(): number;
-  restore(): void;
+  releaseHeap(): number;
+  acquireHeap(): void;
   preorder(ptr: number, len: number): number;
 }
 type Model = PathStore & { probe: Engine & { exports: Control } };
@@ -296,7 +296,7 @@ async function build(
       turn = () => budget.wait(signal);
     }
     const memory = shared
-      ? new WebAssembly.Memory({ initial: 4, maximum: 16384, shared: true })
+      ? new WebAssembly.Memory({ initial: 4, maximum: 32767, shared: true })
       : undefined;
     const ex = create(module, memory);
     ex.reset();
@@ -328,7 +328,7 @@ async function build(
   }
   const ex = model!.probe.exports;
   const start = now();
-  const heap = ex.save();
+  const heap = ex.releaseHeap();
   const image: Image = {};
   if (mode.endsWith('copy')) image.bytes = ex.memory.buffer.slice(0, heap);
   if (shared) image.memory = ex.memory;
@@ -348,7 +348,7 @@ function adopt(module: WebAssembly.Module, image: Image) {
     if (pages > 4) ex.memory.grow(pages - 4);
     new Uint8Array(ex.memory.buffer).set(new Uint8Array(image.bytes));
   }
-  ex.restore();
+  ex.acquireHeap();
   model!.probe.sync();
 }
 

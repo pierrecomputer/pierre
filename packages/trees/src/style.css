@@ -818,7 +818,8 @@
     overflow-anchor: none;
 
     /* Preserve click targets during a wheel burst on interactive previews. */
-    :host(:not([data-stream-interactive])) &[data-is-scrolling]::after {
+    [data-file-tree-virtualized-root]:not([data-file-tree-interactive-scroll])
+      &[data-is-scrolling]::after {
       content: '';
       position: absolute;
       inset: 0;
@@ -981,8 +982,9 @@
    * inert. During scroll, put them back under the same hover suppression as
    * the virtualized list so translucent hover states and menu triggers do not
    * paint over rows moving beneath the sticky stack. */
-  :host(:not([data-stream-interactive]))
-    [data-file-tree-virtualized-root='true'][data-is-scrolling]
+  [data-file-tree-virtualized-root='true'][data-is-scrolling]:not(
+      [data-file-tree-interactive-scroll]
+    )
     [data-type='item'][data-file-tree-sticky-row='true'] {
     pointer-events: none;
   }

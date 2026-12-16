@@ -5,6 +5,7 @@ import type {
   FileTreeLabels,
   FileTreePublicId,
   FileTreeRenderOptions,
+  FileTreeRenderProps,
   FileTreeRowDecorationRenderer,
   FileTreeScrollOffset,
   FileTreeSearchBlurBehavior,
@@ -34,11 +35,7 @@ export interface FileTreeViewProps extends Omit<
 > {
   composition?: FileTreeCompositionOptions;
   controller: import('./FileTreeController').FileTreeController;
-  parkFocusedRow?: boolean;
-  /** Native scroll offset to restore when replacing an interactive preview. */
-  initialScrollTop?: number;
-  /** Keep the viewport in place when clicking a partially clipped row. */
-  preserveScrollOnPointerFocus?: boolean;
+  preview?: FileTreeRenderProps['preview'];
   estimatedVisibleRowCount?: number;
   directoriesWithGitChanges?: ReadonlySet<FileTreePublicId>;
   gitStatusByPath?: ReadonlyMap<FileTreePublicId, GitStatus>;

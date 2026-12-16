@@ -398,13 +398,9 @@ type FileTreeOptionSurface = FileTreeRenderOptions & {
 export type FileTreeOptions = FileTreeControllerOptions & FileTreeOptionSurface;
 
 export interface FileTreeRenderProps {
-  /** Mount the model-focused row even outside the first virtual window.
-   * Allows focus restoration after replacing an interactive preview. */
-  parkFocusedRow?: boolean;
-  /** Native scroll offset to restore when replacing an interactive preview. */
-  initialScrollTop?: number;
-  /** Keep the viewport in place when clicking a partially clipped row. */
-  preserveScrollOnPointerFocus?: boolean;
+  /** Adopt an interactive preview on first mount. Keep pointer targets
+   * active while scrolling and mount the focused row if it had DOM focus. */
+  preview?: { scrollTop: number; hasFocus: boolean };
   containerWrapper?: HTMLElement;
   fileTreeContainer?: HTMLElement;
 }

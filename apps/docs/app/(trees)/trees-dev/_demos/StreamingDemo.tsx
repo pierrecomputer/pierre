@@ -308,7 +308,6 @@ function Run({
         {bulk ? (
           <file-tree-container
             ref={previewHost}
-            data-stream-interactive="true"
             id={preloadedData.id}
             suppressHydrationWarning
             style={

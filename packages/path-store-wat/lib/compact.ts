@@ -8,14 +8,8 @@ export interface CompactListing {
   nodeCount: number;
 }
 
-// Build in private memory. Never expose the stack or partially constructed
-// child lists. The manifest counts canonical leaves and all non-root nodes.
-export async function ingestCompact(
-  engine: Engine,
-  chunks: AsyncIterable<Uint8Array>,
-  listing: CompactListing,
-  wait: () => Promise<void>
-): Promise<void> {
+// Reject bad manifests before constructing a worker or opening the source.
+export function validateListing(listing: CompactListing): void {
   const { pathCount, nodeCount, version } = listing;
   if (
     version !== 1 ||
@@ -26,7 +20,17 @@ export async function ingestCompact(
     nodeCount > 4_000_000
   )
     throw new Error('Invalid compact listing manifest');
+}
 
+// Build in private memory. Never expose the stack or partially constructed
+// child lists. The manifest counts canonical leaves and all non-root nodes.
+export async function ingestCompact(
+  engine: Engine,
+  chunks: AsyncIterable<Uint8Array>,
+  listing: CompactListing,
+  wait: () => Promise<void>
+): Promise<void> {
+  const { pathCount, nodeCount } = listing;
   const ex = engine.exports;
   ex.reset();
   ex.storeInit(pathCount);

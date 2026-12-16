@@ -53,6 +53,7 @@ import type {
 import {
   type CompactListing,
   ingestCompact,
+  validateListing,
   verifyPrefix,
   visitRanges,
 } from './compact';
@@ -263,7 +264,10 @@ export class PathStore {
       throw new Error('Compact load requires a small, fully loaded preview');
     if (this.#rootOrder != null)
       throw new Error('Compact load requires default root ordering');
+    validateListing(listing);
     const preview = this.list();
+    if (preview.length > listing.pathCount)
+      throw new Error('Compact listing is shorter than the preview');
     const shared = await build?.({
       listing: {
         version: listing.version,
@@ -281,6 +285,8 @@ export class PathStore {
     );
     if (shared == null)
       await store.#buildCompact(chunks, listing, options, wait);
+    else if (store.getNodeCount() !== listing.nodeCount)
+      throw new Error('Compact worker returned an unexpected node count');
     return { store, lastPath: verifyPrefix(store.#engine, preview) };
   }
 
@@ -292,6 +298,7 @@ export class PathStore {
     request: SharedRequest,
     chunks: AsyncIterable<Uint8Array>
   ): Promise<SharedResult> {
+    validateListing(request.listing);
     const store = new PathStore(
       { module, flattenEmptyDirectories: request.flattenEmptyDirectories },
       undefined,

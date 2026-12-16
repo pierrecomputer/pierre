@@ -1,6 +1,6 @@
 import { comparePreparedPaths, parseInputPath } from '@pierre/path-store';
 
-import type { FileTreeStore } from './engine';
+import type { CompactBuilder, CompactHeap, FileTreeStore } from './engine';
 import type {
   FileTreeCompactOptions,
   FileTreeCompactSource,
@@ -180,12 +180,7 @@ export function startPathStream(
 export function compactBuilder(
   workerOptions: FileTreeCompactOptions['worker'],
   signal: AbortSignal
-):
-  | ((request: unknown) => Promise<{
-      module: WebAssembly.Module;
-      memory: WebAssembly.Memory;
-    } | null>)
-  | undefined {
+): CompactBuilder | undefined {
   if (
     workerOptions == null ||
     !globalThis.crossOriginIsolated ||
@@ -194,18 +189,29 @@ export function compactBuilder(
     return;
   return async (request: unknown) => {
     signal.throwIfAborted();
-    const worker = workerOptions.create();
+    let worker: Worker;
+    try {
+      worker = workerOptions.create();
+    } catch (error) {
+      // Some browsers reject a blocked bootstrap in the constructor.
+      if (error instanceof DOMException && error.name === 'SecurityError')
+        return null;
+      throw error;
+    }
     let stop!: () => void;
     try {
-      return await new Promise<{
-        module: WebAssembly.Module;
-        memory: WebAssembly.Memory;
-      } | null>((resolve, reject) => {
+      signal.throwIfAborted();
+      return await new Promise<CompactHeap | null>((resolve, reject) => {
         stop = () => reject(signal.reason);
         signal.addEventListener('abort', stop, { once: true });
         worker.onmessage = ({ data }) => {
           if (typeof data === 'string') reject(new Error(data));
-          else resolve(data);
+          else if (
+            data === null ||
+            (data?.memory != null && data.module != null)
+          )
+            resolve(data);
+          else reject(new Error('Invalid compact worker result'));
         };
         worker.onerror = (event) => {
           // A blocked worker script dispatches a plain Event before it can

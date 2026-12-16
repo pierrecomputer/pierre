@@ -173,7 +173,7 @@ test('closed defaults, explicit empty folders and escaped records survive stagin
   tree.cleanUp();
 });
 
-test('invalid manifests and JS fallback leave the preview alone without pulling input', async () => {
+test('invalid manifests and unsupported previews leave the preview alone without pulling input', async () => {
   const FileTree = await loadFileTree();
   const js = new FileTree({ paths: ['seed'] });
   const tree = await preview();
@@ -191,6 +191,16 @@ test('invalid manifests and JS fallback leave the preview alone without pulling 
         .status
     ).toBe('error');
   }
+  const ordered = new FileTree({
+    engine: wasmEngine,
+    preparedInput: preparePresortedFileTreeInput(['a/one', 'b/two']),
+    rootOrder: ['b'],
+  });
+  expect((await ordered.loadCompactPaths(source, manifest).done).status).toBe(
+    'error'
+  );
+  expect(ordered.getVisibleRows(0, 0)[0].path).toBe('b/');
+  ordered.cleanUp();
   expect(pulled).toBe(false);
   tree.cleanUp();
   js.cleanUp();

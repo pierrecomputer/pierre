@@ -3,7 +3,7 @@
     memory structure
     [0:64)        scalar results of the last call (i32 slots, see $R.*)
     [64:1088)     array descriptors, 16 bytes each (see $A.* and $D.*)
-    [1088:2048)   reserved
+    [1088:2048)   reserved for mutable globals during worker handoff
     [2048:4096)   512 recent child ids for lookups before the hash is built
     [4096:…)      heap: every array below lives in a bump-allocated block and
                   relocates when it grows; $compact repacks the live blocks
