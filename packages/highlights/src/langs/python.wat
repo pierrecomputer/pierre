@@ -338,7 +338,8 @@
           (then
             (local.set $hl (keyword-table.value $mojoWords (local.get $lhs) (local.get $rhs)))
             ;; an argument convention reads as a keyword only at the top
-            ;; level of a marked parameter list, before the argument's name
+            ;; level of a marked parameter list, before the argument's name,
+            ;; which may be an escaped `name`
             (if (i32.eq (i32.shr_u (local.get $hl) (i32.const 8)) (i32.const 4))
               (then
                 (local.set $q (call $lexSkipSpaceAt (local.get $rhs)))
@@ -352,7 +353,9 @@
                         (i32.eqz (global.get $sigObscure)))
                       (i32.and
                         (i32.lt_u (local.get $q) (global.get $end))
-                        (call $lexIsIdentStart (i32.load8_u (local.get $q)))))))))
+                        (i32.or
+                          (call $lexIsIdentStart (i32.load8_u (local.get $q)))
+                          (i32.eq (i32.load8_u (local.get $q)) (i32.const "`")))))))))
             (if (i32.ne (local.get $hl) (i32.const -1))
               (then (return (local.get $hl))))))
         (return (enum.get $Token.none))))
@@ -450,7 +453,10 @@
                       (i32.const 92)))))
               (then
                 (local.set $lineHead (i32.const 1))
-                (local.set $typeNext (i32.const 0)))
+                (local.set $typeNext (i32.const 0))
+                ;; effects never span lines; a stream chunk may reuse this
+                ;; address for a later line
+                (local.set $effectEnd (i32.const 0)))
               (else
                 (local.set $q
                   (i32.add
@@ -465,7 +471,8 @@
                     (global.get $ptr))
                   (then
                     (local.set $lineHead (i32.const 1))
-                    (local.set $typeNext (i32.const 0))))))))
+                    (local.set $typeNext (i32.const 0))
+                    (local.set $effectEnd (i32.const 0))))))))
         (call $emitGap (local.get $gap) (global.get $ptr))
         (br_if $done (i32.ge_u (global.get $ptr) (global.get $end)))
         (local.set $lhs (global.get $ptr))
@@ -962,7 +969,7 @@
                 (global.set $ptr (i32.add (local.get $q) (i32.const 1)))
                 ;; a backtick name is a member after `.` and a parameter
                 ;; where a plain name would be one
-                (call $emitTok
+                (local.set $hl
                   (select
                     (enum.get $Token.property)
                     (select
@@ -971,9 +978,22 @@
                       (i32.and
                         (i32.and (call $sigActive) (global.get $sigPattern))
                         (i32.eqz (global.get $sigObscure))))
-                    (local.get $afterDot))
-                  (local.get $lhs)
-                  (global.get $ptr))
+                    (local.get $afterDot)))
+                ;; after `def` or `struct` it is the declared name, as a plain
+                ;; name would be: ``struct `S`:`` and ``def `f`(x):``
+                (if (local.get $afterDecl)
+                  (then
+                    (local.set $hl
+                      (select
+                        (enum.get $Token.type.class)
+                        (enum.get $Token.function.definition)
+                        (i32.eq (local.get $afterDecl) (i32.const 2))))
+                    (if (i32.eq (local.get $afterDecl) (i32.const 1))
+                      (then
+                        (global.set $sigFnPend (i32.const 1))
+                        (global.set $sigFnAngle (i32.const 0))))
+                    (local.set $afterDecl (i32.const 0))))
+                (call $emitTok (local.get $hl) (local.get $lhs) (global.get $ptr))
                 (global.set $sigPattern (i32.const 0))
                 (br $plain)))))
         (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))

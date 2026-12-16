@@ -466,3 +466,60 @@ test('mojo: ref[origin], imm, and escaped argument names', () => {
   ]);
   assertLineFedParity('mojo', code);
 });
+
+// An effect position must not outlive its line: a stream chunk reuses the
+// input buffer, so a stale address could match a later line's gap.
+test('mojo: an effect position does not carry into the next streamed line', () => {
+  const code = 'def f() raises:\n    var x    = thin\n';
+  expect(tokenKinds('mojo', code).slice(-4)).toEqual([
+    ['var', 'keyword.declaration'],
+    ['x', 'variable'],
+    ['=', 'operator'],
+    ['thin', 'variable'],
+  ]);
+  assertLineFedParity('mojo', code);
+});
+
+test('mojo: an escaped name after struct or def is the declared name', () => {
+  const code = 'struct `S`:\n    def `f`(x: Int): pass\n';
+  expect(tokenKinds('mojo', code)).toEqual([
+    ['struct', 'keyword.declaration'],
+    ['`S`', 'type.class'],
+    [':', 'punctuation.delimiter'],
+    ['def', 'keyword.declaration'],
+    ['`f`', 'function.definition'],
+    ['(', 'punctuation.bracket'],
+    ['x', 'variable.parameter'],
+    [':', 'punctuation.delimiter'],
+    ['Int', 'type.builtin'],
+    [')', 'punctuation.bracket'],
+    [':', 'punctuation.delimiter'],
+    ['pass', 'keyword.control'],
+  ]);
+  assertLineFedParity('mojo', code);
+});
+
+test('mojo: an argument convention may precede an escaped name', () => {
+  const code = 'def f(imm `my count`: Int, out `r`: Int): pass\nimm `x` = 1\n';
+  expect(tokenKinds('mojo', code)).toEqual([
+    ['def', 'keyword.declaration'],
+    ['f', 'function.definition'],
+    ['(', 'punctuation.bracket'],
+    ['imm', 'keyword'],
+    ['`my count`', 'variable.parameter'],
+    [':', 'punctuation.delimiter'],
+    ['Int', 'type.builtin'],
+    [',', 'punctuation.delimiter'],
+    ['out', 'keyword'],
+    ['`r`', 'variable.parameter'],
+    [':', 'punctuation.delimiter'],
+    ['Int', 'type.builtin'],
+    [')', 'punctuation.bracket'],
+    [':', 'punctuation.delimiter'],
+    ['pass', 'keyword.control'],
+    ['imm `x`', 'variable'],
+    ['=', 'operator'],
+    ['1', 'number'],
+  ]);
+  assertLineFedParity('mojo', code);
+});
