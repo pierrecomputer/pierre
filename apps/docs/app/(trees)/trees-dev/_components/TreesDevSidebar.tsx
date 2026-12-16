@@ -51,6 +51,7 @@ export function TreesDevSidebar({ onNavigate }: { onNavigate?: () => void }) {
             key={slug}
             href={engineMode === 'wasm' ? href + '?engine=wasm' : href}
             active={isActive}
+            prefetch={pathname !== '/trees-dev/streaming'}
           >
             {label}
           </NavLink>

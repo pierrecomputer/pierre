@@ -38,7 +38,9 @@ export async function ingestCompact(
     const ptr = ex.inputBegin(bytes.length);
     const view = new Uint8Array(ex.memory.buffer, ptr, bytes.length);
     view.set(bytes);
-    const text = decoder.decode(view);
+    const text = decoder.decode(
+      view.buffer instanceof ArrayBuffer ? view : view.slice()
+    );
     if (text.includes('\ue000')) {
       for (const record of text.split('\n'))
         if (escapePath(unescapePath(record)) !== record)

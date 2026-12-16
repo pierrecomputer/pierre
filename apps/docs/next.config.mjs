@@ -47,6 +47,24 @@ const nextConfig = {
   headers() {
     return [
       {
+        source: '/_next/static/chunks/:path*',
+        has: [{ type: 'header', key: 'sec-fetch-dest', value: 'worker' }],
+        headers: [
+          { key: 'Cross-Origin-Embedder-Policy', value: 'credentialless' },
+        ],
+      },
+      {
+        source: '/trees-dev/streaming',
+        has: [
+          { type: 'query', key: 'engine', value: 'wasm' },
+          { type: 'query', key: 'bulk', value: '1' },
+        ],
+        headers: [
+          { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
+          { key: 'Cross-Origin-Embedder-Policy', value: 'credentialless' },
+        ],
+      },
+      {
         source: '/trees-dev',
         headers: [
           {

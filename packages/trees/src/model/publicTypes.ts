@@ -127,6 +127,9 @@ export type FileTreeChildLoader = (
 /** Experimental snapshot of a canonical, default-order Wasm tree. */
 export interface FileTreeCompactOptions {
   version: 1;
+  /** Trusted dedicated builder from this same release. The ordinary source
+   * is the fallback on pages without cross-origin isolation. */
+  worker?: { create(): Worker; input: unknown };
   /** Files and explicit empty directories, including the preview. */
   pathCount: number;
   /** All files and directories, excluding the root. */
@@ -393,6 +396,13 @@ type FileTreeOptionSurface = FileTreeRenderOptions & {
 export type FileTreeOptions = FileTreeControllerOptions & FileTreeOptionSurface;
 
 export interface FileTreeRenderProps {
+  /** Mount the model-focused row even outside the first virtual window.
+   * Allows focus restoration after replacing an interactive preview. */
+  parkFocusedRow?: boolean;
+  /** Native scroll offset to restore when replacing an interactive preview. */
+  initialScrollTop?: number;
+  /** Use single-line labels with simple CSS glyphs for plain rows. */
+  compactLabels?: boolean;
   containerWrapper?: HTMLElement;
   fileTreeContainer?: HTMLElement;
 }

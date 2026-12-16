@@ -77,3 +77,9 @@ export async function* streamAosp(
   if (!signal.aborted && files !== seed.files)
     throw new Error('AOSP listing and preview counts differ');
 }
+
+export function createCompactWorker() {
+  return new Worker(new URL('./compact.worker.ts', import.meta.url), {
+    type: 'module',
+  });
+}

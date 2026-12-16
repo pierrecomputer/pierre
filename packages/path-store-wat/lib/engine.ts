@@ -54,6 +54,9 @@ export const ERROR_DUPLICATE = 1;
 export const ERROR_UNSORTED = 6;
 
 export interface EngineExports {
+  /** Present only in the module used for worker handoff. */
+  releaseHeap?(): void;
+  acquireHeap?(): void;
   activeNodeCount(): number;
   addFlag(id: number, flag: number): void;
   collapsedOverrides(): number;
@@ -170,11 +173,16 @@ export class Engine {
   #generation = -1;
   #views: Int32Array[] = [];
 
-  constructor(module: WebAssembly.Module, host: EngineHost) {
+  constructor(
+    module: WebAssembly.Module,
+    host: EngineHost,
+    memory?: WebAssembly.Memory
+  ) {
     const instance = initializeWasm(
       () =>
         new WebAssembly.Instance(module, {
           env: {
+            ...(memory == null ? {} : { memory }),
             compareNodes: host.compareNodes,
             compareSegmentBytes: host.compareSegmentBytes,
             compareSegments: host.compareSegments,
@@ -258,13 +266,29 @@ export class Engine {
     );
   }
 
+  // Some engines reject shared views in the Encoding API. Access is
+  // single-writer, so a private copy can also be used for those views.
+  #decode(bytes: Uint8Array): string {
+    return this.#decoder.decode(
+      bytes.buffer instanceof ArrayBuffer ? bytes : bytes.slice()
+    );
+  }
+
+  #encode(text: string, view: Uint8Array): number {
+    if (view.buffer instanceof ArrayBuffer)
+      return this.#encoder.encodeInto(text, view).written;
+    const bytes = this.#encoder.encode(text);
+    view.set(bytes);
+    return bytes.length;
+  }
+
   /** Decode the newline-delimited byte output of an array into strings. */
   lines(id: ArrayId): string[] {
     const view = this.u8(id);
     if (view.length === 0) {
       return [];
     }
-    const text = this.#decoder.decode(view);
+    const text = this.#decode(view);
     const result = text.split('\n');
     if (text.endsWith('\n')) {
       result.pop();
@@ -279,7 +303,7 @@ export class Engine {
 
   /** Decode a single segment or complete path after separating records. */
   decodePath(bytes: Uint8Array): string {
-    return unescapePath(this.#decoder.decode(bytes));
+    return unescapePath(this.#decode(bytes));
   }
 
   outText(): string {
@@ -295,10 +319,7 @@ export class Engine {
     const capacity = utf8Capacity(text);
     const ptr = this.exports.scratchBegin(capacity);
     this.sync();
-    const len = this.#encoder.encodeInto(
-      text,
-      this.#u8.subarray(ptr, ptr + capacity)
-    ).written;
+    const len = this.#encode(text, this.#u8.subarray(ptr, ptr + capacity));
     return { len, ptr };
   }
 
@@ -345,10 +366,7 @@ export class Engine {
       const capacity = utf8Capacity(chunk);
       const ptr = this.exports.inputBegin(capacity);
       this.sync();
-      const len = this.#encoder.encodeInto(
-        chunk,
-        this.#u8.subarray(ptr, ptr + capacity)
-      ).written;
+      const len = this.#encode(chunk, this.#u8.subarray(ptr, ptr + capacity));
       this.#u8[ptr + len] = 10;
       consume(ptr, len + 1);
     }
@@ -400,9 +418,12 @@ export class Engine {
   segmentText(segmentId: number): string {
     const off = this.i32(ArrayId.segOff)[segmentId];
     const len = this.i32(ArrayId.segLen)[segmentId] & SEG_LEN_MASK;
-    if (this.exports.segmentsAscii() !== 0) {
+    if (
+      this.#buffer instanceof ArrayBuffer &&
+      this.exports.segmentsAscii() !== 0
+    ) {
       if (off + len > this.#arenaText.length) {
-        this.#arenaText = this.#decoder.decode(this.u8(ArrayId.segBytes));
+        this.#arenaText = this.#decode(this.u8(ArrayId.segBytes));
       }
       return this.#arenaText.slice(off, off + len);
     }

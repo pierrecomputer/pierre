@@ -38,7 +38,7 @@ import {
   isCanonicalDirectoryPath,
   toLowerCaseSearchPath,
 } from './pathHelpers';
-import { compactChunks, startPathStream } from './pathStream';
+import { compactBuilder, compactChunks, startPathStream } from './pathStream';
 import type {
   FileTreeBatchOperation,
   FileTreeChildLoad,
@@ -576,7 +576,8 @@ export class FileTreeController
             async () => {
               await this.#readyCommits.wait(signal);
               signal.throwIfAborted();
-            }
+            },
+            compactBuilder(manifest.worker, signal)
           );
           signal.throwIfAborted();
           // Read expansion now, including hidden descendants and the state
@@ -977,6 +978,21 @@ export class FileTreeController
     this.#applySelection(
       nextSelectedPaths,
       this.#focusedPath ?? this.#selectionAnchorPath
+    );
+  }
+
+  public restoreSelection(
+    paths: readonly string[],
+    anchor: string | null
+  ): void {
+    const resolved: string[] = [];
+    for (const path of paths) {
+      const target = this.#resolveSelectionPath(path);
+      if (target != null) resolved.push(target);
+    }
+    this.#applySelection(
+      resolved,
+      anchor == null ? null : this.#resolveSelectionPath(anchor)
     );
   }
 

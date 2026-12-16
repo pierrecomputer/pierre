@@ -128,31 +128,14 @@ const bundle = await Bun.build({
       name: 'benchmark-access',
       setup(build) {
         build.onLoad(
-          { filter: /path-store-wat\/lib\/(engine|store)\.ts$/ },
+          { filter: /path-store-wat\/lib\/store\.ts$/ },
           ({ path }) => {
             const source = readFileSync(path, 'utf8');
             const contents = source
-              .replace('env: {', 'env: { memory:host.memory,')
-              .replace(
-                'this.memory = this.exports.memory;',
-                `this.memory = this.exports.memory;
-          if (host.memory) {
-            const decode = this.#decoder.decode.bind(this.#decoder);
-            this.#decoder.decode = bytes => decode(bytes.slice());
-            this.#encoder.encodeInto = (text, target) => {
-              const bytes = this.#encoder.encode(text);
-              target.set(bytes);
-              return {read:text.length, written:bytes.length};
-            };
-          }`
-              )
-              .replace(
-                'new Engine(this.#module, {',
-                'new Engine(this.#module, { memory:options.memory,'
-              )
+              .replace('shared?.memory', 'options.memory')
               .replace(
                 'this.#build(options);',
-                'this.probe=this.#engine; if(!options.attach) this.#build(options);'
+                '{ this.probe=this.#engine; if(!options.attach) this.#build(options); }'
               );
             if (contents === source)
               throw new Error('Missing benchmark hook ' + path);

@@ -1,5 +1,5 @@
 import { PathStore } from '@pierre/path-store';
-import { tryCreateStore } from '@pierre/path-store-wat';
+import { buildSharedCompact, tryCreateStore } from '@pierre/path-store-wat';
 
 import type { FileTreeEngine } from './engine';
 import { createFileTreeEngine } from './model/engine';
@@ -8,3 +8,18 @@ import { createFileTreeEngine } from './model/engine';
 export const wasmEngine: FileTreeEngine = createFileTreeEngine({
   createStore: (options) => tryCreateStore(options) ?? new PathStore(options),
 });
+
+/** Entry point for a trusted, single-use module worker. */
+export function compactWorker(
+  source: (input: unknown) => AsyncIterable<Uint8Array>
+): (event: MessageEvent) => Promise<void> {
+  return async ({ data }) => {
+    try {
+      self.postMessage(
+        await buildSharedCompact(data.request, () => source(data.input))
+      );
+    } catch (error) {
+      self.postMessage(String(error));
+    }
+  };
+}

@@ -17,7 +17,11 @@ export type FileTreeStore = StoreMethods & {
     chunks: AsyncIterable<Uint8Array>,
     listing: FileTreeCompactOptions,
     options: PathStoreConstructorOptions,
-    wait: () => Promise<void>
+    wait: () => Promise<void>,
+    build?: (request: unknown) => Promise<{
+      module: WebAssembly.Module;
+      memory: WebAssembly.Memory;
+    } | null>
   ): Promise<{ store: FileTreeStore; lastPath: string }>;
 };
 

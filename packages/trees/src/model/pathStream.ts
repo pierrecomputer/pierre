@@ -2,6 +2,7 @@ import { comparePreparedPaths, parseInputPath } from '@pierre/path-store';
 
 import type { FileTreeStore } from './engine';
 import type {
+  FileTreeCompactOptions,
   FileTreeCompactSource,
   FileTreePathSource,
   FileTreePathStream,
@@ -171,5 +172,48 @@ export function startPathStream(
       release();
       abort.abort();
     },
+  };
+}
+
+// A worker is dedicated to one build. Terminate it before reading the
+// result so there can never be concurrent writers to the shared heap.
+export function compactBuilder(
+  workerOptions: FileTreeCompactOptions['worker'],
+  signal: AbortSignal
+):
+  | ((request: unknown) => Promise<{
+      module: WebAssembly.Module;
+      memory: WebAssembly.Memory;
+    } | null>)
+  | undefined {
+  if (
+    workerOptions == null ||
+    !globalThis.crossOriginIsolated ||
+    typeof SharedArrayBuffer === 'undefined'
+  )
+    return;
+  return async (request: unknown) => {
+    signal.throwIfAborted();
+    const worker = workerOptions.create();
+    let stop!: () => void;
+    try {
+      return await new Promise<{
+        module: WebAssembly.Module;
+        memory: WebAssembly.Memory;
+      } | null>((resolve, reject) => {
+        stop = () => reject(signal.reason);
+        signal.addEventListener('abort', stop, { once: true });
+        worker.onmessage = ({ data }) => {
+          if (typeof data === 'string') reject(new Error(data));
+          else resolve(data);
+        };
+        worker.onerror = worker.onmessageerror = () =>
+          reject(new Error('Compact worker failed'));
+        worker.postMessage({ request, input: workerOptions.input });
+      });
+    } finally {
+      worker.terminate();
+      signal.removeEventListener('abort', stop);
+    }
   };
 }

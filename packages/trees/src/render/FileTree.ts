@@ -436,6 +436,15 @@ export class FileTree
     this.#controller.setExpandedPaths(paths);
   }
 
+  /** Restore a preview selection and its shift-click anchor in one update.
+   * Missing paths are ignored, for example after a failed stream. */
+  public restoreSelection(
+    paths: readonly string[],
+    anchor: string | null
+  ): void {
+    this.#controller.restoreSelection(paths, anchor);
+  }
+
   public getSelectedPaths(): readonly string[] {
     return this.#controller.getSelectedPaths();
   }
@@ -693,6 +702,9 @@ export class FileTree
   public render({
     containerWrapper,
     fileTreeContainer,
+    parkFocusedRow,
+    initialScrollTop,
+    compactLabels,
   }: FileTreeRenderProps): void {
     const host = this.#prepareHost(
       fileTreeContainer ?? this.#fileTreeContainer,
@@ -700,7 +712,12 @@ export class FileTree
     );
     const wrapper = this.#getOrCreateWrapper(host);
     this.#syncHeaderSlotContent();
-    renderFileTreeRoot(wrapper, this.#getViewProps());
+    renderFileTreeRoot(wrapper, {
+      ...this.#getViewProps(),
+      parkFocusedRow,
+      initialScrollTop,
+      compactLabels,
+    });
   }
 
   #getInitialViewOptions() {

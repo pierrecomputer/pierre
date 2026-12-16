@@ -809,15 +809,55 @@
     pointer-events: none;
   }
 
+  /* An inset on the scroller itself would switch between native and
+     direct wheel movement when the pointer crosses the text column.
+     Preserve the label positions with button margins inside the list. */
+  :host([data-stream-wheel]) [data-file-tree-virtualized-scroll] {
+    padding-inline: 0;
+    --stream-inset: max(
+      var(--trees-item-margin-x),
+      var(--trees-padding-inline)
+    );
+    --stream-end-inset: max(
+      var(--trees-item-margin-x),
+      var(--trees-padding-inline) -
+        var(--trees-scrollbar-gutter-measured, var(--trees-scrollbar-gutter))
+    );
+    [data-type='item'] {
+      margin-inline: var(--stream-inset) var(--stream-end-inset);
+    }
+  }
+
+  /* The list and sticky overlay contain every target including spacers.
+     Give each layer one horizontal pixel of overflow to stop vertical
+     chaining without creating a second vertical scrollbar. */
+  :host([data-stream-wheel])
+    :is(
+      [data-file-tree-virtualized-list],
+      [data-file-tree-sticky-overlay-content]
+    ) {
+    overflow: auto hidden;
+    overscroll-behavior-y: contain;
+    scrollbar-width: none;
+    &::after {
+      content: '';
+      display: block;
+      position: absolute;
+      inset: 0 auto auto 0;
+      width: calc(100% + 1px);
+      height: 1px;
+      pointer-events: none;
+    }
+  }
+
   [data-file-tree-virtualized-list='true'] {
     position: relative;
     min-height: 100%;
     width: 100%;
     overflow-anchor: none;
 
-    /* Catch pointer hits above the moving rows. Changing pointer-events on the
-     * list itself would make every row inherit a new value on scroll start and end. */
-    &[data-is-scrolling]::after {
+    /* Preserve click targets during a wheel burst on interactive previews. */
+    :host(:not([data-stream-interactive])) &[data-is-scrolling]::after {
       content: '';
       position: absolute;
       inset: 0;
@@ -972,6 +1012,42 @@
     }
   }
 
+  /* Keep the same button and glyph geometry through preview adoption.
+   * ::before belongs to the focus ring. The glyph sorts before the label. */
+  [data-type='item'][data-item-compact] {
+    overflow: hidden;
+    white-space: nowrap;
+
+    &::after {
+      content: '';
+      order: -1;
+      box-sizing: border-box;
+      flex: 0 0 9px;
+      height: 12px;
+      margin: 0 3px;
+      border: 1px solid currentColor;
+      border-radius: 1px;
+      color: var(--trees-fg-muted);
+    }
+
+    &[data-item-type='folder']::after {
+      flex-basis: 7px;
+      height: 7px;
+      margin: 0 4px;
+      border-width: 1.5px 1.5px 0 0;
+      transform: rotate(45deg);
+    }
+
+    &[data-item-compact='expanded']::after,
+    &[aria-expanded='true']::after {
+      transform: rotate(135deg);
+    }
+
+    &[data-item-selected='true']::after {
+      color: currentColor;
+    }
+  }
+
   [data-type='item'][data-file-tree-sticky-row='true'] {
     pointer-events: auto;
   }
@@ -980,7 +1056,8 @@
    * inert. During scroll, put them back under the same hover suppression as
    * the virtualized list so translucent hover states and menu triggers do not
    * paint over rows moving beneath the sticky stack. */
-  [data-file-tree-virtualized-root='true'][data-is-scrolling]
+  :host(:not([data-stream-interactive]))
+    [data-file-tree-virtualized-root='true'][data-is-scrolling]
     [data-type='item'][data-file-tree-sticky-row='true'] {
     pointer-events: none;
   }

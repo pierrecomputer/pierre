@@ -34,6 +34,11 @@ export interface FileTreeViewProps extends Omit<
 > {
   composition?: FileTreeCompositionOptions;
   controller: import('./FileTreeController').FileTreeController;
+  parkFocusedRow?: boolean;
+  /** Native scroll offset to restore when replacing an interactive preview. */
+  initialScrollTop?: number;
+  /** Use single-line labels with simple CSS glyphs for plain rows. */
+  compactLabels?: boolean;
   estimatedVisibleRowCount?: number;
   directoriesWithGitChanges?: ReadonlySet<FileTreePublicId>;
   gitStatusByPath?: ReadonlyMap<FileTreePublicId, GitStatus>;

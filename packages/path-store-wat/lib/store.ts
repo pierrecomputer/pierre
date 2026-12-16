@@ -157,6 +157,18 @@ function splitLookupSegments(path: string): {
   return { requiresDirectory: hasTrailingSlash, segments: content.split('/') };
 }
 
+export interface SharedRequest {
+  listing: CompactListing;
+  flattenEmptyDirectories: boolean;
+  initialExpansion: PathStoreInitialExpansion;
+  initialExpandedPaths?: readonly string[];
+}
+
+export interface SharedResult {
+  module: WebAssembly.Module;
+  memory: WebAssembly.Memory;
+}
+
 export class PathStore {
   readonly engineKind = 'wasm';
   readonly #engine: Engine;
@@ -173,28 +185,40 @@ export class PathStore {
   #pendingChildOrder: Map<number, number> | undefined;
   readonly #loadInfoById = new Map<number, DirectoryLoadInfo>();
 
-  public constructor(options: WasmPathStoreConstructorOptions = {}) {
+  public constructor(
+    options: WasmPathStoreConstructorOptions = {},
+    shared?: SharedResult & { adopt: boolean }
+  ) {
     this.#options = {
       flattenEmptyDirectories: options.flattenEmptyDirectories !== false,
       sort: options.sort ?? 'default',
     };
     this.#module = requireModule(options.module);
-    this.#engine = new Engine(this.#module, {
-      compareNodes: (a, b) => this.#compareNodes(a, b),
-      compareSegmentBytes: (aPtr, aLen, bPtr, bLen) =>
-        this.#compareSegmentBytes(aPtr, aLen, bPtr, bLen),
-      compareSegments: (a, b) => this.#compareSegments(a, b),
-      deferChildOrder: (directory, sortedCount) => {
-        if (this.#pendingChildOrder == null) {
-          return 0;
-        }
-        this.#pendingChildOrder.set(directory, sortedCount);
-        return 1;
+    this.#engine = new Engine(
+      shared?.module ?? this.#module,
+      {
+        compareNodes: (a, b) => this.#compareNodes(a, b),
+        compareSegmentBytes: (aPtr, aLen, bPtr, bLen) =>
+          this.#compareSegmentBytes(aPtr, aLen, bPtr, bLen),
+        compareSegments: (a, b) => this.#compareSegments(a, b),
+        deferChildOrder: (directory, sortedCount) => {
+          if (this.#pendingChildOrder == null) {
+            return 0;
+          }
+          this.#pendingChildOrder.set(directory, sortedCount);
+          return 1;
+        },
       },
-    });
+      shared?.memory
+    );
     this.#events = createEventState(() => this.#engine.exports.visibleCount());
     this.#pathCache.set(ROOT_ID, { path: '', version: 0 });
-    this.#build(options);
+    if (shared?.adopt === true) {
+      const restore = this.#engine.exports.acquireHeap;
+      if (restore == null) throw new Error('Missing shared store state');
+      restore();
+      this.#engine.sync();
+    } else this.#build(options);
   }
 
   public static preparePaths(
@@ -225,7 +249,8 @@ export class PathStore {
     chunks: AsyncIterable<Uint8Array>,
     listing: CompactListing,
     options: PathStoreConstructorOptions,
-    wait: () => Promise<void>
+    wait: () => Promise<void>,
+    build?: (request: SharedRequest) => Promise<SharedResult | null>
   ): Promise<{ store: PathStore; lastPath: string }> {
     if (
       this.getNodeCount() > 8192 ||
@@ -234,18 +259,60 @@ export class PathStore {
     )
       throw new Error('Compact load requires a small, fully loaded preview');
     const preview = this.list();
-    const store = new PathStore({ module: this.#module, ...this.#options });
-    const engine = store.#engine;
+    const shared = await build?.({
+      listing: {
+        version: listing.version,
+        nodeCount: listing.nodeCount,
+        pathCount: listing.pathCount,
+      },
+      flattenEmptyDirectories: this.#options.flattenEmptyDirectories,
+      initialExpansion: options.initialExpansion ?? 'closed',
+      initialExpandedPaths: options.initialExpandedPaths,
+    });
+    const store = new PathStore(
+      { module: this.#module, ...this.#options },
+      shared == null ? undefined : { ...shared, adopt: true }
+    );
+    if (shared == null)
+      await store.#buildCompact(chunks, listing, options, wait);
+    return { store, lastPath: verifyPrefix(store.#engine, preview) };
+  }
+
+  // Only the builder accesses the shared heap until it has validated and
+  // saved the complete model. The caller then transfers ownership once.
+  static async buildShared(
+    module: WebAssembly.Module,
+    memory: WebAssembly.Memory,
+    request: SharedRequest,
+    chunks: AsyncIterable<Uint8Array>
+  ): Promise<SharedResult> {
+    const store = new PathStore(
+      { module, flattenEmptyDirectories: request.flattenEmptyDirectories },
+      { module, memory, adopt: false }
+    );
+    await store.#buildCompact(chunks, request.listing, request, async () => {});
+    const save = store.#engine.exports.releaseHeap;
+    if (save == null) throw new Error('Missing shared store state');
+    save();
+    return { module, memory };
+  }
+
+  async #buildCompact(
+    chunks: AsyncIterable<Uint8Array>,
+    listing: CompactListing,
+    options: PathStoreConstructorOptions,
+    wait: () => Promise<void>
+  ) {
+    const engine = this.#engine;
     await ingestCompact(engine, chunks, listing, wait);
     const ex = engine.exports;
-    store.#configure(options);
+    this.#configure(options);
     await wait();
     await visitRanges(ex.nodeCount(), ex.countRange, wait, true);
     await wait();
     ex.compact();
     engine.sync();
     await wait();
-    return { store, lastPath: verifyPrefix(engine, preview) };
   }
 
   #build(options: WasmPathStoreConstructorOptions): void {

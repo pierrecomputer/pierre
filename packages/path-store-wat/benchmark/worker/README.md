@@ -105,20 +105,40 @@ exact preview prefix. Limits are 256 KiB per chunk, 128 MiB total, 4 million
 nodes and 16 KiB per encoded path. The path count includes empty directories.
 The node count includes all directories and excludes the root.
 
-The demo worker fetches one gzip asset and transfers pages with one-page
-lookahead. Before reporting EOF it verifies the seed revision, the SHA-256 of
-the concatenated SHA-256 digests of the uncompressed 256 KiB pages. The model
-validates encoding, framing, order, collisions, counts and the prefix. Sources
-other than the demo are responsible for checking their own revision.
+The compact demo includes a small renderer in its server markup. It handles
+clicks, scroll and keyboard input before React starts. The first rows are
+followed by two further ranges for users who collapse large folders. These
+ranges cover 7,168 AOSP files in total. A large jump or several folds can still
+reach a placeholder until the full index arrives. Run
+`bun apps/docs/scripts/generateAospArtifacts.ts --preview-only` and format the
+resulting JSON to refresh the preview without rewriting the gzip files. This
+preview renderer is specific to the demo.
 
-A private Wasm instance on main accepts the stream. Index and count passes visit
-ranges of 32,768 nodes and yield at task boundaries. Completion publishes one
-reset, preserving preview selection, focus and expansion. New folders use the
-configured expansion defaults. No intermediate prefix is published. The returned
-handle supports `cancel()` and `done`, with `committed` counting only new paths.
-Structural edits and lazy loads cancel the replacement. Invalid input leaves the
-preview intact. The ordinary `streamPaths` API still supports progressive
-commits.
+The demo worker fetches one gzip asset. Before reporting EOF it verifies the
+seed revision, the SHA-256 of the concatenated SHA-256 digests of the
+uncompressed 256 KiB pages. The model validates encoding, framing, order,
+collisions, counts and the prefix. Sources other than the demo are responsible
+for checking their own revision.
+
+On a cross-origin-isolated page, the optional `worker: { create, input }`
+argument supplies a trusted, single-use worker running `compactWorker` from
+`@pierre/trees/wasm`. It builds and validates the entire index in shared Wasm
+memory. The main thread terminates the worker and adopts the heap, keeping
+subsequent viewport reads synchronous. The compact demo opts into COOP
+`same-origin` and COEP `credentialless` on direct navigation. Check opener
+relationships and cross-origin resource credentials before adopting these
+headers elsewhere. Client-side navigation may retain the previous page's
+isolation state.
+
+Without isolation or shared memory support, the demo transfers pages with
+one-page lookahead to a private Wasm instance on main. Index and count passes
+visit ranges of 32,768 nodes and yield at task boundaries. Completion publishes
+one reset, preserving preview selection, focus and expansion. New folders use
+the configured expansion defaults. No intermediate prefix is published. The
+returned handle supports `cancel()` and `done`, with `committed` counting only
+new paths. Structural edits and lazy loads cancel the replacement. Invalid input
+leaves the preview intact. The ordinary `streamPaths` API still supports
+progressive commits.
 
 The separate experimental `model.findFirstFile(query, signal)` scans the Wasm
 child lists cooperatively in tree order, including collapsed folders. It returns

@@ -12,3 +12,5 @@ export const tryCreateStore: StoreFactory = createStoreFactory(() => {
   }
   return new WebAssembly.Module(bytes);
 });
+
+export { buildSharedCompact } from './shared';
