@@ -2914,27 +2914,39 @@ flowchart LR
 
 comptime WIDTH = 4
 
+enum Color:
+    case red
+    case green
+
+union Shape:
+    case rect(Int, Int)
+    case circle(Float64)
+
 @fieldwise_init
 struct Point[dtype: DType](Copyable, Movable):
     """A point with SIMD coordinates."""
     var xy: SIMD[dtype, 2]
 
-    def dist(self, other: Self) -> Scalar[dtype]:
+    def dist(ref[self] self, other: Self) -> Scalar[dtype]:
         var d = self.xy - other.xy
         return sqrt((d * d).reduce_add())
 
-    fn scale(mut self, k: Float64) raises:
-        if k == 0:
+    def scale(mut self, k: Float64) raises where WIDTH > 0 else "empty":
+        guard k != 0 else:
             raise Error("zero scale")
         self.xy *= Scalar[dtype](k)
 
-trait Shape:
-    fn area(self) -> Float64: ...
+def area(s: Shape) -> Float64:
+    match s:
+        case rect(w, h):
+            return Float64(w * h)
+        case circle(r):
+            return 3.14 * r * r
 
-def main() raises:
-    var p = Point[DType.float32](SIMD[DType.float32, 2](3, 4))
+def apply(f: def(Int) thin -> None, var \`count\`: Int) raises:
     comptime for i in range(WIDTH):
-        print(f"i={i}", p.dist(p))  # comment`,
+        print(f"i={i}", \`count\`)  # comment
+    f(\`count\`)`,
   ],
   [
     'moonbit',

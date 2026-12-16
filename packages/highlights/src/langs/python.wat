@@ -2,7 +2,7 @@
   (import "../emitter.wat")
   (import "@pierre/wat-tools/lexer-state.wat")
   (memory-region $mem.pythonWords 296)
-  (memory-region $mem.mojoWords 264)
+  (memory-region $mem.mojoWords 320)
 
   (import "@pierre/wat-tools/common.wat")
 
@@ -277,34 +277,48 @@
       "len" "map" "max" "min" "next" "open" "pow" "print" "repr" "round" "sorted" "sum" "super"
       "zip"))
 
-  ;; Mojo words that Python lacks. The high byte primes the next name as in
-  ;; $pyWords, plus 3: a binding word or argument convention, after which the
-  ;; next name keeps its line-head and parameter position (`var x: T`,
-  ;; `out self`); and 4: an argument convention that is a keyword only in
-  ;; parameter position before a name, so `out = 1` and `fn f(read: Int)`
-  ;; keep plain names. `fn` and `alias` are the pre-1.0 spellings of `def`
-  ;; and `comptime`; `owned`, `inout`, and `borrowed` are older argument
-  ;; conventions, and `read` is the old spelling of `imm`.
-  (keyword-table $mojoWords $mem.mojoWords $mem.mojoWords+264
+  ;; Mojo words that Python lacks, after the compiler's keyword table
+  ;; (TokenKinds.def) and function effects (Signatures.cpp) as of Mojo 1.3.
+  ;; The high byte primes the next name as in $pyWords, plus:
+  ;;   3: a binding word or argument convention; the next name keeps its
+  ;;      line-head and parameter position (`var x: T`, `out self`)
+  ;;   4: an argument convention, a keyword only in parameter position before
+  ;;      a name, so `out = 1` and `def f(imm: Int)` keep plain names
+  ;;   5: `alias`, a keyword only at a statement head before a name
+  ;;   6: a function effect, a keyword only right after the `)` of a
+  ;;      signature or function type or after another effect
+  ;; 5 and 6 are resolved in $hlPython, which knows the line head. Unreserved
+  ;; words take 4-6 so they stay usable as names. `fn` is still reserved
+  ;; ("removed; use def"); `alias` (removed in 1.1), the `read` convention (an
+  ;; error since 1.1, now `imm`), `owned`/`inout`/`borrowed`, and the
+  ;; `capturing`/`escaping` effects are kept for older code. `match` and
+  ;; `case` are hard keywords in Mojo, not Python's soft keywords.
+  (keyword-table $mojoWords $mem.mojoWords $mem.mojoWords+320
     (group $Token.keyword.declaration+256 "fn")
-    (group $Token.keyword.declaration+512 "struct" "trait")
-    (group $Token.keyword.declaration+768 "var" "alias" "comptime")
+    (group $Token.keyword.declaration+512
+      "struct" "trait" "enum" "union" "__enum" "__union" "__extension")
+    (group $Token.keyword.declaration+768 "var" "comptime")
+    (group $Token.keyword.declaration+1280 "alias")
     (group $Token.keyword+768 "ref")
     (group $Token.keyword+1024 "mut" "out" "imm" "read" "deinit" "owned" "inout" "borrowed")
-    (group $Token.keyword
-      "raises" "where" "capturing" "escaping" "__mlir_type" "__mlir_op" "__mlir_attr")
+    (group $Token.keyword+1536
+      "raises" "thin" "abi" "register_passable" "capturing" "escaping")
+    (group $Token.keyword "where" "__mlir_type" "__mlir_op" "__mlir_attr" "__mlir_region")
+    (group $Token.keyword.control
+      "guard" "__guard" "match" "case" "__match" "__async" "__await")
     (group $Token.variable.special "Self")
     (group $Token.type.builtin
       "Int" "Int8" "Int16" "Int32" "Int64" "Int128" "Int256"
       "UInt" "UInt8" "UInt16" "UInt32" "UInt64" "UInt128" "UInt256"
       "Float16" "BFloat16" "Float32" "Float64" "Bool" "Byte" "String" "StringLiteral"
-      "StringSlice" "Scalar" "SIMD" "DType" "List" "Dict" "Set" "Tuple" "Optional" "Span"
-      "Pointer" "UnsafePointer" "Error" "NoneType" "Array" "InlineArray" "IntLiteral"
+      "StringSpan" "StringSlice" "Scalar" "SIMD" "DType" "List" "Dict" "Set" "Tuple"
+      "Optional" "Span" "Pointer" "UnsafePointer" "Error" "NoneType" "Array" "IntLiteral"
       "FloatLiteral" "Origin" "Variant" "AnyType")
-    (group $Token.function "type_of" "origin_of" "rebind" "__type_of" "__origin_of"))
+    (group $Token.function "type_of" "origin_of" "conforms_to" "rebind"))
 
   ;; Token in the low byte; the high byte primes the next name: 1=def, 2=class,
-  ;; and in Mojo 3 keeps the line head and parameter position (see $mojoWords).
+  ;; and in Mojo 3 keeps the line head and parameter position, while 5 and 6
+  ;; ask the caller to check the word's position (see $mojoWords).
   (func $pyWordHl (param $lhs i32) (param $rhs i32) (result i32)
     (local $hl i32)
     (local $q i32)
@@ -400,6 +414,8 @@
     (local $p i32)
     (local $q i32)
     (local $typeNext i32)
+    (local $effectEnd i32) ;; Mojo: the end of the last function effect word
+    (local $refBrack i32) ;; Mojo: $sigObscure inside the `[` of `ref[origin]`
     ;; set before the checkpoint so a stream chunk restores the saved value
     (local.set $lineHead (i32.const 1))
     (call $lexEmitLeadingContinuation)
@@ -600,9 +616,52 @@
             (call $lexScanIdent)
             ;; a member name is never a keyword or builtin: `re.match` and
             ;; `obj.print` are attribute accesses
-            (if (local.get $afterDot)
+            ;; In Mojo the name after `def` or a type declaration is never a
+            ;; keyword either: `def union(self)` is a method named `union`
+            (if
+              (i32.or
+                (local.get $afterDot)
+                (i32.and (global.get $pyMojo) (i32.ne (local.get $afterDecl) (i32.const 0))))
               (then (local.set $g (i32.const 0)))
               (else (local.set $g (call $pyWordHl (local.get $lhs) (global.get $ptr)))))
+            ;; Mojo words that depend on their position. `alias X = ...` needs
+            ;; a statement head and a name after it, so `var alias = 1` and
+            ;; `f(alias)` keep a plain name. A function effect (`raises`,
+            ;; `thin`, `abi(.c)`) follows the `)` of a signature or function
+            ;; type on the same line, or another effect; elsewhere, as in
+            ;; `var thin = 1`, it is a plain name.
+            (if (global.get $pyMojo)
+              (then
+                (local.set $q (i32.shr_u (local.get $g) (i32.const 8)))
+                (if (i32.eq (local.get $q) (i32.const 5))
+                  (then
+                    (local.set $p (call $lexSkipSpaceAt (global.get $ptr)))
+                    (local.set $g
+                      (select
+                        (i32.or (enum.get $Token.keyword.declaration) (i32.const 768))
+                        (i32.const 0)
+                        (i32.and
+                          (local.get $lineHead)
+                          (i32.and
+                            (i32.lt_u (local.get $p) (global.get $end))
+                            (call $lexIsIdentStart (i32.load8_u (local.get $p)))))))))
+                (if (i32.eq (local.get $q) (i32.const 6))
+                  (then
+                    (local.set $g
+                      (select
+                        (enum.get $Token.keyword)
+                        (i32.const 0)
+                        (i32.and
+                          (i32.and
+                            (i32.eqz (local.get $lineHead))
+                            (i32.gt_u (local.get $gap) (global.get $srcBase)))
+                          (i32.or
+                            (i32.eq (local.get $gap) (local.get $effectEnd))
+                            (i32.eq
+                              (i32.load8_u (i32.sub (local.get $gap) (i32.const 1)))
+                              (i32.const ")"))))))
+                    (if (local.get $g)
+                      (then (local.set $effectEnd (global.get $ptr))))))))
             (local.set $hl (i32.and (local.get $g) (i32.const 255)))
             (if (i32.eq (local.get $hl) (enum.get $Token.none))
               (then
@@ -769,6 +828,30 @@
                       (i32.eq (local.get $c) (i32.const "]"))
                       (i32.eq (local.get $c) (i32.const "}"))))
                   (then (local.set $brackDepth (i32.sub (local.get $brackDepth) (i32.const 2)))))))
+            (if (global.get $pyMojo)
+              (then
+                ;; a Mojo function type `def(Int) thin -> None` names nothing
+                (local.set $afterDecl (i32.const 0))
+                ;; `ref[origin] x`: the name after the origin is still a
+                ;; parameter; $g still holds `ref` when its `[` arrives
+                (if
+                  (i32.and
+                    (i32.eq (local.get $c) (i32.const "["))
+                    (i32.and
+                      (call $sigActive)
+                      (i32.eq (local.get $g) (i32.or (enum.get $Token.keyword) (i32.const 768)))))
+                  (then (local.set $refBrack (global.get $sigObscure))))
+                (if
+                  (i32.and
+                    (i32.eq (local.get $c) (i32.const "]"))
+                    (i32.and
+                      (i32.ne (local.get $refBrack) (i32.const 0))
+                      (i32.eq
+                        (global.get $sigObscure)
+                        (i32.sub (local.get $refBrack) (i32.const 1)))))
+                  (then
+                    (global.set $sigPattern (i32.const 1))
+                    (local.set $refBrack (i32.const 0))))))
             (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
             (call $emitTok (enum.get $Token.punctuation.bracket) (local.get $lhs) (global.get $ptr))
             (br $plain)))
@@ -856,8 +939,8 @@
             (global.set $sigPattern
               (i32.and (global.get $sigPattern) (i32.eq (local.get $c) (i32.const "*"))))
             (br $plain)))
-        ;; Mojo backtick names such as __mlir_op.`index.add` end on the same
-        ;; line; a lone backtick stays plain
+        ;; Mojo backtick (escaped) names such as __mlir_op.`index.add` and
+        ;; `my value` end on the same line; a lone backtick stays plain
         (if (i32.and (global.get $pyMojo) (i32.eq (local.get $c) (i32.const "`")))
           (then
             (local.set $q (i32.add (local.get $lhs) (i32.const 1)))
@@ -877,10 +960,21 @@
                 (i32.eq (i32.load8_u (local.get $q)) (i32.const "`")))
               (then
                 (global.set $ptr (i32.add (local.get $q) (i32.const 1)))
+                ;; a backtick name is a member after `.` and a parameter
+                ;; where a plain name would be one
                 (call $emitTok
-                  (select (enum.get $Token.property) (enum.get $Token.variable) (local.get $afterDot))
+                  (select
+                    (enum.get $Token.property)
+                    (select
+                      (enum.get $Token.variable.parameter)
+                      (enum.get $Token.variable)
+                      (i32.and
+                        (i32.and (call $sigActive) (global.get $sigPattern))
+                        (i32.eqz (global.get $sigObscure))))
+                    (local.get $afterDot))
                   (local.get $lhs)
                   (global.get $ptr))
+                (global.set $sigPattern (i32.const 0))
                 (br $plain)))))
         (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
         (call $emitTok (enum.get $Token.none) (local.get $lhs) (global.get $ptr)))
