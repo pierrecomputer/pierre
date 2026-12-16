@@ -223,6 +223,52 @@ throws synchronously. Source and path validation failures are reported by
 `run.done`. After reset or a conflicting edit, reconcile the tree and source
 before restarting.
 
+#### Experimental compact snapshots
+
+`model.loadCompactPaths(source, options)` stages one complete listing. The
+[integration example](#handle-large-trees-efficiently-experimental-compact-snapshots)
+includes a worker and a main-thread source. The current tree must use Wasm, be
+fully loaded and contain at most 8,192 nodes. Custom sort, pinned `rootOrder`
+and a connected `loadOnExpand()` source are unsupported.
+
+`FileTreeCompactSource` receives `{ signal }` and returns an async iterable of
+uncompressed `Uint8Array` chunks. `FileTreeCompactOptions` contains the
+following fields.
+
+| Option                     | Meaning                                                                                                                                                              |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`                  | `1`.                                                                                                                                                                 |
+| `pathCount`                | Files and explicit empty directories, including the preview. Must be positive.                                                                                       |
+| `nodeCount`                | All files and directories, excluding the invisible root. Maximum 4,000,000.                                                                                          |
+| `estimatedVisibleRowCount` | Optional scrollbar estimate, as for ordered streams. It doesn't make unloaded rows selectable.                                                                       |
+| `worker`                   | Optional `{ create, input }`. Return a fresh worker from `create()`. Trees sends `input` to its reader and terminates the worker after the build or on cancellation. |
+
+**Wire format.** Send the whole tree in default sibling order, visiting each
+directory before its children. Include the exact preview prefix. Each record
+consists of one ASCII byte for depth plus 32, one kind byte (`/` for a parent,
+`+` for an empty directory or `.` for a file), the UTF-8 basename and LF.
+Top-level entries have depth zero. Escape LF, lone surrogates and U+E000 as
+U+E000 followed by four lowercase hex digits for that UTF-16 code unit.
+`encodePresortedFileTreePaths()` produces a different format.
+
+Depth is limited to 94. Encoded paths must be shorter than 16 KiB excluding the
+final directory slash. Chunks can split records or characters. Each chunk must
+be nonempty and at most 256 KiB, with a 128 MiB total limit. Trees validates the
+encoding, order, duplicates, counts and preview prefix. If you need a revision
+or checksum check, finish it before the source ends.
+
+**Completion and cancellation.** The handle has `cancel()` and `done`. On
+success, one reset preserves preview focus, selection and folder state.
+`result.committed` counts only paths added beyond the preview. Invalid data
+leaves the preview intact. Structural edits or starting a folder load cancel the
+build. Retry from the beginning. A concurrent stream, connected folder loader or
+invalid estimate throws synchronously.
+
+For a single match, `await model.findFirstFile(query, signal)` searches loaded
+Wasm paths in tree order, including collapsed folders. It returns a file path or
+`null`, leaves the tree's filter unchanged and rejects on cancellation or
+structural edits.
+
 #### Fetching on expand
 
 Attach one page source with `model.loadOnExpand()` on the client. In React,

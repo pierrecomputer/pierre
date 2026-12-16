@@ -73,6 +73,64 @@ validates and commits each batch on the model's thread, including with
 `wasmEngine`. An empty preview starts on JavaScript and stays there until reset.
 Prefer a nonempty presorted prepared prefix to opt into Wasm.
 
+#### Experimental compact snapshots
+
+Consider `loadCompactPaths()` when many paths share the same folders and you
+control the listing format. It sends each folder name once per branch. An
+optional worker builds the index and hands it to the main thread, so scrolling
+and clicking don't need a worker round trip.
+
+**The tradeoff is when new files become available.** With `streamPaths()`, users
+can browse each batch as it arrives. With a compact snapshot, they can browse
+the mounted preview while the full index builds alongside it. The rest of the
+files become available together, in one reset. Allow memory for both trees
+during the load.
+
+The API and format are experimental. Use a build that exports
+`@pierre/trees/worker` (these APIs aren't in 1.4.0). Start with a nonempty Wasm
+preview in default order. For JavaScript, use ordered streaming.
+
+**Try a two-file listing.** Serve the UTF-8 bytes of `" /src\n!.a.ts\n!.b.ts\n"`
+at `/tree-v1.txt`. Keep the leading space and final newline. Use actual newlines
+on the wire. The preview already contains `src/a.ts`. The snapshot repeats it
+and adds `src/b.ts`, for two paths and three nodes including `src/`.
+
+Put these three modules side by side. Both build paths read the same snapshot.
+For a real listing, use an immutable URL tied to the preview's revision.
+
+<DocsCodeExample {...COMPACT_SNAPSHOT_SOURCE} />
+
+<DocsCodeExample {...COMPACT_SNAPSHOT_WORKER} />
+
+Call `mountTree(container)` with a sized host element. Call the returned cleanup
+function when you remove the tree.
+
+<DocsCodeExample {...COMPACT_SNAPSHOT_CLIENT} />
+
+**Worker support.** Use a trusted, dedicated module worker built with the same
+Trees release. Shared Wasm memory requires
+[cross-origin isolation](https://developer.mozilla.org/en-US/docs/Web/API/Window/crossOriginIsolated).
+Check `window.crossOriginIsolated` on the page. A common setup sends
+`Cross-Origin-Opener-Policy: same-origin` on the document and
+`Cross-Origin-Embedder-Policy: require-corp` on the document and worker script.
+Check popup flows and cross-origin assets before changing headers.
+
+You can omit `worker` and leave your headers alone. Without isolation or shared
+memory, Trees uses the ordinary source and yields between build steps on the
+main thread. This still requires Wasm. If the mounted host reports
+`data-file-tree-engine="js"`, the compact load returns an error and keeps the
+preview. Errors after the worker starts reading also keep the preview.
+
+**Before hydration.** The [AOSP demo](/trees-dev/streaming?engine=wasm&bulk=1)
+adds its own inline renderer for early clicks and scrolling. On a jump beyond
+the available rows, it pins the last window, disables those targets and shows a
+loading message. The compact loader alone doesn't make server HTML interactive
+or guarantee a frame rate.
+
+See the
+[snapshot format and limits](#vanilla-api-experimental-compact-snapshots) and
+[React effect lifecycle](#react-api-connecting-async-sources).
+
 #### Keep rendering work small
 
 Trees already virtualizes the visible row window. Most apps do not need custom

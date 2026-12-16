@@ -40,6 +40,15 @@ the returned `lastPath` to avoid replaying those rows. For a different listing,
 reset the model or remount the component with a new key. A folder loader returns
 a connection whose `dispose()` belongs in the effect cleanup.
 
+For
+[experimental compact snapshots](#handle-large-trees-efficiently-experimental-compact-snapshots),
+pass `wasmEngine` and the prepared preview to `useFileTree()`. Call
+`model.loadCompactPaths(source, options)` in the effect above, handle `run.done`
+and return `() => run.cancel()`. Keep the source and options stable and include
+both in the effect dependencies. Omit `after`. Compact loads restart from the
+beginning and publish once. For a new revision, remount with a new key and
+matching preview.
+
 #### `useFileTree(...)`
 
 `useFileTree(...)`:
