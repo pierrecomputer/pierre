@@ -171,6 +171,7 @@ export interface SharedResult {
 
 export class PathStore {
   readonly engineKind = 'wasm';
+  readonly #rootOrder?: readonly string[];
   readonly #engine: Engine;
   readonly #module: WebAssembly.Module;
   readonly #events: EventState;
@@ -187,8 +188,10 @@ export class PathStore {
 
   public constructor(
     options: WasmPathStoreConstructorOptions = {},
+    rootOrder?: readonly string[],
     shared?: SharedResult & { adopt: boolean }
   ) {
+    this.#rootOrder = rootOrder;
     this.#options = {
       flattenEmptyDirectories: options.flattenEmptyDirectories !== false,
       sort: options.sort ?? 'default',
@@ -258,6 +261,8 @@ export class PathStore {
       this.#options.sort !== 'default'
     )
       throw new Error('Compact load requires a small, fully loaded preview');
+    if (this.#rootOrder != null)
+      throw new Error('Compact load requires default root ordering');
     const preview = this.list();
     const shared = await build?.({
       listing: {
@@ -271,6 +276,7 @@ export class PathStore {
     });
     const store = new PathStore(
       { module: this.#module, ...this.#options },
+      undefined,
       shared == null ? undefined : { ...shared, adopt: true }
     );
     if (shared == null)
@@ -288,6 +294,7 @@ export class PathStore {
   ): Promise<SharedResult> {
     const store = new PathStore(
       { module, flattenEmptyDirectories: request.flattenEmptyDirectories },
+      undefined,
       { module, memory, adopt: false }
     );
     await store.#buildCompact(chunks, request.listing, request, async () => {});
@@ -384,15 +391,38 @@ export class PathStore {
         this.#throwIngestError(error, ptr);
       }
     };
+    exports.storeInit('pathCount' in input ? input.pathCount : input.length);
+    // Intern pinned names first so their segment IDs double as ranks, even
+    // when a name first appears in a later batch. ID 0 is reserved for the empty segment.
+    if (this.#rootOrder != null) {
+      for (const name of this.#rootOrder) {
+        const { ptr, len } = this.#engine.encodeScratch(name);
+        exports.internSegment(ptr, len);
+      }
+      const unlisted = exports.segmentCount();
+      const empty = this.#rootOrder.indexOf('');
+      exports.setRootRanks(unlisted, empty < 0 ? unlisted : empty);
+    }
     if ('pathCount' in input) {
-      exports.storeInit(input.pathCount);
       this.#engine.writeInputBytes(input.data, consume);
     } else {
-      exports.storeInit(input.length);
       this.#engine.writeInputPaths(input, consume);
     }
     exports.finishIngest();
     this.#engine.sync();
+    if (this.#rootOrder != null) this.#orderRoots();
+  }
+
+  // Keep the ingest order for equal ranks. Repair positions before initCounts
+  // builds the visible-row sums for the reordered children.
+  #orderRoots(): void {
+    const engine = this.#engine;
+    const start = engine.i32(ArrayId.dChildBase)[ROOT_ID];
+    const count = engine.i32(ArrayId.dChildCount)[ROOT_ID];
+    const roots = engine.i32(ArrayId.pool).subarray(start, start + count);
+    roots.sort(engine.exports.compareRootPriority);
+    const positions = engine.i32(ArrayId.pos);
+    for (let i = 0; i < count; i++) positions[roots[i]] = i;
   }
 
   #throwIngestError(code: number, inputPtr: number): never {

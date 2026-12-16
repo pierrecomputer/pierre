@@ -6,7 +6,9 @@ import { createFileTreeEngine } from './model/engine';
 
 /** Prefer WebAssembly for presorted prepared inputs. Fall back to JavaScript. */
 export const wasmEngine: FileTreeEngine = createFileTreeEngine({
-  createStore: (options) => tryCreateStore(options) ?? new PathStore(options),
+  createStore: (options, rootOrder) =>
+    tryCreateStore(options, rootOrder?.names) ??
+    new PathStore(options, rootOrder?.compare),
 });
 
 /** Entry point for a trusted, single-use module worker. */

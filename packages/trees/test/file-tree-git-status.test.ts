@@ -70,6 +70,48 @@ describe('file-tree git status', () => {
     expect(state?.ignoredDirectoryPaths.has('src/')).toBe(false);
   });
 
+  test('counts siblings under their own parents across replacements and patches', () => {
+    const entries: GitStatusEntry[] = [
+      { path: 'lib/a/one', status: 'added' },
+      { path: '/lib//a/two', status: 'modified' },
+      { path: 'lib/b/three', status: 'added' },
+      { path: 'lib/b/four/', status: 'modified' },
+      { path: 'lib/b/four/five', status: 'added' },
+      { path: 'root', status: 'modified' },
+      { path: 'lib/a/two', status: 'ignored' },
+      { path: '', status: 'added' },
+      { path: '///', status: 'added' },
+    ];
+    const state = resolveFileTreeGitStatusState(entries);
+    expect(resolveFileTreeGitStatusState(entries, state)).toBe(state);
+    expect(state?.statusByPath.size).toBe(6);
+    expect(state?.changeCountByDirectoryPath).toEqual(
+      new Map([
+        ['lib/', 4],
+        ['lib/a/', 1],
+        ['lib/b/', 3],
+        ['lib/b/four/', 1],
+      ])
+    );
+
+    const patched = applyFileTreeGitStatusPatch(state, {
+      remove: ['lib/b/three', '/lib/b//four//', 'lib/a/one'],
+      set: [
+        { path: 'lib/a/two', status: 'modified' },
+        { path: 'lib/b/four/five', status: 'ignored' },
+      ],
+    });
+    expect(patched?.changeCountByDirectoryPath).toEqual(
+      new Map([
+        ['lib/', 1],
+        ['lib/a/', 1],
+      ])
+    );
+    expect(patched?.directoriesWithChanges).toEqual(
+      new Set(['lib/', 'lib/a/'])
+    );
+  });
+
   test('incremental patches update only changed status entries', () => {
     const initialState = resolveFileTreeGitStatusState([
       { path: 'src/index.ts', status: 'modified' },

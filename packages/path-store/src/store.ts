@@ -10,6 +10,7 @@ import {
 } from './builder';
 import {
   addPath,
+  applyRootOrder,
   collectAncestorIds,
   findNodeId,
   flushChildOrder,
@@ -246,7 +247,10 @@ function canInitializeOpenVisibleCounts(
 export class PathStore {
   readonly #state: PathStoreState;
 
-  public constructor(options: PathStoreConstructorOptions = {}) {
+  public constructor(
+    options: PathStoreConstructorOptions = {},
+    compareRootNames?: PathStoreState['compareRootNames']
+  ) {
     const instrumentation = getBenchmarkInstrumentation(options);
     const builder = withBenchmarkPhase(
       instrumentation,
@@ -328,6 +332,9 @@ export class PathStore {
           'store.state.initializeExpandedPaths',
           () => this.initializeExpandedPaths(options.initialExpandedPaths)
         );
+    // Expansion scans expect the original input order. Reorder roots after
+    // the scan and before building visible row indexes.
+    if (compareRootNames != null) applyRootOrder(this.#state, compareRootNames);
     const canUseOpenVisibleCounts =
       useExplicitOpenExpansionFastPath ||
       canInitializeOpenVisibleCounts(options) ||

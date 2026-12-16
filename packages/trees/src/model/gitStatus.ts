@@ -11,24 +11,23 @@ export interface FileTreeGitStatusState {
   readonly statusByPath: ReadonlyMap<string, GitStatus>;
 }
 
-// Git status is keyed by canonical paths in the file tree so runtime tree
-// mutations can reuse the same decoration state without rebuilding ID maps.
-function getAncestorDirectoryPaths(path: string): readonly string[] {
-  const normalizedPath = path.endsWith('/') ? path.slice(0, -1) : path;
-  if (normalizedPath.length === 0) {
-    return [];
+// Siblings change the same directory counts. Reuse the ancestor keys within
+// one update so each sibling doesn't allocate and hash every prefix again.
+function getAncestorDirectoryPaths(
+  path: string,
+  ancestors: string[]
+): readonly string[] {
+  // The trailing slash marks a directory, which isn't its own ancestor.
+  const last = path.length - (path.endsWith('/') ? 2 : 1);
+  const parent = path.slice(0, path.lastIndexOf('/', last) + 1);
+  if (parent === (ancestors[ancestors.length - 1] ?? '')) {
+    return ancestors;
   }
-
-  const ancestors: string[] = [];
-  let searchIndex = 0;
-  for (;;) {
-    const slashIndex = normalizedPath.indexOf('/', searchIndex);
-    if (slashIndex === -1) {
-      break;
-    }
-
-    ancestors.push(normalizedPath.slice(0, slashIndex + 1));
-    searchIndex = slashIndex + 1;
+  ancestors.length = 0;
+  let start = 0;
+  while (start < parent.length) {
+    start = parent.indexOf('/', start) + 1;
+    ancestors.push(parent.slice(0, start));
   }
   return ancestors;
 }
@@ -41,9 +40,7 @@ export function resolveFileTreeGitStatusState(
   entries: readonly GitStatusEntry[] | undefined,
   previous: FileTreeGitStatusState | null = null
 ): FileTreeGitStatusState | null {
-  const signature = getGitStatusSignature(
-    entries == null ? undefined : [...entries]
-  );
+  const signature = getGitStatusSignature(entries);
   if (signature === '0') {
     return null;
   }
@@ -52,6 +49,7 @@ export function resolveFileTreeGitStatusState(
     return previous;
   }
 
+  const ancestors: string[] = [];
   const statusByPath = new Map<string, GitStatus>();
   const directoriesWithChanges = new Set<string>();
   const ignoredDirectoryPaths = new Set<string>();
@@ -64,6 +62,7 @@ export function resolveFileTreeGitStatusState(
     }
 
     setGitStatusPath({
+      ancestors,
       canonicalPath: resolved.canonicalPath,
       changeCountByDirectoryPath,
       directoriesWithChanges,
@@ -97,6 +96,7 @@ export function applyFileTreeGitStatusPatch(
     return previous;
   }
 
+  const ancestors: string[] = [];
   const statusByPath = new Map(previous?.statusByPath);
   const directoriesWithChanges = new Set(previous?.directoriesWithChanges);
   const ignoredDirectoryPaths = new Set(previous?.ignoredDirectoryPaths);
@@ -113,6 +113,7 @@ export function applyFileTreeGitStatusPatch(
 
     changed =
       removeGitStatusPath({
+        ancestors,
         canonicalPath: resolved.canonicalPath,
         changeCountByDirectoryPath,
         directoriesWithChanges,
@@ -129,6 +130,7 @@ export function applyFileTreeGitStatusPatch(
 
     changed =
       setGitStatusPath({
+        ancestors,
         canonicalPath: resolved.canonicalPath,
         changeCountByDirectoryPath,
         directoriesWithChanges,
@@ -184,12 +186,14 @@ function resolveGitStatusPath(
 }
 
 function removeGitStatusPath({
+  ancestors,
   canonicalPath,
   changeCountByDirectoryPath,
   directoriesWithChanges,
   ignoredDirectoryPaths,
   statusByPath,
 }: {
+  ancestors: string[];
   canonicalPath: string;
   changeCountByDirectoryPath: Map<string, number>;
   directoriesWithChanges: Set<string>;
@@ -209,12 +213,13 @@ function removeGitStatusPath({
   decrementAncestorChangeCounts(
     changeCountByDirectoryPath,
     directoriesWithChanges,
-    canonicalPath
+    getAncestorDirectoryPaths(canonicalPath, ancestors)
   );
   return true;
 }
 
 function setGitStatusPath({
+  ancestors,
   canonicalPath,
   changeCountByDirectoryPath,
   directoriesWithChanges,
@@ -223,6 +228,7 @@ function setGitStatusPath({
   status,
   statusByPath,
 }: {
+  ancestors: string[];
   canonicalPath: string;
   changeCountByDirectoryPath: Map<string, number>;
   directoriesWithChanges: Set<string>;
@@ -242,13 +248,13 @@ function setGitStatusPath({
     decrementAncestorChangeCounts(
       changeCountByDirectoryPath,
       directoriesWithChanges,
-      canonicalPath
+      getAncestorDirectoryPaths(canonicalPath, ancestors)
     );
   } else if (!wasChange && isChange) {
     incrementAncestorChangeCounts(
       changeCountByDirectoryPath,
       directoriesWithChanges,
-      canonicalPath
+      getAncestorDirectoryPaths(canonicalPath, ancestors)
     );
   }
 
@@ -264,9 +270,9 @@ function setGitStatusPath({
 function incrementAncestorChangeCounts(
   changeCountByDirectoryPath: Map<string, number>,
   directoriesWithChanges: Set<string>,
-  path: string
+  ancestors: readonly string[]
 ): void {
-  for (const ancestorPath of getAncestorDirectoryPaths(path)) {
+  for (const ancestorPath of ancestors) {
     changeCountByDirectoryPath.set(
       ancestorPath,
       (changeCountByDirectoryPath.get(ancestorPath) ?? 0) + 1
@@ -278,9 +284,9 @@ function incrementAncestorChangeCounts(
 function decrementAncestorChangeCounts(
   changeCountByDirectoryPath: Map<string, number>,
   directoriesWithChanges: Set<string>,
-  path: string
+  ancestors: readonly string[]
 ): void {
-  for (const ancestorPath of getAncestorDirectoryPaths(path)) {
+  for (const ancestorPath of ancestors) {
     const nextCount = (changeCountByDirectoryPath.get(ancestorPath) ?? 0) - 1;
     if (nextCount > 0) {
       changeCountByDirectoryPath.set(ancestorPath, nextCount);

@@ -59,13 +59,22 @@ type StoreMethods = Pick<
   batch(operations: readonly PathStoreOperation[] | (() => void)): void;
 };
 
+export interface RootOrder {
+  names: readonly string[];
+  compare(left: string, right: string): number;
+}
+
 /** What a `FileTreeEngine` really is behind its opaque public type. */
 export interface FileTreeEngineImpl {
-  createStore(options: PathStoreConstructorOptions): FileTreeStore;
+  createStore(
+    options: PathStoreConstructorOptions,
+    rootOrder?: RootOrder
+  ): FileTreeStore;
 }
 
 const defaultEngine: FileTreeEngineImpl = {
-  createStore: (options) => new PathStore(options),
+  createStore: (options, rootOrder) =>
+    new PathStore(options, rootOrder?.compare),
 };
 
 /** Brand an implementation as the opaque engine value consumers pass around. */

@@ -22,6 +22,7 @@
     (global.set $collapsedOverrides (i32.const 0))
     (global.set $collapseNewDirs (i32.const 0))
     (global.set $hostSort (i32.const 0))
+    (global.set $unlistedRank (i32.const 0))
     (global.set $activeNodeCount (i32.const 0)))
 
   (func (export "inputBegin") (param $len i32) (result i32)
@@ -37,6 +38,13 @@
 
   (func (export "ingest") (param $ptr i32) (param $len i32) (param $validate i32) (result i32)
     (call $ingest (local.get $ptr) (i32.add (local.get $ptr) (local.get $len)) (local.get $validate)))
+
+  (func (export "setRootRanks") (param $unlisted i32) (param $empty i32)
+    (global.set $unlistedRank (local.get $unlisted))
+    (global.set $emptyRank (local.get $empty)))
+
+  (func (export "compareRootPriority") (param $a i32) (param $b i32) (result i32)
+    (call $compareRootPriority (local.get $a) (local.get $b)))
 
   (func (export "finishIngest")
     (call $buildChildren)

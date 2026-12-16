@@ -7,7 +7,10 @@ import type {
   PathStoreVisibleRow as PathStoreVisibleRowData,
 } from '@pierre/path-store';
 
-import type { FileTreePreparedInput } from '../preparedInput';
+import {
+  type FileTreePreparedInput,
+  preparePresortedFileTreeInput,
+} from '../preparedInput';
 import { ChildLoads, unwrapLoadBatch } from './childLoads';
 import {
   buildDropOperations,
@@ -18,7 +21,7 @@ import {
   resolveDraggedPathsForStart,
 } from './dragAndDrop';
 import { resolveFileTreeEngine } from './engine';
-import type { FileTreeEngineImpl, FileTreeStore } from './engine';
+import type { FileTreeEngineImpl, FileTreeStore, RootOrder } from './engine';
 import { ExpandLoader } from './expandLoader';
 import { resolveFileTreeInput } from './inputResolution';
 import type {
@@ -178,6 +181,7 @@ export class FileTreeController
   #streamBudget?: StreamScrollBudget;
   #expandLoader: ExpandLoader | null = null;
   readonly #engine: FileTreeEngineImpl;
+  readonly #rootOrder?: RootOrder;
   readonly #listeners = new Set<FileTreeControllerListener>();
   readonly #mutationListeners: MutationListenerByType = new Map();
   #dragAndDropConfig: FileTreeDragAndDropConfig | null = null;
@@ -236,6 +240,7 @@ export class FileTreeController
     const {
       dragAndDrop,
       engine,
+      rootOrder,
       fileTreeSearchMode,
       initialSearchQuery,
       initialSelectedPaths,
@@ -253,6 +258,17 @@ export class FileTreeController
       baseOptions.sort
     );
     this.#baseOptions = baseOptions;
+    if (rootOrder != null && rootOrder.length > 0) {
+      const ranks = new Map<string, number>();
+      for (const name of rootOrder) {
+        if (!ranks.has(name)) ranks.set(name, ranks.size);
+      }
+      this.#rootOrder = {
+        names: [...ranks.keys()],
+        compare: (left, right) =>
+          (ranks.get(left) ?? ranks.size) - (ranks.get(right) ?? ranks.size),
+      };
+    }
     this.#engine = resolveFileTreeEngine(engine);
     if (dragAndDrop != null && dragAndDrop !== false) {
       this.#dragAndDropConfig = dragAndDrop === true ? {} : dragAndDrop;
@@ -1650,7 +1666,11 @@ export class FileTreeController
       const row = this.#resolveVisiblePathAtIndex(mid)!;
       const slash = row.indexOf('/');
       const root = slash < 0 ? row : row.slice(0, slash + 1);
-      if (compare({ ...parseInputPath(root), depth: 1 }, target) < 0) {
+      const candidate = { ...parseInputPath(root), depth: 1 };
+      const priority =
+        this.#rootOrder?.compare(candidate.basename, target.basename) ?? 0;
+      const order = priority === 0 ? compare(candidate, target) : priority;
+      if (order < 0) {
         previous = root;
         low = mid + 1;
       } else {
@@ -1896,7 +1916,16 @@ export class FileTreeController
     operations: readonly FileTreeBatchOperation[]
   ): void {
     const currentPaths = this.#store.list();
-    const validationStore = this.#createStore(currentPaths);
+    // The live listing groups siblings in display order. Pinned roots can
+    // violate the input order checked by presorted, so reuse the known tree
+    // order directly instead of sorting all paths again.
+    const validationStore =
+      this.#rootOrder == null
+        ? this.#createStore(currentPaths)
+        : this.#createStore(
+            undefined,
+            preparePresortedFileTreeInput(currentPaths)
+          );
     validationStore.batch(operations);
   }
 
@@ -1905,14 +1934,17 @@ export class FileTreeController
     preparedInput?: FileTreePreparedInput,
     initialExpandedPathsOverride?: readonly string[]
   ): FileTreeStore {
-    return this.#engine.createStore({
-      ...this.#baseOptions,
-      paths,
-      preparedInput,
-      ...(initialExpandedPathsOverride !== undefined
-        ? { initialExpandedPaths: initialExpandedPathsOverride }
-        : {}),
-    });
+    return this.#engine.createStore(
+      {
+        ...this.#baseOptions,
+        paths,
+        preparedInput,
+        ...(initialExpandedPathsOverride !== undefined
+          ? { initialExpandedPaths: initialExpandedPathsOverride }
+          : {}),
+      },
+      this.#rootOrder
+    );
   }
 
   #getListedPaths(): readonly string[] {
