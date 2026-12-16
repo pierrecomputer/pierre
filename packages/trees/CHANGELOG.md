@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.0
+
+- Pin top-level files or folders with `rootOrder: ['src', 'README.md']`.
+  Unlisted roots and descendants keep their usual order. Pinned names stay in
+  place as paths arrive or reset.
+- Git status updates do less work on long paths and files in the same directory.
+  Existing calls to `setGitStatus()` and `applyGitStatusPatch()` benefit
+  automatically.
+
 ## 1.3.0
 
 ### Row customization and sorting
