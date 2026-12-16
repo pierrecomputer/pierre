@@ -16,15 +16,81 @@ variables control the UI inside that host.
 
 #### CSS custom property families
 
-The tree styling surface uses variable families, not one flat list.
+Set these custom properties on the host element. Search by effect or variable
+name. For lengths, specify units such as `px`. Font weights and the density
+factor take numbers.
 
-Core families include:
+<SearchableTable label="Search CSS overrides">
 
-- panel, background, and foreground tokens
-- hover, selection, and focus tokens
-- input and search tokens
-- Git-status color tokens
-- icon color tokens for supported built-in icon sets
+| Effect                     | CSS property                                     |
+| -------------------------- | ------------------------------------------------ |
+| Panel background           | `--trees-bg-override`                            |
+| Hovered row                | `--trees-bg-muted-override`                      |
+| Text                       | `--trees-fg-override`                            |
+| Secondary text             | `--trees-fg-muted-override`                      |
+| Accent                     | `--trees-accent-override`                        |
+| Border                     | `--trees-border-color-override`                  |
+| Corner radius              | `--trees-border-radius-override`                 |
+| Indent guides              | `--trees-indent-guide-bg-override`               |
+| Selected background        | `--trees-selected-bg-override`                   |
+| Selected text              | `--trees-selected-fg-override`                   |
+| Focused selection border   | `--trees-selected-focused-border-color-override` |
+| Focus ring color           | `--trees-focus-ring-color-override`              |
+| Focus ring width           | `--trees-focus-ring-width-override`              |
+| Focus ring offset          | `--trees-focus-ring-offset-override`             |
+| Font family                | `--trees-font-family-override`                   |
+| Font size                  | `--trees-font-size-override`                     |
+| Regular weight             | `--trees-font-weight-regular-override`           |
+| Semibold weight            | `--trees-font-weight-semibold-override`          |
+| Input background fallback  | `--trees-input-bg-override`                      |
+| Search background          | `--trees-search-bg-override`                     |
+| Search text                | `--trees-search-fg-override`                     |
+| Search font weight         | `--trees-search-font-weight-override`            |
+| Spacing factor             | `--trees-density-override`                       |
+| Tree gap                   | `--trees-gap-override`                           |
+| Indent per level           | `--trees-level-gap-override`                     |
+| Row side padding           | `--trees-item-padding-x-override`                |
+| Row side margin            | `--trees-item-margin-x-override`                 |
+| Space between row contents | `--trees-item-row-gap-override`                  |
+| Panel side padding         | `--trees-padding-inline-override`                |
+| Icon width                 | `--trees-icon-width-override`                    |
+| Icon vertical offset       | `--trees-icon-nudge-override`                    |
+| Menu button width          | `--trees-action-lane-width-override`             |
+| Scrollbar gutter           | `--trees-scrollbar-gutter-override`              |
+| Scrollbar thumb            | `--trees-scrollbar-thumb-override`               |
+| Git column width           | `--trees-git-lane-width-override`                |
+| Git added base             | `--trees-status-added-override`                  |
+| Git added color            | `--trees-git-added-color-override`               |
+| Git modified base          | `--trees-status-modified-override`               |
+| Git modified color         | `--trees-git-modified-color-override`            |
+| Git deleted base           | `--trees-status-deleted-override`                |
+| Git deleted color          | `--trees-git-deleted-color-override`             |
+| Git renamed base           | `--trees-status-renamed-override`                |
+| Git renamed color          | `--trees-git-renamed-color-override`             |
+| Git untracked base         | `--trees-status-untracked-override`              |
+| Git untracked color        | `--trees-git-untracked-color-override`           |
+| Git ignored base           | `--trees-status-ignored-override`                |
+| Git ignored color          | `--trees-git-ignored-color-override`             |
+
+</SearchableTable>
+
+Git indicators use `--trees-git-<status>-color-override` first, then the
+corresponding `--trees-status-<status>-override` and theme colors. For example,
+setting `--trees-git-modified-color-override` changes the modified indicator and
+the folder change dot.
+
+For colored icons, use `--trees-file-icon-color` for a shared color or
+`--trees-file-icon-color-typescript` for a specific token. Use
+[the icon resolver](#icons-icon-helpers) to find the token for a path.
+
+```css
+.project-tree {
+  --trees-selected-bg-override: #164e63;
+  --trees-selected-fg-override: white;
+  --trees-focus-ring-color-override: #0891b2;
+  --trees-level-gap-override: 12px;
+}
+```
 
 #### Fallback precedence
 

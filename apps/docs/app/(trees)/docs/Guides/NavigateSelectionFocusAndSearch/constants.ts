@@ -12,7 +12,7 @@ export const NAVIGATE_REACT_SEARCH = docsCodeSnippet(
 export function SearchPanel({ paths }: { paths: readonly string[] }) {
   const { model } = useFileTree({
     paths,
-    search: true,
+    search: false,
     fileTreeSearchMode: 'hide-non-matches',
   });
   const selectedPaths = useFileTreeSelection(model);
@@ -24,11 +24,16 @@ export function SearchPanel({ paths }: { paths: readonly string[] }) {
         <span>Search</span>
         <input
           value={search.value}
-          onChange={(event) => search.setValue(event.target.value)}
+          onChange={(event) => search.setValue(event.target.value || null)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') search.close();
+            if (event.key === 'ArrowDown') search.focusNextMatch();
+            if (event.key === 'ArrowUp') search.focusPreviousMatch();
+          }}
         />
       </label>
       <p>{selectedPaths.length} selected</p>
-      <FileTree model={model} className="rounded-lg border" />
+      <FileTree model={model} style={{ height: 320 }} />
     </div>
   );
 }`
@@ -38,16 +43,19 @@ export const NAVIGATE_VANILLA_SEARCH = docsCodeSnippet(
   'vanilla-search.ts',
   `const fileTree = new FileTree({
   paths,
-  search: true,
+  search: false,
   fileTreeSearchMode: 'hide-non-matches',
 });
 
+container.style.height = '320px';
 fileTree.render({ fileTreeContainer: container });
 searchInput.addEventListener('input', () => {
-  fileTree.setSearch(searchInput.value);
+  fileTree.setSearch(searchInput.value || null);
 });
-
-const selectedPaths = fileTree.getSelectedPaths();
-const focusedPath = fileTree.getFocusedPath();
-const matchingPaths = fileTree.getSearchMatchingPaths();`
+searchInput.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    searchInput.value = '';
+    fileTree.closeSearch();
+  }
+});`
 );

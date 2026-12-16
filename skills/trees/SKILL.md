@@ -34,6 +34,7 @@ Install `react` and `react-dom` when the app uses the React entry.
 
 | Task                                                    | Recipe                                                              |
 | ------------------------------------------------------- | ------------------------------------------------------------------- |
+| Choose input, pin roots, or configure sticky folders    | [Options](references/api-core.md#choosing-options)                  |
 | Stream paths, load pages, or refresh a folder           | [Async listings](references/api-core.md#async-listings-and-engines) |
 | Render and update a tree in React                       | [Use React](references/recipe-react.md)                             |
 | Render and update a tree without React                  | [Use vanilla JavaScript](references/recipe-vanilla.md)              |

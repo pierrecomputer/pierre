@@ -129,7 +129,7 @@ export default function TreesDocsPage() {
   return (
     <div className="mx-auto min-h-screen max-w-5xl px-5 xl:max-w-[80rem]">
       <DocsLayout>
-        <div className="min-w-0 space-y-10">
+        <div className="min-w-0 space-y-10 [&_td]:wrap-anywhere">
           <HeadingAnchors />
           <OverviewSection />
           <BuildWithAgentsSection />

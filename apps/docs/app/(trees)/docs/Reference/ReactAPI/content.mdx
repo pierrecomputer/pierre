@@ -1,19 +1,15 @@
 ### React API
 
-The React entry point lives in `@pierre/trees/react`. It is a thin React
-integration layer over the same imperative model that the vanilla runtime uses.
-
-#### React model-first story
-
-Start with `useFileTree(options)`. Do not build a large controlled component.
-The hook creates one stable model for the component lifetime. Later option
-changes do not reconfigure the model. Update the model through model methods
-instead.
+Import `useFileTree` and `FileTree` from `@pierre/trees/react`. The hook creates
+a stable model and the component mounts it. Use model methods to apply updates
+after the first render.
 
 <DocsCodeExample {...REACT_API_EXAMPLE} />
 
-For the shared option meanings behind that call, read
-[Shared concepts](#shared-concepts-shared-option-groups).
+See [shared options](#shared-concepts-shared-option-groups) for defaults. For a
+changing listing, call `model.resetPaths(nextPaths)`. To change a
+construction-only option like `rootOrder`, remount the component that calls
+`useFileTree` with a new key.
 
 #### Connecting async sources
 
@@ -84,14 +80,8 @@ Behavior notes:
 
 #### Reading tree state from React
 
-React components read from the model through selector hooks. React components
-write back through model methods.
-
-Common read patterns include:
-
-- selected paths for sibling panels or action bars
-- search state for search inputs and result counts
-- custom derived snapshots such as "is this path focused?"
+Subscribe to the smallest value your UI needs. For example, subscribe to the
+focused path for a breadcrumb or to selected paths for a toolbar.
 
 #### Selector hooks
 
@@ -117,25 +107,10 @@ Common read patterns include:
 
 #### Writing to the model from React
 
-React writes through the same imperative model methods that the vanilla runtime
-exposes.
-
-Typical write paths are:
-
-- focus and selection methods on the model or item handles. This includes
-  `scrollToPath(...)`, which scrolls to a visible row and updates model focus by
-  default. For unloaded paths,
-  [open the ancestors first](#vanilla-api-fetching-on-expand).
-- visible-tree traversal through `focusFirstItem()`, `focusLastItem()`,
-  `focusNextItem()`, `focusPreviousItem()`, and `focusParentItem()`.
-- visible row inspection through `getFocusedIndex()`, `getVisibleCount()`, and
-  `getVisibleRows(start, end)` when surrounding UI needs custom navigation.
-- search methods such as `setSearch(...)` and `openSearch(...)`
-- mutation methods such as `add(...)`, `remove(...)`, `move(...)`, `batch(...)`,
-  [`replaceChildren(...)`](#vanilla-api-refreshing-a-folder) and
-  `resetPaths(...)`
-- runtime reconfiguration methods such as `setComposition(...)`,
-  `setGitStatus(...)`, `setIcons(...)`, and `setLabels(...)`
+The hook returns the same [model methods](#vanilla-api) as the vanilla class.
+For example, use `model.scrollToPath(path)` to reveal a visible row. For
+[unloaded paths](#vanilla-api-fetching-on-expand), open the ancestors first. To
+apply filesystem changes, see [editing paths](#vanilla-api-editing-paths).
 
 #### React-specific composition surface
 
@@ -150,22 +125,16 @@ composition options is in
 
 #### Mutation and subscriptions from React
 
-Use selector hooks when React UI needs reactive reads. Use
-`model.onMutation(...)` when you need semantic side effects. Examples are
-persistence, logging, or analytics around add, remove, move, reset, or batch
-operations.
+For side effects, return the unsubscribe function from a React effect. For
+example, log individual moves with this subscription.
 
-#### Hydration boundary
+```tsx
+useEffect(() => {
+  return model.onMutation('move', ({ from, to }) => console.log(from, to));
+}, [model]);
+```
 
-The React runtime uses server preload through `preloadedData` on `<FileTree />`.
-The model still comes from `useFileTree(...)`. The client must use matching
-tree-defining options.
-
-For the preload contract, read [SSR API](#ssr-api). For workflow guidance, read
-[SSR](#ssr).
-
-#### Appearance boundary
-
-Style the React host with normal host props such as `className` and `style`. For
-deeper lookup, read [Styling and theming](#styling-and-theming) and
-[Icons](#icons).
+For moves inside batches,
+[observe batch events too](#vanilla-api-subscriptions-and-external-systems). See
+[SSR](#ssr-react-flow) for hydration and [styling](#styling-and-theming) for
+host styles.

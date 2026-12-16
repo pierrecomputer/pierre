@@ -1,20 +1,8 @@
 ### Rename, drag, and trigger item actions
 
-This guide covers the main row-level editing workflows. Rename comes first. Drag
-and drop comes second. Optional command surfaces, such as context menus, come
-last. Every callback stays path-first.
-
-#### Start with direct row actions
-
-The core row workflows are:
-
-1. rename in place
-2. drag and drop
-3. optional context-menu commands
-
-Learn these flows before you use a generic mutation inventory. Users care about
-three things. They care about which path moved. They care about which path
-changed its name. They care about which row stays focused next.
+Enable the actions your app supports. The tree updates paths in memory. Use
+[mutation events](#vanilla-api-subscriptions-and-external-systems) to persist a
+completed edit.
 
 #### Rename items in place
 
@@ -53,26 +41,25 @@ The practical hooks are:
 
 <DocsCodeExample {...RENAME_DRAG_DRAG_AND_DROP} />
 
-Drop callbacks report the dragged paths and the resolved target shape. They do
-not ask you to find the DOM rows yourself.
+By default a closed folder opens after 800 ms of hovering during a drag. Set
+`dragAndDrop.openOnDropDelay` in milliseconds, or use `0` to disable it.
 
-#### Combine rename and drag safely
-
-A common editable project tree enables both `renaming` and `dragAndDrop`. Then
-it adds policy guards for protected paths.
-
-Typical rules include:
-
-- block rename for root config files such as `package.json`
-- reject drops into generated directories such as `dist/`
-- show rename and drop failures outside the tree; do not fail silently
+`canDrop` receives `draggedPaths` and `target`. Check `target.kind` for
+`'directory'` or `'root'`. `directoryPath` is the destination, or `null` at the
+root. `hoveredPath` identifies the row and `flattenedSegmentPath` the individual
+folder under the pointer in a combined row. `onDropComplete` also reports
+`operation` (`'move'` or `'batch'`). When both a folder and its child are
+selected, dragging them moves the subtree once.
 
 #### Add a context menu as an optional command surface
 
-Context menus are secondary command surfaces over the same model. Keep rename
-and drag available. Do not require the menu.
+Choose `composition.contextMenu.triggerMode` to open the menu with
+`'right-click'` (default), a `'button'` or `'both'`. In button modes,
+`buttonVisibility` defaults to `'when-needed'`. Choose `'always'` to show an
+affordance on each row.
 
-In React, the wrapper can render the menu content for you:
+In React, close the menu with `restoreFocus: false` before handing focus to the
+rename input.
 
 <DocsCodeExample {...RENAME_DRAG_CONTEXT_MENU} />
 
@@ -84,32 +71,25 @@ while keeping those callbacks.
 In React, supplying `renderContextMenu` enables the menu for that view even when
 the model's menu is disabled. Omit the prop to use the model's setting.
 
+`onOpen(item, context)` and `render(item, context)` receive the row's `path`,
+`name` and `kind`, plus `context.anchorElement` and `context.anchorRect` for
+positioning. Use `context.close()` to dismiss the menu and
+`context.restoreFocus()` to explicitly return focus. `onClose()` runs on
+dismissal.
+
+If a menu library renders the interactive surface through a portal, set
+`data-file-tree-context-menu-root="true"` on that portal's menu root. This keeps
+clicks inside the menu from counting as outside clicks.
+
 #### Lock window scroll while a menu is open
 
-The tree blocks scrolling inside its own pane while a context menu is open. This
-keeps the menu on its row. But the tree cannot reach the scroll containers that
-your page owns. A portaled menu attaches to a point in the viewport. So the menu
-disconnects from its row when the window scrolls. Lock the window scroll for the
-menu's lifetime. Release the lock when the menu closes:
+Trees locks its own pane. If a portaled menu is fixed to the viewport, scrolling
+the page can move the row away from the menu. For a non-modal menu, lock the
+page on mount and restore it on unmount. Skip this step when your menu library
+already locks scrolling.
 
 <DocsCodeExample {...RENAME_DRAG_SCROLL_LOCK} />
 
-Some menu primitives have a modal mode. Radix and libraries built on it, such as
-shadcn/ui, lock scroll for you when the menu is modal. Apply the manual lock for
-a non-modal menu. The docs demos on this site apply this manual lock.
-
-#### Keep keyboard and focus behavior predictable
-
-The focused row is the anchor for rename and keyboard commands. Restore focus in
-a predictable way when a menu opens and closes. Keyboard users must reach the
-main actions without pointer-only gestures.
-
-#### The tree owns the interaction surface. Your app owns persistence.
-
-Trees emits path-based rename and drop events. Your app decides whether to save
-those changes. It can save them to a server, local state, or another boundary.
-Keep this separation clear.
-
-To learn the shared terms behind those events, read
-[Shared concepts](#shared-concepts-mutation-vocabulary). For runtime lookup,
-read [React API](#react-api) or [Vanilla API](#vanilla-api).
+For keyboard access, users can open the menu with Shift + F10 and dismiss it
+with Escape. See
+[all shortcuts](#navigate-selection-focus-and-search-keyboard-shortcuts).

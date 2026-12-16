@@ -1,53 +1,58 @@
 ### Navigate selection, focus, and search
 
-The tree model tracks three user-facing states: selection, focus, and the
-visible row set. Search builds on the same model. It does not add a separate
-identity system.
+Focus determines where the next keyboard action lands. Selection is the set of
+items your app acts on. Use `getFocusedPath()` for a keyboard command and
+`getSelectedPaths()` for a multi-file action.
 
-#### Start with the interaction state model
+#### Reveal a selected file
 
-Selection, focus, keyboard movement, and search all use canonical paths. The
-visible tree can change when a branch collapses or when search removes rows.
-Your app still uses the same path values.
+When someone clicks an editor tab, open the file's parents before scrolling. For
+a loaded file at `src/lib/main.ts`, this keeps other folders open.
 
-For this reason, the public APIs return path-based results. Selected paths are a
-`readonly string[]`. Focused items are path strings. Search matches are path
-strings.
+```ts
+const path = 'src/lib/main.ts';
+model.closeSearch();
+model.setExpandedPaths([...model.getExpandedPaths(), 'src/', 'src/lib/']);
+model.getItem(path)?.select();
+model.scrollToPath(path, { offset: 'center' });
+```
 
-#### Selection and focus are related but different
+Use `focus: false` to scroll without changing model focus. For
+[unloaded files](#vanilla-api-fetching-on-expand), wait for the file to arrive
+before selecting or scrolling.
 
-Focus tells you where keyboard actions land. Selection tells you which rows the
-app treats as chosen. The two often move together. But they are not the same.
+#### Keyboard shortcuts
 
-Read the selected paths when you need the multi-select state in surrounding UI.
-Read the focused path or item handle when you need to know where a rename,
-keyboard action, or command lands next.
+These commands apply when a row has focus. On macOS use Command for Mod. On
+other platforms use Ctrl.
 
-#### Keyboard navigation follows the visible tree
+| Key                 | Action                                                           |
+| ------------------- | ---------------------------------------------------------------- |
+| ↑ / ↓               | Focus the previous or next visible row.                          |
+| ← / →               | Collapse or go to the parent. Expand or advance to the next row. |
+| Home / End          | Focus the first or last visible item.                            |
+| Enter / Space       | Activate the row, toggling a folder or selecting a file.         |
+| Shift + ↑ / ↓       | Extend the selection.                                            |
+| Mod + Space         | Toggle the focused item in the selection.                        |
+| Mod + A             | Select all visible paths, including rows outside the viewport.   |
+| F2                  | Start an enabled rename. Enter commits and Escape cancels.       |
+| Shift + F10 or Menu | Open the enabled context menu.                                   |
+| Letter or digit     | Start a search when `search: true`.                              |
 
-Keyboard movement works on the visible, expanded tree. Expand or collapse a
-branch to change which row receives focus next. Search changes the same visible
-tree. So search also changes where keyboard movement lands.
+In the built-in search field, ↑ and ↓ cycle through matches. Enter selects the
+focused match and keeps the field open. Escape closes it.
 
-For this reason, Trees exposes focus and selection through the model. It does
-not use DOM order or row indexes.
+#### Choose a search field
 
-#### Add search on top of that same state
+Set `search: true` for the built-in field and keyboard shortcut. For an external
+field, omit `search` or set it to `false`. The model still filters, and opening
+a query won't move focus into a second input. An empty string keeps the session
+open. Pass `null` or call `closeSearch()` to end it.
 
-Search matches the same path-first tree data. It changes what stays visible. But
-it does not add a second identity model. Selection and focus still use paths.
-The visible window changes around the current query.
-
-#### Guide default: `hide-non-matches`
-
-Start with `hide-non-matches`. Change it only when the product needs unrelated
-branches on screen. This mode fits the common "find the thing I want" workflow.
-It keeps the visible tree close to the current search intent.
-
-Trees also supports `collapse-non-matches` and `expand-matches`. Use those modes
-when the surrounding UI needs more context. But keep `hide-non-matches` as the
-default mental model. The shared meaning of all three modes is in
-[Shared concepts](#shared-concepts).
+By default, `hide-non-matches` shows results and their ancestors. To keep more
+context, compare the
+[three search modes](#shared-concepts-search-mode-semantics). Search covers
+loaded paths only.
 
 #### Keep a filter active
 
@@ -62,26 +67,18 @@ independently.
 
 #### React integration notes
 
-React reads from the model through selector hooks. React writes back through
-model methods.
+Use `useFileTreeSearch` for a controlled input. The hook also returns
+`matchingPaths`. For very large result sets, use `useFileTreeSelector` with
+`model.getSearchValue()` if you only need the query.
 
 <DocsCodeExample {...NAVIGATE_REACT_SEARCH} />
 
-Use `useFileTreeSelector(...)` when sibling UI needs a custom derived snapshot.
-
 #### Vanilla integration notes
 
-Vanilla code connects the same behavior to the class instance.
+Connect an existing `searchInput` to `setSearch()`. Clear both the input and the
+model when the user presses Escape.
 
 <DocsCodeExample {...NAVIGATE_VANILLA_SEARCH} />
 
-The DOM host is not the source of truth. The model is the source of truth.
-
-#### What to read next
-
-- For runtime-specific lookup, read [React API](#react-api) or
-  [Vanilla API](#vanilla-api).
-- For shared search-mode semantics, read
-  [Shared concepts](#shared-concepts-search-mode-semantics).
-- For row-level editing workflows that build on this focus model, continue with
-  [Rename, drag, and trigger item actions](#rename-drag-and-trigger-item-actions).
+To keep the same folders open on the next visit,
+[save and restore expansion](#vanilla-api-saving-folder-expansion).

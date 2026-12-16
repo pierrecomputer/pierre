@@ -22,6 +22,7 @@ const fileTree = new FileTree({
 
 const container = document.getElementById('project-tree');
 if (container instanceof HTMLElement) {
+  container.style.height = '320px';
   fileTree.render({ fileTreeContainer: container });
 }`
 );

@@ -29,7 +29,7 @@ export const GIT_STATUS_ROW_DECORATION = docsCodeSnippet(
     }
 
     if (item.path.startsWith('remote/')) {
-      return { icon: 'icon-remote', title: 'Remote source' };
+      return { icon: 'file-tree-icon-dot', title: 'Remote source' };
     }
 
     return null;

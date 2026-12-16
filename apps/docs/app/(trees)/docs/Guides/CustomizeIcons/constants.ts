@@ -25,18 +25,9 @@ export const ICONS_REMAP = docsCodeSnippet(
   paths,
   icons: {
     set: 'standard',
-    byFileName: {
-      'package.json': 'icon-package-json',
-    },
-    byFileExtension: {
-      'spec.ts': 'icon-test-file',
-    },
-    byFileNameContains: {
-      dockerfile: 'icon-dockerfile',
-    },
-    remap: {
-      'file-tree-icon-lock': 'icon-locked',
-    },
+    byPath: { 'private/config.json': 'file-tree-icon-lock' },
+    byFileName: { 'LICENSE': 'file-tree-icon-file' },
+    byFileExtension: { 'spec.ts': 'file-tree-icon-dot' },
   },
 });`
 );

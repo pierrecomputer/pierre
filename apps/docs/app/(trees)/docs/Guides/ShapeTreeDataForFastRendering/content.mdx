@@ -1,69 +1,88 @@
 ### Shape tree data for fast rendering
 
-Shape the tree before it reaches the UI when the dataset is large. Then this
-out-of-UI preparation is worth the effort. Trees treats prepared input as a
-first-class public concept. It is not an internal optimization trick.
+Choose the input based on where the paths come from.
 
-#### Start with server-prepared input for scalable trees
+| Source                                         | What to pass                                          |
+| ---------------------------------------------- | ----------------------------------------------------- |
+| Small list in the browser                      | `paths`. Trees sorts it for you.                      |
+| Unsorted listing you can prepare ahead of time | `preparedInput: prepareFileTreeInput(paths)`          |
+| Index already in tree order                    | `preparedInput: preparePresortedFileTreeInput(paths)` |
+| Ordered list you want Trees to check           | `paths, presorted: true`                              |
 
-`prepareFileTreeInput(...)` lets the client skip repeated tree-shape work. Do
-this preparation on the server, a loader, or another non-UI boundary. That
-boundary already has the full path list.
+#### Prepare on the server, render on the client
+
+Import the helpers from `@pierre/trees/input` to keep the renderer and stores
+out of your loader. Prepare once and reuse the result for React, vanilla or SSR.
 
 <DocsCodeExample {...SHAPE_TREE_DATA_PREPARE_LOADER} />
-
-The client still uses the same path-first model. Only the expensive preparation
-step moves earlier.
-
-#### Pass `preparedInput` into the runtime
-
-Both primary runtimes use the same prepared payload shape.
 
 <DocsCodeExample {...SHAPE_TREE_DATA_REACT_TREE} />
 
 <DocsCodeExample {...SHAPE_TREE_DATA_VANILLA_MOUNT} />
 
-#### Use simple `paths` input only for small trees
+#### Check the order of presorted input
 
-Raw `paths` is still the right choice for small demos, tests, and very small
-static trees.
-
-<DocsCodeExample {...SHAPE_TREE_DATA_SMALL_PATHS} />
-
-This is the easy start path, not the scale-oriented default. Move the
-preparation work out of the client when the tree grows.
-
-#### Presorted input is the highest-performance prepared-input path
-
-Use `preparePresortedFileTreeInput(...)` when your server or indexer already
-knows the final order. It skips the tree-shape work. It also skips the extra
-sort work that a normal prepared-input pass applies.
+In the default order, visit folders before files at each level. Finish one
+folder's descendants before starting the next sibling. Compare sibling names
+naturally, so `app2.ts` comes before `app10.ts`. A plain string sort can put a
+root file before a folder.
 
 <DocsCodeExample {...SHAPE_TREE_DATA_PRESORTED} />
 
-Use this path when the backend, build step, or cached index already owns the
-sort order. Do not write the default order again in the client only to reach the
-presorted path.
+`preparePresortedFileTreeInput` trusts the supplied order. It neither sorts nor
+checks it. With raw `paths`, `presorted: true` skips sorting but checks order
+and throws on an out-of-order entry. This setting also applies to later raw
+`resetPaths` calls. Use
+[presorted prepared input](#handle-large-trees-efficiently-choose-the-path-store)
+to opt into Wasm.
 
-#### Prepare on the server, render on the client
+#### Pin top-level files and folders
 
-Use this simple split:
+Use `rootOrder` for a project explorer that always shows the source folder and
+README first. `stickyFolders` keeps ancestor rows visible while you scroll down
+a long folder. The two settings work independently.
 
-1. Load canonical paths outside the UI.
-2. Prepare the input one time.
-3. Pass `preparedInput` into React, vanilla, or SSR hydration.
+<DocsCodeExample {...SHAPE_TREE_DATA_PROJECT_EXPLORER} />
 
-This split reduces client CPU work. It makes the startup cost more predictable.
-It also lets the same prepared payload feed every runtime.
+Use exact top-level names without a trailing slash. A pinned name can arrive
+later. Unlisted roots and descendants keep their usual order. Pins survive
+`resetPaths()`. Prepare and stream paths in their **unpinned** order.
 
-#### Keep client-side sorting and preparation secondary
+#### Customize sibling order
 
-Sometimes the data exists only in the browser. Sometimes custom order must run
-there. Trees supports both cases, but they are the exception path. Start with
-prepared input when the app can move the work out of the UI. Use client-side
-shaping only as a fallback.
+To put tests last within each folder, compare only sibling files and let
+`compareFileTreeEntries` handle everything else. Use the same comparator for
+preparation and later edits.
 
-To learn the shared contract behind these inputs, read
-[Shared concepts](#shared-concepts). For the scale-oriented version of this
-guidance, continue with
-[Handle large trees efficiently](#handle-large-trees-efficiently).
+```ts
+import { FileTree } from '@pierre/trees';
+import {
+  compareFileTreeEntries,
+  prepareFileTreeInput,
+} from '@pierre/trees/input';
+import type { FileTreeSortComparator } from '@pierre/trees';
+
+const sort: FileTreeSortComparator = (a, b) => {
+  const siblings =
+    a.segments.length === b.segments.length &&
+    a.segments.slice(0, -1).every((part, i) => part === b.segments[i]);
+  if (siblings && !a.isDirectory && !b.isDirectory) {
+    const rank =
+      Number(a.basename.endsWith('.test.ts')) -
+      Number(b.basename.endsWith('.test.ts'));
+    if (rank !== 0) return rank;
+  }
+  return compareFileTreeEntries(a, b);
+};
+
+const paths = ['src/a.test.ts', 'src/b.ts'];
+const tree = new FileTree({
+  preparedInput: prepareFileTreeInput(paths, { sort }),
+  sort,
+});
+```
+
+A custom comparator disables ordered streaming and Wasm. If only the root order
+matters, use `rootOrder` to keep both available. See
+[Handle large trees efficiently](#handle-large-trees-efficiently) for streaming
+and loading folders on demand.

@@ -84,13 +84,16 @@ The main rendering knobs are:
   size
 - `initialVisibleRowCount`, to budget SSR or first-render work before
   measurement
-- `density`, when your design changes the row density enough to matter. Pass
-  `'compact' | 'default' | 'relaxed'` or a custom numeric factor. This option
-  sets both the row height and the spacing in one place. Use `itemHeight` only
-  when you need a row height that does not match a preset.
+- [`density`](#style-and-theme-the-tree-set-density-with-density) presets for
+  row height and spacing. A numeric factor changes spacing only. Use
+  `itemHeight` to set an explicit height.
 - `overscan`, to trade a little extra work for smoother scrolling
 
 <DocsCodeExample {...LARGE_TREES_VIRTUALIZATION_KNOBS} />
+
+Use `stickyFolders: true` to keep ancestors pinned as you scroll through their
+children. This is off by default. Try the
+[virtualization demo](/#virtualization).
 
 Give the rendered tree host a real CSS height. The row-count hint only shapes
 the first render. The browser then measures the actual viewport.
