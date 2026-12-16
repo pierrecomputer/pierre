@@ -2,8 +2,14 @@
   (import "../emitter.wat")
   (import "@pierre/wat-tools/lexer-state.wat")
   (memory-region $mem.pythonWords 296)
+  (memory-region $mem.mojoWords 264)
 
   (import "@pierre/wat-tools/common.wat")
+
+  ;; 1 only in $hlMojo and $mojoWordHl, the build's copies of $hlPython and
+  ;; $pyWordHl for Mojo. Guard Mojo-only code in them with this global.
+  ;; Binaryen then drops it from the Python copies, so Python keeps its speed.
+  (global $pyMojo i32 (i32.const 0))
 
   ;; Scan a Python string body. $seg includes the prefix and opening quote for
   ;; a new literal and starts at $ptr when resuming a stream chunk. $depth is
@@ -271,9 +277,37 @@
       "len" "map" "max" "min" "next" "open" "pow" "print" "repr" "round" "sorted" "sum" "super"
       "zip"))
 
-  ;; Token in the low byte; the high byte primes the next name: 1=def, 2=class.
+  ;; Mojo words that Python lacks. The high byte primes the next name as in
+  ;; $pyWords, plus 3: a binding word or argument convention, after which the
+  ;; next name keeps its line-head and parameter position (`var x: T`,
+  ;; `out self`); and 4: an argument convention that is a keyword only in
+  ;; parameter position before a name, so `out = 1` and `fn f(read: Int)`
+  ;; keep plain names. `fn` and `alias` are the pre-1.0 spellings of `def`
+  ;; and `comptime`; `owned`, `inout`, and `borrowed` are older argument
+  ;; conventions, and `read` is the old spelling of `imm`.
+  (keyword-table $mojoWords $mem.mojoWords $mem.mojoWords+264
+    (group $Token.keyword.declaration+256 "fn")
+    (group $Token.keyword.declaration+512 "struct" "trait")
+    (group $Token.keyword.declaration+768 "var" "alias" "comptime")
+    (group $Token.keyword+768 "ref")
+    (group $Token.keyword+1024 "mut" "out" "imm" "read" "deinit" "owned" "inout" "borrowed")
+    (group $Token.keyword
+      "raises" "where" "capturing" "escaping" "__mlir_type" "__mlir_op" "__mlir_attr")
+    (group $Token.variable.special "Self")
+    (group $Token.type.builtin
+      "Int" "Int8" "Int16" "Int32" "Int64" "Int128" "Int256"
+      "UInt" "UInt8" "UInt16" "UInt32" "UInt64" "UInt128" "UInt256"
+      "Float16" "BFloat16" "Float32" "Float64" "Bool" "Byte" "String" "StringLiteral"
+      "StringSlice" "Scalar" "SIMD" "DType" "List" "Dict" "Set" "Tuple" "Optional" "Span"
+      "Pointer" "UnsafePointer" "Error" "NoneType" "Array" "InlineArray" "IntLiteral"
+      "FloatLiteral" "Origin" "Variant" "AnyType")
+    (group $Token.function "type_of" "origin_of" "rebind" "__type_of" "__origin_of"))
+
+  ;; Token in the low byte; the high byte primes the next name: 1=def, 2=class,
+  ;; and in Mojo 3 keeps the line head and parameter position (see $mojoWords).
   (func $pyWordHl (param $lhs i32) (param $rhs i32) (result i32)
     (local $hl i32)
+    (local $q i32)
     (local.set $hl (keyword-table.value $pyWords (local.get $lhs) (local.get $rhs)))
     (if (i32.eq (local.get $hl) (i32.const -1))
       (then
@@ -286,6 +320,27 @@
               (i64.and (i64.load (local.get $lhs)) (i64.const 0x000000ffffffffff))
               (i64.const "raise")))
           (then (return (enum.get $Token.keyword.control))))
+        (if (global.get $pyMojo)
+          (then
+            (local.set $hl (keyword-table.value $mojoWords (local.get $lhs) (local.get $rhs)))
+            ;; an argument convention reads as a keyword only at the top
+            ;; level of a marked parameter list, before the argument's name
+            (if (i32.eq (i32.shr_u (local.get $hl) (i32.const 8)) (i32.const 4))
+              (then
+                (local.set $q (call $lexSkipSpaceAt (local.get $rhs)))
+                (local.set $hl
+                  (select
+                    (i32.or (enum.get $Token.keyword) (i32.const 768))
+                    (i32.const -1)
+                    (i32.and
+                      (i32.and
+                        (i32.and (call $sigActive) (global.get $sigPattern))
+                        (i32.eqz (global.get $sigObscure)))
+                      (i32.and
+                        (i32.lt_u (local.get $q) (global.get $end))
+                        (call $lexIsIdentStart (i32.load8_u (local.get $q)))))))))
+            (if (i32.ne (local.get $hl) (i32.const -1))
+              (then (return (local.get $hl))))))
         (return (enum.get $Token.none))))
     (local.get $hl))
 
@@ -638,6 +693,13 @@
             (local.set $afterDecl (i32.shr_u (local.get $g) (i32.const 8)))
             (local.set $afterDot (i32.const 0))
             (local.set $typeNext (i32.const 0))
+            ;; Mojo `var`, `comptime`, `ref`, and argument conventions leave
+            ;; the next name where they stood: `var x: T` at a line head
+            ;; takes an annotation, `mut self` stays a parameter
+            (if (i32.and (global.get $pyMojo) (i32.eq (local.get $afterDecl) (i32.const 3)))
+              (then
+                (local.set $afterDecl (i32.const 0))
+                (br $next)))
             (local.set $lineHead (i32.const 0))
             (global.set $sigPattern (i32.const 0))
             (br $next)))
@@ -720,6 +782,17 @@
               (i32.eq (local.get $c) (i32.const ";"))))
           (then
             (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
+            ;; `...` (Ellipsis) is one token and starts no member access, so
+            ;; the `def` after a `def f(): ...` stub is still a keyword
+            (local.set $p
+              (i32.and
+                (i32.and
+                  (i32.eq (local.get $c) (i32.const "."))
+                  (i32.eq (local.get $c2) (i32.const ".")))
+                (i32.and
+                  (i32.lt_u (i32.add (global.get $ptr) (i32.const 1)) (global.get $end))
+                  (i32.eq (i32.load8_u offset=1 (global.get $ptr)) (i32.const ".")))))
+            (global.set $ptr (i32.add (global.get $ptr) (i32.shl (local.get $p) (i32.const 1))))
             (call $emitTok
               (enum.get $Token.punctuation.delimiter)
               (local.get $lhs)
@@ -727,7 +800,9 @@
             ;; $g holds the last word's token
             (local.set $afterDot
               (i32.and
-                (i32.eq (local.get $c) (i32.const "."))
+                (i32.and
+                  (i32.eq (local.get $c) (i32.const "."))
+                  (i32.eqz (local.get $p)))
                 (i32.ne (local.get $g) (enum.get $Token.keyword.import))))
             ;; `:` arms a type annotation only after a name in annotation
             ;; position outside brackets and lambda heads: dict values,
@@ -781,6 +856,32 @@
             (global.set $sigPattern
               (i32.and (global.get $sigPattern) (i32.eq (local.get $c) (i32.const "*"))))
             (br $plain)))
+        ;; Mojo backtick names such as __mlir_op.`index.add` end on the same
+        ;; line; a lone backtick stays plain
+        (if (i32.and (global.get $pyMojo) (i32.eq (local.get $c) (i32.const "`")))
+          (then
+            (local.set $q (i32.add (local.get $lhs) (i32.const 1)))
+            (block $tickDone
+              (loop $tick
+                (br_if $tickDone (i32.ge_u (local.get $q) (global.get $end)))
+                (local.set $c2 (i32.load8_u (local.get $q)))
+                (br_if $tickDone
+                  (i32.or
+                    (i32.eq (local.get $c2) (i32.const "`"))
+                    (i32.or (i32.eq (local.get $c2) (i32.const 10)) (i32.eq (local.get $c2) (i32.const 13)))))
+                (local.set $q (i32.add (local.get $q) (i32.const 1)))
+                (br $tick)))
+            (if
+              (i32.and
+                (i32.lt_u (local.get $q) (global.get $end))
+                (i32.eq (i32.load8_u (local.get $q)) (i32.const "`")))
+              (then
+                (global.set $ptr (i32.add (local.get $q) (i32.const 1)))
+                (call $emitTok
+                  (select (enum.get $Token.property) (enum.get $Token.variable) (local.get $afterDot))
+                  (local.get $lhs)
+                  (global.get $ptr))
+                (br $plain)))))
         (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
         (call $emitTok (enum.get $Token.none) (local.get $lhs) (global.get $ptr)))
         (local.set $annotName (i32.const 0))
@@ -788,4 +889,7 @@
         (local.set $lineHead (i32.const 0))
         (local.set $g (i32.const 0))
         (br $next))))
+
+  (func-variant $mojoWordHl $pyWordHl (global $pyMojo 1))
+  (func-variant $hlMojo $hlPython (global $pyMojo 1) (call $pyWordHl $mojoWordHl))
 )

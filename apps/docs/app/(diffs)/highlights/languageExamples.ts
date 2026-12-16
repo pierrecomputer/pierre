@@ -2910,21 +2910,31 @@ flowchart LR
   [
     'mojo',
     'Mojo',
-    `from python import Python
-struct Point:
-    var x: Int
-    var y: Int
-    fn __init__(inout self, x: Int, y: Int):
-        self.x = x
-    fn dist(self, other: borrowed Point) -> Float64:
-        let dx = self.x - other.x
-        return sqrt(dx * dx)
+    `from math import sqrt
+
+comptime WIDTH = 4
+
+@fieldwise_init
+struct Point[dtype: DType](Copyable, Movable):
+    """A point with SIMD coordinates."""
+    var xy: SIMD[dtype, 2]
+
+    def dist(self, other: Self) -> Scalar[dtype]:
+        var d = self.xy - other.xy
+        return sqrt((d * d).reduce_add())
+
+    fn scale(mut self, k: Float64) raises:
+        if k == 0:
+            raise Error("zero scale")
+        self.xy *= Scalar[dtype](k)
+
 trait Shape:
     fn area(self) -> Float64: ...
-fn main() raises:
-    alias n = 10
-    for i in range(n):
-        print(f"i={i}")  # comment`,
+
+def main() raises:
+    var p = Point[DType.float32](SIMD[DType.float32, 2](3, 4))
+    comptime for i in range(WIDTH):
+        print(f"i={i}", p.dist(p))  # comment`,
   ],
   [
     'moonbit',
