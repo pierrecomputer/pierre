@@ -311,20 +311,27 @@
   ;; yields each directory's children already sorted. Child counts arrive in
   ;; each directory node's subtree slot (see $ingest / $pushNode callers).
   (func $buildChildren
-    (local $n i32) (local $i i32) (local $d i32) (local $sum i32) (local $c i32) (local $p i32) (local $cursor i32)
-    (local $metaBase i32) (local $parentBase i32) (local $dirBase i32) (local $posBase i32) (local $subBase i32)
-    (local $poolBase i32) (local $baseArr i32) (local $capArr i32) (local $countArr i32) (local $o i32) (local $slot i32)
-    (local.set $n (call $nodeCount))
+    (call $indexDirs (i32.const 1) (call $nodeCount))
+    (call $allocateChildren)
+    (call $fillChildren (i32.const 1) (call $nodeCount)))
+
+  ;; The staged builder can yield between consecutive [i, n) ranges.
+  ;; All directory IDs must exist before assigning their child-list offsets.
+  (func $indexDirs (export "indexDirs") (param $i i32) (param $n i32)
+    (local $metaBase i32)
     ;; directory records in id order (root already exists as record 0)
     (local.set $metaBase (call $base (i32.const $A.meta)))
-    (local.set $i (i32.const 1))
     (block $done1
       (loop $l1
         (br_if $done1 (i32.ge_u (local.get $i) (local.get $n)))
         (if (i32.and (i32.load (i32.add (local.get $metaBase) (i32.shl (local.get $i) (i32.const 2)))) (i32.const $F.dir))
           (then (drop (call $pushDir (local.get $i)))))
         (local.set $i (i32.add (local.get $i) (i32.const 1)))
-        (br $l1)))
+        (br $l1))))
+
+  (func $allocateChildren (export "allocateChildren")
+    (local $i i32) (local $d i32) (local $sum i32) (local $c i32) (local $o i32)
+    (local $subBase i32) (local $baseArr i32) (local $capArr i32) (local $countArr i32)
     ;; child counts and prefix sums
     (local.set $d (call $len (i32.const $A.dNode)))
     (local.set $subBase (call $base (i32.const $A.subtree)))
@@ -339,20 +346,25 @@
         (local.set $c (i32.sub (i32.load (i32.add (local.get $subBase)
           (i32.shl (call $get (i32.const $A.dNode) (local.get $i)) (i32.const 2)))) (i32.const 1)))
         (i32.store (i32.add (local.get $countArr) (local.get $o)) (local.get $c))
-        (i32.store (i32.add (local.get $capArr) (local.get $o)) (local.get $c))
         (i32.store (i32.add (local.get $baseArr) (local.get $o)) (local.get $sum))
         (local.set $sum (i32.add (local.get $sum) (local.get $c)))
         (local.set $i (i32.add (local.get $i) (i32.const 1)))
         (br $l2)))
     (call $arrInit (i32.const $A.pool) (i32.const 2) (i32.add (local.get $sum) (i32.const 64)))
     (call $setLen (i32.const $A.pool) (local.get $sum))
-    ;; fill: dChildCap doubles as the fill cursor, then is restored
-    (memory.fill (local.get $capArr) (i32.const 0) (i32.shl (local.get $d) (i32.const 2)))
+    ;; Each cursor becomes the corresponding child count after the last fill.
+    (memory.fill (local.get $capArr) (i32.const 0) (i32.shl (local.get $d) (i32.const 2))))
+
+  (func $fillChildren (export "fillChildren") (param $i i32) (param $n i32)
+    (local $p i32) (local $cursor i32) (local $o i32) (local $slot i32)
+    (local $poolBase i32) (local $baseArr i32) (local $capArr i32)
+    (local $parentBase i32) (local $dirBase i32) (local $posBase i32)
+    (local.set $baseArr (call $base (i32.const $A.dChildBase)))
+    (local.set $capArr (call $base (i32.const $A.dChildCap)))
     (local.set $poolBase (call $base (i32.const $A.pool)))
     (local.set $parentBase (call $base (i32.const $A.parent)))
     (local.set $dirBase (call $base (i32.const $A.dir)))
     (local.set $posBase (call $base (i32.const $A.pos)))
-    (local.set $i (i32.const 1))
     (block $done3
       (loop $l3
         (br_if $done3 (i32.ge_u (local.get $i) (local.get $n)))
@@ -367,6 +379,5 @@
         (i32.store (i32.add (local.get $posBase) (local.get $o)) (local.get $cursor))
         (i32.store (local.get $slot) (i32.add (local.get $cursor) (i32.const 1)))
         (local.set $i (i32.add (local.get $i) (i32.const 1)))
-        (br $l3)))
-    (memory.copy (local.get $capArr) (local.get $countArr) (i32.shl (local.get $d) (i32.const 2))))
+        (br $l3))))
 )

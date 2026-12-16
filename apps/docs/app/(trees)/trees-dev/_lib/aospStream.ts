@@ -10,6 +10,7 @@ export const streamOptions = {
 export interface AospSeed {
   paths: string[];
   files: number;
+  compactRevision: string;
   rows: number;
   flattenedRows: number;
 }

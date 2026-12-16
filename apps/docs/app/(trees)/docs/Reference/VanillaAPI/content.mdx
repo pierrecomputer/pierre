@@ -223,6 +223,92 @@ throws synchronously. Source and path validation failures are reported by
 `run.done`. After reset or a conflicting edit, reconcile the tree and source
 before restarting.
 
+#### Experimental compact snapshots
+
+[`model.loadCompactPaths(source, options)`](#load-a-tree-in-a-worker-experimental)
+builds a replacement index while the current Wasm tree stays usable. Start from
+a fully loaded preview of at most 8,192 nodes in default order. Custom sort,
+`rootOrder` and connected folder loaders are unsupported.
+
+The `FileTreeCompactSource` function receives `{ signal }` and returns an async
+iterable of uncompressed `Uint8Array` chunks. Trees calls it when building on
+the main thread. A worker uses its own reader. Both must supply the same
+complete listing, including the preview.
+
+Pass a `FileTreeCompactOptions` object as the second argument.
+
+| Option                     | Meaning                                                                                                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `version`                  | `1` for the format below.                                                                                                                                    |
+| `pathCount`                | Number of files and empty directories, including the preview. Must be positive.                                                                              |
+| `nodeCount`                | Number of files and all directories, excluding the invisible root. Maximum 4,000,000.                                                                        |
+| `estimatedVisibleRowCount` | Optional scrollbar estimate including visible folders. It reserves space. Only preview items are selectable during the load.                                 |
+| `worker`                   | Optional `{ create, input }`. Return a fresh worker from `create()`. Trees posts `input` to the worker and terminates it after the build or on cancellation. |
+
+#### Compact snapshot format
+
+Walk the tree in depth-first order. At each level, visit directories first, then
+files, using [`compareFileTreeEntries()`](#shared-concepts-input-shapes) within
+each group. Emit one record per node, including directories that the UI
+flattens. The first files and empty directories must match the preview exactly.
+`encodePresortedFileTreePaths()` produces a separate full-path format.
+
+Each record ends with a single LF byte. Write these fields in order, without
+separators.
+
+| Field | Encoding                                                                                                                                               |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Depth | One byte equal to 32 plus the depth. Top-level nodes start at zero. Maximum depth is 94.                                                               |
+| Kind  | `/` for a directory with children, `+` for an empty directory, `.` for a file.                                                                         |
+| Name  | Nonempty UTF-8 basename without slashes. Escape LF, lone surrogates and U+E000 as U+E000 followed by the UTF-16 code unit's four lowercase hex digits. |
+
+Encoded paths must be shorter than 16 KiB excluding the final directory slash.
+Chunks can split records or UTF-8 characters. Each chunk must be nonempty and at
+most 256 KiB, with a 128 MiB total limit.
+
+#### Compact load results
+
+The call throws synchronously if a stream is already active, a folder loader is
+connected or the estimate is invalid. Otherwise, it returns a
+`FileTreePathStream`.
+
+```ts
+const run = model.loadCompactPaths(source, options);
+const result = await run.done;
+```
+
+Check `result.status` before assuming the new paths are available.
+
+- `complete` publishes one reset and preserves preview focus, selection and
+  expansion. `committed` counts paths added beyond the preview. `lastPath`
+  identifies the final entry.
+- `cancelled` leaves local changes in place. Calling `run.cancel()`, making a
+  structural edit or starting a folder load cancels the build.
+- `error` includes `result.error`. A failed download, unsupported store or
+  invalid snapshot leaves the preview intact. Trees checks encoding, order,
+  duplicates, counts and the preview prefix. Verify any revision or checksum
+  before the source finishes.
+
+Retry with the full snapshot. Compact loads have no `after` option.
+
+#### Adopt a custom preview (experimental)
+
+If you're replacing your own interactive preview, use
+`model.restoreSelection(paths, anchor)` to restore selection and its Shift-click
+anchor, then call `model.focusPath(path)` for the focused item. Pass
+`preview: { scrollTop, hasFocus }` to `render()` on first mount. Supply the
+native scroll offset and whether the preview had DOM focus. Trees keeps pointer
+targets active during scrolling and can mount the focused row outside the
+viewport. Restore DOM focus yourself if the preview had it.
+
+#### Find the first matching file (experimental)
+
+`await model.findFirstFile(query, signal)` returns the first file in tree order
+whose path contains the query, ignoring case. It searches collapsed folders,
+leaves the filter unchanged and returns `null` for an empty query or no match.
+The lookup requires Wasm and rejects on cancellation or structural edits. During
+a compact load, it searches only the preview.
+
 #### Fetching on expand
 
 Attach one page source with `model.loadOnExpand()` on the client. In React,
@@ -366,7 +452,15 @@ for workflow-level guidance.
 
 #### Hydration boundary
 
-This page names only the vanilla hydration entry point:
+This page names only the vanilla hydration entry point: If you're replacing your
+own interactive preview, use `model.restoreSelection(paths, anchor)` to restore
+selection and its Shift-click anchor, then call `model.focusPath(path)` for the
+focused item. Pass `preview: { scrollTop, hasFocus }` to `render()` on first
+mount. Supply the native scroll offset and whether the preview had DOM focus.
+Trees keeps pointer targets active during scrolling and can mount the focused
+row outside the viewport. Restore DOM focus yourself if the preview had it.
+Ordinary compact loads on an already mounted tree need none of these steps.
+
 `hydrate({ fileTreeContainer })`. The full server-preload-first contract is in
 [SSR API](#ssr-api).
 

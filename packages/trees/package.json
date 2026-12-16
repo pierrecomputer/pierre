@@ -67,6 +67,10 @@
       "types": "./dist/ssr/index.d.ts",
       "import": "./dist/ssr/index.js"
     },
+    "./worker": {
+      "types": "./dist/worker.d.ts",
+      "import": "./dist/worker.js"
+    },
     "./wasm": {
       "types": "./dist/wasm.d.ts",
       "import": "./dist/wasm.js"

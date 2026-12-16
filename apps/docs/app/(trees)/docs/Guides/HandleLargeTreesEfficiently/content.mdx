@@ -1,25 +1,14 @@
 ### Handle large trees efficiently
 
-To make large trees fast, first reduce unnecessary client work. Shape and order
-the data before it reaches the UI. Then tune rendering only where the visible
-window needs help.
-
-#### Start with the main recommendation
-
-Use:
-
-- raw `paths` for small demos and low-ceremony cases
-- `preparedInput` for larger trees
-- `preparePresortedFileTreeInput(...)` when the server already owns the final
-  order
-
-This order matters. Do not go straight to the rendering knobs while the client
-still does avoidable shape or sort work.
+Start by deciding how much of the tree users need on first render. You can
+prepare a complete listing,
+[stream paths in batches](#vanilla-api-streaming-ordered-paths) or
+[build an index in a worker](#load-a-tree-in-a-worker-experimental).
 
 #### Prepare input before it reaches the client
 
-For larger trees, move the shape work out of the UI. Prepared input is the
-scale-oriented public path.
+When your server returns the full listing in Trees' default order,
+`preparePresortedFileTreeInput()` skips the client sort.
 
 <DocsCodeExample {...LARGE_TREES_LOAD_WORKSPACE_TREE} />
 
@@ -72,6 +61,14 @@ A worker can decode incoming data and supply chunks to the client. Trees
 validates and commits each batch on the model's thread, including with
 `wasmEngine`. An empty preview starts on JavaScript and stays there until reset.
 Prefer a nonempty presorted prepared prefix to opt into Wasm.
+
+#### Experimental compact snapshots
+
+If indexing a large listing makes the page unresponsive, you can
+[build the index in a worker](#load-a-tree-in-a-worker-experimental).
+`loadCompactPaths()` keeps a small preview interactive until the full tree is
+ready. Use `streamPaths()` when users need to browse new files as each batch
+arrives.
 
 #### Keep rendering work small
 

@@ -1,0 +1,120 @@
+### Load a tree in a worker (experimental)
+
+Use `model.loadCompactPaths()` when building a large file index blocks scrolling
+or clicks. Users can browse a small preview while a worker builds the full index
+from a **compact snapshot**. Each directory appears once, followed by its
+children. This saves bytes when many files share a long path.
+
+**Only the preview is available until the entire snapshot loads.** If users need
+new files as each batch arrives, use
+[ordered streaming](#vanilla-api-streaming-ordered-paths). If your server can
+fetch individual folders, consider
+[loading on expand](#vanilla-api-fetching-on-expand).
+
+The preview and the new index both occupy memory during the build. When the
+index is ready, Trees terminates the worker and uses the same Wasm memory on the
+main thread. Scrolling and clicking then read the index locally, without copying
+the index or waiting for worker replies.
+
+#### Before you start
+
+- Use a Trees build that exports `@pierre/trees/worker`. The API and file format
+  are experimental and aren't included in Trees 1.4.0.
+- Prepare the first paths from the same revision as the snapshot. The preview
+  must be nonempty, fully loaded, in default order and at most 8,192 nodes. Omit
+  `rootOrder`, custom sorting and folder loaders.
+- Use a bundler that supports module workers. The example runs with or without
+  [cross-origin isolation](https://developer.mozilla.org/en-US/docs/Web/API/Window/crossOriginIsolated).
+  **Without isolation, Trees builds on the main thread.** Both paths require
+  Wasm.
+
+#### Create a two-file snapshot
+
+Start with `src/a.ts` in the preview. The snapshot must include that same file,
+then `src/b.ts`. In a project that serves `public/` at the site root, run this
+shell command to create the file with the correct whitespace.
+
+```sh
+printf ' /src\n!.a.ts\n!.b.ts\n' > public/tree-v1.txt
+```
+
+The leading space marks depth zero and `!` marks depth one. The slash introduces
+a folder and the dot introduces a file. This gives you two paths and three
+nodes, counting the `src/` folder. See the
+[snapshot format and limits](#vanilla-api-compact-snapshot-format) to generate a
+listing from your repository.
+
+#### Share the loader
+
+Put the next three files in the same directory. The worker and the main thread
+use the same reader so either one can fetch the snapshot. Split large response
+chunks to stay within the 256 KiB limit. In production, use a URL tied to the
+preview's revision so a cached file can't mix two versions of the tree.
+
+<DocsCodeExample {...COMPACT_SNAPSHOT_SOURCE} />
+
+The worker receives the URL through `worker.input`. Create a fresh, trusted
+worker from the same Trees release for each load.
+
+<DocsCodeExample {...COMPACT_SNAPSHOT_WORKER} />
+
+The shared `loadTree(model)` function starts the build and returns a
+cancellation function. The
+[snapshot options](#vanilla-api-experimental-compact-snapshots) describe the
+complete listing, including the preview.
+
+<DocsCodeExample {...COMPACT_SNAPSHOT_CLIENT} />
+
+Choose the React or vanilla example below. In either one, you should see
+`src/a.ts` first and `src/b.ts` after the load. Throttle the network to try
+selecting the first file or collapsing `src/` while you wait. Trees preserves
+those changes when it replaces the preview.
+
+#### React
+
+Render `<ProjectTree />`. The effect returns the cancellation function so React
+stops the load on unmount.
+
+<DocsCodeExample {...COMPACT_SNAPSHOT_REACT} />
+
+#### Vanilla JavaScript
+
+Call `mountTree(container)` with an empty element. Call the returned function
+when you remove the tree.
+
+<DocsCodeExample {...COMPACT_SNAPSHOT_VANILLA} />
+
+#### Verify that the worker ran
+
+Inspect the mounted tree's `data-file-tree-engine` attribute. A value of `wasm`
+confirms the store. To verify the worker actually ran, set a breakpoint in
+`tree.worker.ts` where it calls `readSnapshot` and reload.
+
+For shared Wasm memory, check that `window.crossOriginIsolated` is `true`. One
+way to enable isolation is to serve the following response headers. Check popup
+flows and cross-origin assets before enabling them.
+
+| Response               | Header                         | Value          |
+| ---------------------- | ------------------------------ | -------------- |
+| Page                   | `Cross-Origin-Opener-Policy`   | `same-origin`  |
+| Page and worker script | `Cross-Origin-Embedder-Policy` | `require-corp` |
+
+- **No shared memory or no `worker` option.** Trees runs the supplied source on
+  the main thread and yields between build steps.
+- **JavaScript store.** Compact loading fails and the preview stays available.
+  Use `streamPaths()` to support JavaScript.
+- **Download or validation error.** Trees keeps the preview. Check the
+  [load result](#vanilla-api-compact-load-results) before retrying. Trees won't
+  repeat a failed worker download on the main thread.
+
+#### SSR and the demo
+
+With [SSR](#ssr), preload and hydrate the same preview, then start the load.
+
+Try the [Android source tree demo](/trees-dev/streaming?engine=wasm&bulk=1).
+After loading, it reports **Worker index** or **Main-thread index**. The demo
+also adds its own
+[interactive preview](#vanilla-api-adopt-a-custom-preview-experimental) to
+handle input before hydration. If you scroll beyond the available rows, that
+preview keeps the last window visible and disables it until the requested files
+arrive.

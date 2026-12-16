@@ -40,6 +40,11 @@ the returned `lastPath` to avoid replaying those rows. For a different listing,
 reset the model or remount the component with a new key. A folder loader returns
 a connection whose `dispose()` belongs in the effect cleanup.
 
+For [experimental worker loading](#load-a-tree-in-a-worker-experimental), use
+the [React example](#load-a-tree-in-a-worker-experimental-react). The snapshot
+includes the preview. If you cancel, restart with the whole listing. For a new
+revision, remount the component with a new key and the matching preview.
+
 #### `useFileTree(...)`
 
 `useFileTree(...)`:

@@ -5,6 +5,7 @@ import type {
   FileTreeLabels,
   FileTreePublicId,
   FileTreeRenderOptions,
+  FileTreeRenderProps,
   FileTreeRowDecorationRenderer,
   FileTreeScrollOffset,
   FileTreeSearchBlurBehavior,
@@ -34,6 +35,7 @@ export interface FileTreeViewProps extends Omit<
 > {
   composition?: FileTreeCompositionOptions;
   controller: import('./FileTreeController').FileTreeController;
+  preview?: FileTreeRenderProps['preview'];
   estimatedVisibleRowCount?: number;
   directoriesWithGitChanges?: ReadonlySet<FileTreePublicId>;
   gitStatusByPath?: ReadonlyMap<FileTreePublicId, GitStatus>;

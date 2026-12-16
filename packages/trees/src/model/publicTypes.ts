@@ -126,6 +126,24 @@ export type FileTreeChildLoader = (
   request: { cursor?: string; signal: AbortSignal }
 ) => Promise<FileTreeChildPageResult>;
 
+/** Experimental snapshot of a canonical, default-order Wasm tree. */
+export interface FileTreeCompactOptions {
+  version: 1;
+  /** Trusted dedicated builder from this same release. The ordinary source
+   * is the fallback on pages without cross-origin isolation. */
+  worker?: { create(): Worker; input: unknown };
+  /** Files and explicit empty directories, including the preview. */
+  pathCount: number;
+  /** All files and directories, excluding the root. */
+  nodeCount: number;
+  estimatedVisibleRowCount?: number;
+}
+
+/** Uncompressed preorder bytes, at most 256 KiB per chunk. */
+export type FileTreeCompactSource = (request: {
+  signal: AbortSignal;
+}) => AsyncIterable<Uint8Array>;
+
 export interface FileTreePathStreamOptions {
   /**
    * Reserve space during this run for the final visible row count, including
@@ -380,6 +398,9 @@ type FileTreeOptionSurface = FileTreeRenderOptions & {
 export type FileTreeOptions = FileTreeControllerOptions & FileTreeOptionSurface;
 
 export interface FileTreeRenderProps {
+  /** Adopt an interactive preview on first mount. Keep pointer targets
+   * active while scrolling and mount the focused row if it had DOM focus. */
+  preview?: { scrollTop: number; hasFocus: boolean };
   containerWrapper?: HTMLElement;
   fileTreeContainer?: HTMLElement;
 }
