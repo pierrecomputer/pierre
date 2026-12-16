@@ -8,6 +8,9 @@ decorations. Directory paths end in `/`. For example, `src/lib/` and
 [rename callbacks](#rename-drag-and-trigger-item-actions-rename-items-in-place)
 omit the final slash and supply `isFolder`.
 
+Flattened folders still use canonical paths. The exported `FLATTENED_PREFIX` is
+deprecated. Treat a literal `f::` prefix as part of the name.
+
 #### Input shapes
 
 Supply `paths` or `preparedInput`. If you supply both, the lists must match and

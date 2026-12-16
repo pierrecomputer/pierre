@@ -116,27 +116,8 @@ before navigating to a result.
 
 #### SSR and hydration pair naturally with prepared input
 
-Large trees often benefit from server preload. The same scale rule applies.
-Prepare or presort the input on the server one time. Preload the tree one time.
-Then let the client hydrate that work. Do not recompute it.
-
-Read [SSR](#ssr) when first paint matters. Read [SSR API](#ssr-api) when you
-need the handoff contract.
-
-#### Common pitfalls
-
-Avoid these patterns when the tree grows:
-
-- you send only raw `paths` for huge server-known datasets
-- you re-sort on the client after the server already chose the order
-- you use low-level virtualization ideas as the first fix
-- you rebuild the model when `resetPaths(...)` with matching prepared input does
-  the job
-
-#### What to read next
-
-- [Shape tree data for fast rendering](#shape-tree-data-for-fast-rendering) for
-  the shared input story
-- [Shared concepts](#shared-concepts-scale-and-rendering-settings) for the
-  cross-runtime rendering knobs
-- [SSR](#ssr) for server-preload-first rendering
+Preload the same prepared listing or preview that the client will use for
+[hydration](#ssr). After mounting, use `streamPaths()` for an ordered
+continuation or `resetPaths({ preparedInput })` to replace the listing.
+[Save expansion](#vanilla-api-saving-folder-expansion) before a reset and pass
+the paths as `initialExpandedPaths` to keep the same folders open.

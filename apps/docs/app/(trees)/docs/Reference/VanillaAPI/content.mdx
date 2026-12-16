@@ -239,6 +239,9 @@ before restarting.
 
 #### Experimental compact snapshots
 
+The compact loading, preview and lookup APIs below are experimental. They
+require a build newer than 1.4.0.
+
 [`model.loadCompactPaths(source, options)`](#load-a-tree-in-a-worker-experimental)
 builds a replacement index while the current Wasm tree stays usable. Start from
 a fully loaded preview of at most 8,192 nodes in default order. Custom sort,
@@ -506,17 +509,10 @@ to read and replace the configuration.
 
 #### Hydration boundary
 
-This page names only the vanilla hydration entry point: If you're replacing your
-own interactive preview, use `model.restoreSelection(paths, anchor)` to restore
-selection and its Shift-click anchor, then call `model.focusPath(path)` for the
-focused item. Pass `preview: { scrollTop, hasFocus }` to `render()` on first
-mount. Supply the native scroll offset and whether the preview had DOM focus.
-Trees keeps pointer targets active during scrolling and can mount the focused
-row outside the viewport. Restore DOM focus yourself if the preview had it.
-Ordinary compact loads on an already mounted tree need none of these steps.
-
-`hydrate({ fileTreeContainer })`. The full server-preload-first contract is in
-[SSR API](#ssr-api).
+Call `hydrate({ fileTreeContainer })` to attach the model to
+[server-rendered markup](#ssr-api). If you built your own interactive preview,
+see [adopting its state](#vanilla-api-adopt-a-custom-preview-experimental).
+Normal compact loads on an already mounted tree need no handoff.
 
 #### Appearance boundary
 

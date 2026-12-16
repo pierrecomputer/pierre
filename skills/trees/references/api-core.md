@@ -10,6 +10,7 @@ This reference lists every export from `@pierre/trees` and every public
 - [Choosing options](#choosing-options)
 - [Configuration and state types](#configuration-and-state-types)
 - [Async listings and engines](#async-listings-and-engines)
+- [Experimental worker loading](#experimental-worker-loading)
 - [Mutation types](#mutation-types)
 - [Interaction types](#interaction-types)
 - [Presentation types](#presentation-types)
@@ -51,6 +52,9 @@ For workers or servers, import the comparator and the four input helpers from
 | `focusFirstItem()`, `focusLastItem()`                         | Moves focus to an end of the committed range.               |
 | `focusNextItem()`, `focusPreviousItem()`, `focusParentItem()` | Moves focus relative to the current row.                    |
 | `getExpandedPaths()`, `setExpandedPaths(paths)`               | Reads or replaces the expansion state.                      |
+| `loadCompactPaths(source, options)`                           | Builds a compact Wasm index (experimental).                 |
+| `findFirstFile(query, signal)`                                | Finds the first file in Wasm tree order (experimental).     |
+| `restoreSelection(paths, anchor)`                             | Restores selection and the range anchor (experimental).     |
 | `streamPaths(source, options?)`                               | Appends an ordered listing in cancellable batches.          |
 | `loadOnExpand(loader)`                                        | Fetches pages for open unloaded directories.                |
 | `markDirectoryUnloaded(path)`                                 | Marks a known empty folder for later loading.               |
@@ -190,6 +194,31 @@ the default sort. Unsupported inputs and environments use JavaScript. The engine
 is selected at construction or reset. Both engines commit streamed paths on the
 model's thread. `FileTreePathBytes` is the transferable payload for a complete
 presorted listing.
+
+## Experimental worker loading
+
+Check the installed package first. Trees 1.4.0 does not include
+`@pierre/trees/worker` or these experimental methods. Prefer `streamPaths` for
+incremental updates. For a full snapshot, follow the
+[worker example and format](https://trees.software/docs#load-a-tree-in-a-worker-experimental).
+
+- Use `loadCompactPaths(source, options)` with a nonempty, fully loaded Wasm
+  preview up to 8,192 nodes. The snapshot must include that prefix. Omit
+  `rootOrder`, custom sorting and connected folder loaders.
+- `FileTreeCompactSource` takes `{ signal }` and yields uncompressed byte
+  chunks. `FileTreeCompactOptions` specifies `version: 1`, `nodeCount`,
+  `pathCount`, optional `estimatedVisibleRowCount` and optional
+  `worker: { create, input }`. Create a new trusted worker from the same build.
+  In it, use `self.onmessage = compactWorker(readBytes)` from
+  `@pierre/trees/worker`. Without shared memory, the ordinary source runs on the
+  main thread. Check `run.done` for errors. A failed load retains the preview.
+- `await model.findFirstFile(query, signal)` searches the available Wasm index,
+  including closed folders. It returns a path or `null` and can reject on edits
+  or cancellation.
+- Only for a custom interactive preview, call `restoreSelection(paths, anchor)`
+  and `focusPath(path)` before
+  `render({ fileTreeContainer, preview: { scrollTop, hasFocus } })`. Restore DOM
+  focus separately if the preview owned it.
 
 ## Mutation types
 

@@ -29,10 +29,16 @@ on the client. Attach async sources after hydration.
 
 #### Custom element registration
 
-If all you need is to register `<file-tree-container>` in the browser, import
-`'@pierre/trees/web-components'` for its side effect. The standard mount and
-hydration paths already prepare the host. Registration alone doesn't connect a
-model.
+To register `<file-tree-container>` independently in a browser, use this
+side-effect import.
+
+```ts
+import '@pierre/trees/web-components';
+```
+
+`FILE_TREE_TAG_NAME` from the root package gives the tag name. The standard
+mount and hydration paths already prepare the host. Registration alone doesn't
+connect a model.
 
 For custom hosts the same entry point exports these helpers.
 
