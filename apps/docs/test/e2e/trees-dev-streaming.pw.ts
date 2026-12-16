@@ -652,6 +652,85 @@ test('a pushed child cannot intercept release over a pressed parent', async ({
   await expect.poll(() => pane.evaluate((el) => el.scrollTop)).toBe(0);
 });
 
+test('scrollbar jumps keep rows pinned before the scroll handler and through publication', async ({
+  page,
+}) => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/aosp-compact.gz', async (route) => {
+    await held;
+    await route.continue();
+  });
+  const pane = page.locator('[data-file-tree-virtualized-scroll]');
+  async function checkCoverage(publishing = false) {
+    // Read layout in the same task as the scroll. Waiting for an animation
+    // frame first lets JS hide a broken compositor-side sticky boundary.
+    const holes = await pane.evaluate(async (el, publishing) => {
+      const missing: string[] = [];
+      function check(phase: string) {
+        const box = el.getBoundingClientRect();
+        const bottom = box.top + el.clientHeight;
+        const rows = [...el.querySelectorAll('button[data-item-path]')]
+          .filter((row) => {
+            const style = getComputedStyle(row);
+            return style.visibility === 'visible' && style.opacity !== '0';
+          })
+          .map((row) => row.getBoundingClientRect())
+          .sort((a, b) => a.top - b.top);
+        let edge = box.top;
+        for (const row of rows) {
+          if (row.top > edge + 0.5) break;
+          edge = Math.max(edge, row.bottom);
+        }
+        if (!el.isConnected || el.clientHeight === 0 || edge < bottom - 0.5)
+          missing.push(`${phase} at ${el.scrollTop}: ${bottom - edge}px`);
+      }
+      if (publishing) {
+        while (document.querySelector('[data-loaded="1592568"]') == null) {
+          check('waiting for publication');
+          await new Promise(requestAnimationFrame);
+        }
+        check('published');
+        return missing;
+      }
+      const max = el.scrollHeight - el.clientHeight;
+      for (const top of [4007, 0, max / 2, 3099, max, 0, max]) {
+        el.scrollTop = top;
+        check('before scroll event');
+        await new Promise(requestAnimationFrame);
+        check('first frame');
+        await new Promise(requestAnimationFrame);
+        check('after scroll event');
+      }
+      return missing;
+    }, publishing);
+    expect(holes).toEqual([]);
+  }
+  try {
+    await page.goto('/trees-dev/streaming?engine=wasm&bulk=1');
+    await checkCoverage();
+    await expect(pane.locator('[data-file-tree-stream-gap]')).toBeInViewport();
+    await expect(
+      pane.locator('[data-file-tree-virtualized-rows]')
+    ).toHaveAttribute('aria-disabled', 'true');
+    await pane.click({ position: { x: 150, y: 100 } });
+    await expect(pane.locator('[aria-selected="true"]')).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await checkCoverage(true);
+  const last = pane.locator(
+    '[data-item-path="trusty/vendor/google/aosp/pylintrc"]'
+  );
+  await expect(last).toBeInViewport();
+  await checkCoverage();
+  await expect(last).toBeInViewport();
+  await last.click();
+  await expect(last).toHaveAttribute('aria-selected', 'true');
+});
+
 test('one wheel sequence crossing the tree inset keeps every step', async ({
   page,
 }) => {

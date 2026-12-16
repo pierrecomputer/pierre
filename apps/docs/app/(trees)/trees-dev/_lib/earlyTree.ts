@@ -9,23 +9,14 @@ export interface PreviewHost extends HTMLElement {
   releaseWheel?: () => void;
 }
 
-// A second, native scroll queue can replay reversals after the last
-// delivered wheel. On desktop browsers with overscroll containment, let
-// the visible window receive the delta and move the actual scrollbar
-// directly. Keep the same input owner when the full tree takes over.
+// Handle desktop wheel deltas in order through model publication. Cancel
+// their default scroll directly. An overflow box inside the pane would
+// trap the sticky window and expose the spacer during fast thumb drags.
 export function startWheel(id: string, height: number) {
   const host: PreviewHost | null = document.getElementById(id);
   const root = host?.shadowRoot;
-  if (
-    host == null ||
-    root == null ||
-    navigator.maxTouchPoints > 0 ||
-    !CSS.supports('overscroll-behavior', 'contain') ||
-    !CSS.supports('scrollbar-width', 'none')
-  )
-    return;
+  if (host == null || root == null || navigator.maxTouchPoints > 0) return;
   const events = new AbortController();
-  host.dataset.streamWheel = '';
   let residual = 0;
   let lastTop = -1;
   root.addEventListener(
@@ -34,6 +25,7 @@ export function startWheel(id: string, height: number) {
       if (
         !(event instanceof WheelEvent) ||
         !event.isTrusted ||
+        !event.cancelable ||
         event.defaultPrevented ||
         event.ctrlKey ||
         event.metaKey ||
@@ -44,10 +36,7 @@ export function startWheel(id: string, height: number) {
         return;
       const target = event.target;
       if (!(target instanceof Element)) return;
-      const windowElement = target.closest(
-        '[data-file-tree-virtualized-list], [data-file-tree-sticky-overlay-content]'
-      );
-      const pane = windowElement?.closest<HTMLElement>(
+      const pane = target.closest<HTMLElement>(
         '[data-file-tree-virtualized-scroll]'
       );
       if (pane == null) return;
@@ -62,9 +51,9 @@ export function startWheel(id: string, height: number) {
       const shift = event.deltaY * step;
       if ((top <= 0 && shift < 0) || (top >= bottom && shift > 0)) {
         residual = 0;
-        window.scrollBy(0, shift);
         return;
       }
+      event.preventDefault();
       const next = Math.max(
         0,
         Math.min(bottom, top + shift + (top === lastTop ? residual : 0))
@@ -77,11 +66,10 @@ export function startWheel(id: string, height: number) {
       if (lastTop !== top)
         pane.dispatchEvent(new Event('file-tree-wheel-position'));
     },
-    { capture: true, passive: true, signal: events.signal }
+    { capture: true, passive: false, signal: events.signal }
   );
   host.releaseWheel = () => {
     events.abort();
-    delete host.dataset.streamWheel;
     delete host.releaseWheel;
   };
 }
@@ -153,7 +141,7 @@ export function startPreview(
   // Handle only events from this preview. React may intercept discrete
   // events on document while its root is still hydrating.
   function target(event: Event) {
-    if (event.target !== host) return;
+    if (event.target !== host || gap?.isConnected === true) return;
     return event
       .composedPath()
       .find(
@@ -191,8 +179,7 @@ export function startPreview(
   function paint() {
     const scroll = pane();
     if (scroll == null || root == null) return;
-    const top = scroll.scrollTop;
-    paintedTop = top;
+    paintedTop = scroll.scrollTop;
     const size =
       scroll.clientHeight > 0
         ? scroll.clientHeight
@@ -210,11 +197,8 @@ export function startPreview(
       const original = list.style.height;
       sticky?.remove();
       viewport = document.createElement('div');
-      viewport.dataset.fileTreeVirtualizedRows = 'true';
-      // Stick to the scroller during compositor-only movement, like
-      // the full tree. Keep overhanging buttons out of the scroll range.
-      viewport.style.cssText =
-        'position:sticky;top:0;contain:strict;will-change:transform';
+      viewport.dataset.fileTreeVirtualizedSticky = 'true';
+      viewport.style.contain = 'strict';
       window.replaceWith(viewport);
       list.style.height = totalHeight + 'px';
       restore = () => {
@@ -228,15 +212,43 @@ export function startPreview(
       const spacer = viewport.parentElement!;
       const available = rows.length * height + 'px';
       if (spacer.style.height !== available) spacer.style.height = available;
-    } else project(Math.ceil((top + size) / height) + 1);
-    const first = Math.max(0, Math.floor(top / height) - 1);
-    const last = Math.min(rows.length, Math.ceil((top + size) / height) + 1);
-    // The desktop wheel boundary creates an inner overflow box, so
-    // sticky positioning alone can no longer pin the group to the pane.
-    if (host?.hasAttribute('data-stream-wheel') === true)
-      viewport.style.translate = '0 ' + top + 'px';
+      paintedTop = scroll.scrollTop;
+    } else project(Math.ceil((paintedTop + size) / height) + 1);
     if (viewport.style.height !== size + 'px')
       viewport.style.height = size + 'px';
+
+    // Keep the thumb at its requested destination for publication. Until
+    // those rows arrive, pin the last complete window of real preview rows.
+    const availableHeight = rows.length * height;
+    const waiting = !offline && paintedTop + size > availableHeight;
+    let strip = viewport.firstElementChild as HTMLElement | null;
+    if (strip == null) {
+      strip = document.createElement('div');
+      strip.dataset.fileTreeVirtualizedRows = 'true';
+      viewport.append(strip);
+    }
+    if (waiting && gap?.isConnected !== true) {
+      gap ??= document.createElement('div');
+      gap.dataset.fileTreeStreamGap = '';
+      gap.setAttribute('role', 'status');
+      gap.textContent = 'Loading files at this position…';
+      gap.style.cssText =
+        'position:absolute;inset:4px 4px auto auto;padding:4px 8px;' +
+        'background:var(--trees-bg);border:1px solid currentColor;z-index:1';
+      viewport.append(gap);
+      strip.setAttribute('aria-disabled', 'true');
+      strip.style.pointerEvents = 'none';
+    } else if (!waiting && gap?.isConnected === true) {
+      gap.remove();
+      strip.removeAttribute('aria-disabled');
+      strip.style.removeProperty('pointer-events');
+    }
+    // Folding the final available root can leave less than a screenful.
+    // Retain the previous non-interactive rows until we can replace them.
+    if (waiting && availableHeight < size && pool.size > 0) return;
+    const top = Math.min(paintedTop, Math.max(0, availableHeight - size));
+    const first = Math.max(0, Math.floor(top / height) - 1);
+    const last = Math.min(rows.length, Math.ceil((top + size) / height) + 1);
     // On short shifts just change the sub-window translation. Real button
     // nodes stay with their paths, including focused and pressed rows.
     // Once at least half of the previous window has left, recycling in
@@ -270,12 +282,6 @@ export function startPreview(
     origin = start;
     // The clip stays fixed at the viewport. Translate its children as a
     // group by the fractional-row remainder, not each label separately.
-    let strip = viewport.firstElementChild as HTMLElement | null;
-    if (strip == null) {
-      strip = document.createElement('div');
-      strip.dataset.fileTreeVirtualizedRows = 'true';
-      viewport.append(strip);
-    }
     strip.style.translate = '0 ' + (start * height - top) + 'px';
     let used = 0;
     for (let i = first; i < last; i++) {
@@ -313,14 +319,6 @@ export function startPreview(
     }
     for (; used < spare.length; used++) spare[used].remove();
     spare.length = 0;
-    if (!offline && top + size > rows.length * height) {
-      gap ??= document.createElement('div');
-      gap.dataset.fileTreeStreamGap = '';
-      gap.textContent = 'Loading files at this position…';
-      gap.style.translate =
-        '0 ' + Math.max(rows.length * height - top, size / 2) + 'px';
-      viewport.append(gap);
-    } else gap?.remove();
   }
 
   // A streaming HTML parser can yield halfway through a button. Replace

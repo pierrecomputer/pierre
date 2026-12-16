@@ -809,47 +809,8 @@
     pointer-events: none;
   }
 
-  /* An inset on the scroller itself would switch between native and
-     direct wheel movement when the pointer crosses the text column.
-     Preserve the label positions with button margins inside the list. */
-  :host([data-stream-wheel]) [data-file-tree-virtualized-scroll] {
-    padding-inline: 0;
-    --stream-inset: max(
-      var(--trees-item-margin-x),
-      var(--trees-padding-inline)
-    );
-    --stream-end-inset: max(
-      var(--trees-item-margin-x),
-      var(--trees-padding-inline) -
-        var(--trees-scrollbar-gutter-measured, var(--trees-scrollbar-gutter))
-    );
-    [data-type='item'] {
-      margin-inline: var(--stream-inset) var(--stream-end-inset);
-    }
-  }
-
-  /* The list and sticky overlay contain every target including spacers.
-     Give each layer one horizontal pixel of overflow to stop vertical
-     chaining without creating a second vertical scrollbar. */
-  :host([data-stream-wheel])
-    :is(
-      [data-file-tree-virtualized-list],
-      [data-file-tree-sticky-overlay-content]
-    ) {
-    overflow: auto hidden;
-    overscroll-behavior-y: contain;
-    scrollbar-width: none;
-    &::after {
-      content: '';
-      display: block;
-      position: absolute;
-      inset: 0 auto auto 0;
-      width: calc(100% + 1px);
-      height: 1px;
-      pointer-events: none;
-    }
-  }
-
+  /* Keep this list out of the scroll chain. The reverse sticky window
+   * must track the pane even when JS is late handling a scrollbar jump. */
   [data-file-tree-virtualized-list='true'] {
     position: relative;
     min-height: 100%;

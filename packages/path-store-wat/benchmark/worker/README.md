@@ -108,8 +108,11 @@ The node count includes all directories and excludes the root.
 The compact demo includes a small renderer in its server markup. It handles
 clicks, scroll and keyboard input before React starts. The first rows are
 followed by two further ranges for users who collapse large folders. These
-ranges cover 7,168 AOSP files in total. A large jump or several folds can still
-reach a placeholder until the full index arrives. Run
+ranges cover 7,168 AOSP files in total. When a jump or several folds exhaust
+them, the demo keeps real rows pinned, disables those stale targets and shows a
+loading indicator until it can honor the requested position. Both before and
+after publication, scrollbar drags must keep the viewport covered even before
+JavaScript handles the next scroll event. Run
 `bun apps/docs/scripts/generateAospArtifacts.ts --preview-only` and format the
 resulting JSON to refresh the preview without rewriting the gzip files. This
 preview renderer is specific to the demo.
