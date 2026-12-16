@@ -78,6 +78,7 @@ const TREES_SECTIONS = [
   'Guides/CustomizeIcons',
   'Guides/ShowGitStatusAndRowAnnotations',
   'Guides/HandleLargeTreesEfficiently',
+  'Guides/WorkerLoading',
   'Guides/SSR',
   'Reference/SharedConcepts',
   'Reference/ReactAPI',
@@ -149,6 +150,8 @@ const SECTION_DESCRIPTIONS: Record<string, Record<string, string>> = {
       'Built-in gitStatus signals and custom row decorations',
     'Guides/HandleLargeTreesEfficiently':
       'Presorted strings and bytes, optional WebAssembly, streaming, virtualization, and SSR',
+    'Guides/WorkerLoading':
+      'Experimental compact snapshots, worker setup, React and vanilla examples, and main-thread fallback',
     'Guides/SSR':
       'Server preload, React and vanilla hydration, and opaque SSR handoff guidance',
     'Reference/SharedConcepts':

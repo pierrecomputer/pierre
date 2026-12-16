@@ -225,49 +225,89 @@ before restarting.
 
 #### Experimental compact snapshots
 
-`model.loadCompactPaths(source, options)` stages one complete listing. The
-[integration example](#handle-large-trees-efficiently-experimental-compact-snapshots)
-includes a worker and a main-thread source. The current tree must use Wasm, be
-fully loaded and contain at most 8,192 nodes. Custom sort, pinned `rootOrder`
-and a connected `loadOnExpand()` source are unsupported.
+[`model.loadCompactPaths(source, options)`](#load-a-tree-in-a-worker-experimental)
+builds a replacement index while the current Wasm tree stays usable. Start from
+a fully loaded preview of at most 8,192 nodes in default order. Custom sort,
+`rootOrder` and connected folder loaders are unsupported.
 
-`FileTreeCompactSource` receives `{ signal }` and returns an async iterable of
-uncompressed `Uint8Array` chunks. `FileTreeCompactOptions` contains the
-following fields.
+The `FileTreeCompactSource` function receives `{ signal }` and returns an async
+iterable of uncompressed `Uint8Array` chunks. Trees calls it when building on
+the main thread. A worker uses its own reader. Both must supply the same
+complete listing, including the preview.
 
-| Option                     | Meaning                                                                                                                                                              |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`                  | `1`.                                                                                                                                                                 |
-| `pathCount`                | Files and explicit empty directories, including the preview. Must be positive.                                                                                       |
-| `nodeCount`                | All files and directories, excluding the invisible root. Maximum 4,000,000.                                                                                          |
-| `estimatedVisibleRowCount` | Optional scrollbar estimate, as for ordered streams. It doesn't make unloaded rows selectable.                                                                       |
-| `worker`                   | Optional `{ create, input }`. Return a fresh worker from `create()`. Trees sends `input` to its reader and terminates the worker after the build or on cancellation. |
+Pass a `FileTreeCompactOptions` object as the second argument.
 
-**Wire format.** Send the whole tree in default sibling order, visiting each
-directory before its children. Include the exact preview prefix. Each record
-consists of one ASCII byte for depth plus 32, one kind byte (`/` for a parent,
-`+` for an empty directory or `.` for a file), the UTF-8 basename and LF.
-Top-level entries have depth zero. Escape LF, lone surrogates and U+E000 as
-U+E000 followed by four lowercase hex digits for that UTF-16 code unit.
-`encodePresortedFileTreePaths()` produces a different format.
+| Option                     | Meaning                                                                                                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `version`                  | `1` for the format below.                                                                                                                                    |
+| `pathCount`                | Number of files and empty directories, including the preview. Must be positive.                                                                              |
+| `nodeCount`                | Number of files and all directories, excluding the invisible root. Maximum 4,000,000.                                                                        |
+| `estimatedVisibleRowCount` | Optional scrollbar estimate including visible folders. It reserves space. Only preview items are selectable during the load.                                 |
+| `worker`                   | Optional `{ create, input }`. Return a fresh worker from `create()`. Trees posts `input` to the worker and terminates it after the build or on cancellation. |
 
-Depth is limited to 94. Encoded paths must be shorter than 16 KiB excluding the
-final directory slash. Chunks can split records or characters. Each chunk must
-be nonempty and at most 256 KiB, with a 128 MiB total limit. Trees validates the
-encoding, order, duplicates, counts and preview prefix. If you need a revision
-or checksum check, finish it before the source ends.
+#### Compact snapshot format
 
-**Completion and cancellation.** The handle has `cancel()` and `done`. On
-success, one reset preserves preview focus, selection and folder state.
-`result.committed` counts only paths added beyond the preview. Invalid data
-leaves the preview intact. Structural edits or starting a folder load cancel the
-build. Retry from the beginning. A concurrent stream, connected folder loader or
-invalid estimate throws synchronously.
+Walk the tree in depth-first order. At each level, visit directories first, then
+files, using [`compareFileTreeEntries()`](#shared-concepts-input-shapes) within
+each group. Emit one record per node, including directories that the UI
+flattens. The first files and empty directories must match the preview exactly.
+`encodePresortedFileTreePaths()` produces a separate full-path format.
 
-For a single match, `await model.findFirstFile(query, signal)` searches loaded
-Wasm paths in tree order, including collapsed folders. It returns a file path or
-`null`, leaves the tree's filter unchanged and rejects on cancellation or
-structural edits.
+Each record ends with a single LF byte. Write these fields in order, without
+separators.
+
+| Field | Encoding                                                                                                                                               |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Depth | One byte equal to 32 plus the depth. Top-level nodes start at zero. Maximum depth is 94.                                                               |
+| Kind  | `/` for a directory with children, `+` for an empty directory, `.` for a file.                                                                         |
+| Name  | Nonempty UTF-8 basename without slashes. Escape LF, lone surrogates and U+E000 as U+E000 followed by the UTF-16 code unit's four lowercase hex digits. |
+
+Encoded paths must be shorter than 16 KiB excluding the final directory slash.
+Chunks can split records or UTF-8 characters. Each chunk must be nonempty and at
+most 256 KiB, with a 128 MiB total limit.
+
+#### Compact load results
+
+The call throws synchronously if a stream is already active, a folder loader is
+connected or the estimate is invalid. Otherwise, it returns a
+`FileTreePathStream`.
+
+```ts
+const run = model.loadCompactPaths(source, options);
+const result = await run.done;
+```
+
+Check `result.status` before assuming the new paths are available.
+
+- `complete` publishes one reset and preserves preview focus, selection and
+  expansion. `committed` counts paths added beyond the preview. `lastPath`
+  identifies the final entry.
+- `cancelled` leaves local changes in place. Calling `run.cancel()`, making a
+  structural edit or starting a folder load cancels the build.
+- `error` includes `result.error`. A failed download, unsupported store or
+  invalid snapshot leaves the preview intact. Trees checks encoding, order,
+  duplicates, counts and the preview prefix. Verify any revision or checksum
+  before the source finishes.
+
+Retry with the full snapshot. Compact loads have no `after` option.
+
+#### Adopt a custom preview (experimental)
+
+If you're replacing your own interactive preview, use
+`model.restoreSelection(paths, anchor)` to restore selection and its Shift-click
+anchor, then call `model.focusPath(path)` for the focused item. Pass
+`preview: { scrollTop, hasFocus }` to `render()` on first mount. Supply the
+native scroll offset and whether the preview had DOM focus. Trees keeps pointer
+targets active during scrolling and can mount the focused row outside the
+viewport. Restore DOM focus yourself if the preview had it.
+
+#### Find the first matching file (experimental)
+
+`await model.findFirstFile(query, signal)` returns the first file in tree order
+whose path contains the query, ignoring case. It searches collapsed folders,
+leaves the filter unchanged and returns `null` for an empty query or no match.
+The lookup requires Wasm and rejects on cancellation or structural edits. During
+a compact load, it searches only the preview.
 
 #### Fetching on expand
 
@@ -412,7 +452,15 @@ for workflow-level guidance.
 
 #### Hydration boundary
 
-This page names only the vanilla hydration entry point:
+This page names only the vanilla hydration entry point: If you're replacing your
+own interactive preview, use `model.restoreSelection(paths, anchor)` to restore
+selection and its Shift-click anchor, then call `model.focusPath(path)` for the
+focused item. Pass `preview: { scrollTop, hasFocus }` to `render()` on first
+mount. Supply the native scroll offset and whether the preview had DOM focus.
+Trees keeps pointer targets active during scrolling and can mount the focused
+row outside the viewport. Restore DOM focus yourself if the preview had it.
+Ordinary compact loads on an already mounted tree need none of these steps.
+
 `hydrate({ fileTreeContainer })`. The full server-preload-first contract is in
 [SSR API](#ssr-api).
 

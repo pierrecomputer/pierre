@@ -19,6 +19,7 @@ import * as shapeTreeDataForFastRenderingConstants from '../docs/Guides/ShapeTre
 import * as showGitStatusAndRowAnnotationsConstants from '../docs/Guides/ShowGitStatusAndRowAnnotations/constants';
 import * as ssrGuideConstants from '../docs/Guides/SSR/constants';
 import * as styleAndThemeTheTreeConstants from '../docs/Guides/StyleAndThemeTheTree/constants';
+import * as workerLoadingConstants from '../docs/Guides/WorkerLoading/constants';
 import {
   OVERVIEW_INITIAL_EXPANDED_PATHS,
   OVERVIEW_OPTIONS,
@@ -82,6 +83,10 @@ const GUIDE_SECTIONS: readonly DocsSection[] = [
   {
     filePath: '(trees)/docs/Guides/HandleLargeTreesEfficiently/content.mdx',
     constants: handleLargeTreesEfficientlyConstants,
+  },
+  {
+    filePath: '(trees)/docs/Guides/WorkerLoading/content.mdx',
+    constants: workerLoadingConstants,
   },
   {
     filePath: '(trees)/docs/Guides/SSR/content.mdx',
