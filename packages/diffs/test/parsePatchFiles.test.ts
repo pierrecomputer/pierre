@@ -816,6 +816,16 @@ describe('parsePatchFiles', () => {
     expect(file?.hunks).toEqual([]);
   });
 
+  test('preserves embedded b/ separators in mode-only Git headers', () => {
+    const name = 'folder b/sub b/name.txt';
+    const file = processFile(
+      `diff --git a/${name} b/${name}\nold mode 100644\nnew mode 100755\n`,
+      { throwOnError: true }
+    );
+    expect(file?.name).toBe(name);
+    expect(file?.prevName).toBeUndefined();
+  });
+
   test('decodes quoted Git file headers before removing one prefix', () => {
     const file = processFile(
       [
