@@ -215,6 +215,45 @@ describe('CodeView element pooling', () => {
     }
   });
 
+  test('releases items pushed out of the render window by a prepend', async () => {
+    const { cleanup } = installDom();
+    const viewer = new CodeView({ theme: 'pierre-dark' });
+    const root = createRoot({ width: 800, height: 400 });
+    const original = Array.from({ length: 30 }, (_, index) =>
+      makeDiffItem(`original:${index}`, `original-${index}.ts`)
+    );
+    const inserted = Array.from({ length: 20 }, (_, index) =>
+      makeDiffItem(`new:${index}`, `new-${index}.ts`)
+    );
+
+    try {
+      viewer.setup(root);
+      await renderItems(viewer, original);
+      expect(viewer.getRenderedItems()[0]?.id).toBe(original[0].id);
+
+      await renderItems(viewer, [...inserted, ...original]);
+
+      const rendered = viewer.getRenderedItems();
+      expect(root.scrollTop).toBe(0);
+      expect(rendered.length).toBeGreaterThan(0);
+      expect(rendered.map((item) => item.id)).toEqual(
+        inserted.slice(0, rendered.length).map((item) => item.id)
+      );
+
+      // The new items can reuse the original shells, so compare the mounted
+      // elements with the current render window in DOM order.
+      const mounted = root.querySelectorAll('diffs-container');
+      expect(mounted.length).toBe(rendered.length);
+      for (const [index, item] of rendered.entries()) {
+        expect(mounted[index]).toBe(item.element);
+      }
+    } finally {
+      viewer.cleanUp();
+      await wait(0);
+      cleanup();
+    }
+  });
+
   test('clears pooled shells when shared css options change', async () => {
     const { cleanup } = installDom();
     const viewer = new CodeView({
