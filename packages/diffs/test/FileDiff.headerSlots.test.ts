@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, mock, test } from 'bun:test';
 
 import { FileDiff, parseDiffFromFile } from '../src';
 import { installDom, wait } from './domHarness';
@@ -90,6 +90,39 @@ describe('FileDiff header slots', () => {
       expect(externalDiff.additionLines).toEqual(['new\n']);
     } finally {
       detach?.();
+      instance.cleanUp();
+      cleanup();
+    }
+  });
+
+  test('keeps the same custom header mounted across renders', async () => {
+    const { cleanup } = installDom();
+    const fileContainer = document.createElement('div');
+    const header = createSlotContent('custom header');
+    const renderCustomHeader = mock(() => header);
+    const instance = new FileDiff({
+      collapsed: true,
+      disableErrorHandling: true,
+      renderCustomHeader,
+    });
+    const observer = new MutationObserver(() => {});
+
+    try {
+      const props = { fileDiff, fileContainer, preventEmit: true };
+      instance.render(props);
+      await waitForSlotText(fileContainer, 'header-custom', 'custom header');
+
+      const slot = fileContainer.querySelector('[slot="header-custom"]')!;
+      observer.observe(slot, { childList: true });
+      renderCustomHeader.mockClear();
+      instance.render({ ...props, forceRender: true });
+
+      expect(renderCustomHeader).toHaveBeenCalled();
+      expect(fileContainer.querySelector('[slot="header-custom"]')).toBe(slot);
+      expect(slot.firstChild).toBe(header);
+      expect(observer.takeRecords()).toHaveLength(0);
+    } finally {
+      observer.disconnect();
       instance.cleanUp();
       cleanup();
     }
