@@ -254,6 +254,41 @@ describe('CodeView element pooling', () => {
     }
   });
 
+  test('keeps overlapping items mounted across two reorders before a render', async () => {
+    const { cleanup } = installDom();
+    const viewer = new CodeView();
+    const root = createRoot({ height: 400 });
+    const items = Array.from({ length: 20 }, (_, index) =>
+      makeDiffItem(`diff:${index}`, `file-${index}.ts`)
+    );
+
+    try {
+      viewer.setup(root);
+      await renderItems(viewer, items);
+      const before = viewer.getRenderedItems();
+      expect(before.length).toBeGreaterThan(2);
+
+      // Move the first two items to the end, one at a time, in the same frame.
+      viewer.setItems([...items.slice(1), items[0]]);
+      await renderItems(viewer, [...items.slice(2), items[0], items[1]]);
+
+      const after = viewer.getRenderedItems();
+      const mounted = root.querySelectorAll('diffs-container');
+      expect(mounted.length).toBe(after.length);
+      for (const [index, item] of after.entries()) {
+        expect(item.id).toBe(items[index + 2].id);
+        expect(mounted[index]).toBe(item.element);
+      }
+      for (const [index, item] of before.slice(2).entries()) {
+        expect(after[index].element).toBe(item.element);
+      }
+    } finally {
+      viewer.cleanUp();
+      await wait(0);
+      cleanup();
+    }
+  });
+
   test('clears pooled shells when shared css options change', async () => {
     const { cleanup } = installDom();
     const viewer = new CodeView({
