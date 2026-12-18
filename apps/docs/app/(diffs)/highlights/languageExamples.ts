@@ -2910,21 +2910,43 @@ flowchart LR
   [
     'mojo',
     'Mojo',
-    `from python import Python
-struct Point:
-    var x: Int
-    var y: Int
-    fn __init__(inout self, x: Int, y: Int):
-        self.x = x
-    fn dist(self, other: borrowed Point) -> Float64:
-        let dx = self.x - other.x
-        return sqrt(dx * dx)
-trait Shape:
-    fn area(self) -> Float64: ...
-fn main() raises:
-    alias n = 10
-    for i in range(n):
-        print(f"i={i}")  # comment`,
+    `from math import sqrt
+
+comptime WIDTH = 4
+
+enum Color:
+    case red
+    case green
+
+union Shape:
+    case rect(Int, Int)
+    case circle(Float64)
+
+@fieldwise_init
+struct Point[dtype: DType](Copyable, Movable):
+    """A point with SIMD coordinates."""
+    var xy: SIMD[dtype, 2]
+
+    def dist(ref[self] self, other: Self) -> Scalar[dtype]:
+        var d = self.xy - other.xy
+        return sqrt((d * d).reduce_add())
+
+    def scale(mut self, k: Float64) raises where WIDTH > 0 else "empty":
+        guard k != 0 else:
+            raise Error("zero scale")
+        self.xy *= Scalar[dtype](k)
+
+def area(s: Shape) -> Float64:
+    match s:
+        case rect(w, h):
+            return Float64(w * h)
+        case circle(r):
+            return 3.14 * r * r
+
+def apply(f: def(Int) thin -> None, var \`count\`: Int) raises:
+    comptime for i in range(WIDTH):
+        print(f"i={i}", \`count\`)  # comment
+    f(\`count\`)`,
   ],
   [
     'moonbit',
