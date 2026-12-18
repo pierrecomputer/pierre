@@ -75,6 +75,16 @@ export const DEFAULT_MESSAGES = {
   /** Button that expands an entire collapsed region at once. */
   expandAll: 'Expand all',
   expandLine: 'Show full line',
+  /**
+   * Spoken name of an added line's gutter cell, read by assistive technology
+   * in place of the bare number. Receives `line`.
+   */
+  addedLine: 'Added line {line}',
+  /**
+   * Spoken name of a removed line's gutter cell, read by assistive technology
+   * in place of the bare number. Receives `line`.
+   */
+  removedLine: 'Removed line {line}',
   /** Marker shown after a final line that has no trailing newline. */
   noNewlineAtEndOfFile: 'No newline at end of file',
   /** Merge conflict button that keeps the current (ours) side. */
