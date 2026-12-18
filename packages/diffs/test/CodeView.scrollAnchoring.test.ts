@@ -369,7 +369,7 @@ describe('CodeView scroll anchoring', () => {
     }
   });
 
-  test('keeps a rendered item anchored when reconcileItems removes earlier items', async () => {
+  test('keeps a rendered item anchored when removing and restoring earlier items', async () => {
     const { cleanup } = installDom();
     const viewer = new CodeView();
     const root = createRoot({ height: ROOT_HEIGHT });
@@ -424,6 +424,18 @@ describe('CodeView scroll anchoring', () => {
       const anchorShift = anchorTopBeforeRemoval - anchorTopAfterRemoval;
       expect(anchorShift).toBeGreaterThan(0);
       expect(scrollTopBeforeRemoval - scrollTopAfterRemoval).toBe(anchorShift);
+
+      // Prepending the removed items should keep the anchor mounted in place.
+      const anchorElement = viewer
+        .getRenderedItems()
+        .find((item) => item.id === anchorId)?.element;
+      expect(anchorElement).toBeDefined();
+      await renderItems(viewer, items);
+      expect(viewer.getTopForItem(anchorId)).toBe(anchorTopBeforeRemoval);
+      expect(viewer.getScrollTop()).toBe(scrollTopBeforeRemoval);
+      expect(
+        viewer.getRenderedItems().find((item) => item.id === anchorId)?.element
+      ).toBe(anchorElement);
     } finally {
       viewer.cleanUp();
       await wait(0);

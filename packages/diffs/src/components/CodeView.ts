@@ -895,6 +895,9 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     CodeViewVirtualizedInstanceKey,
     CodeViewContextItem<LAnnotation, Caret>
   > = new Map();
+  // setItems can move mounted records outside the previous render range
+  // before the next render. Track them by identity so cleanup still finds them.
+  private mountedItems = new Set<CodeViewContextItem<LAnnotation, Caret>>();
   private layoutDirtyIndex: number | undefined;
   private pendingLayoutReset: PendingCodeViewLayoutReset | undefined;
   private renderOptionsRevision = 0;
@@ -1525,20 +1528,7 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
   }
 
   private cleanAllRenderedItems() {
-    if (this.renderState.firstIndex === -1) {
-      return;
-    }
-    for (
-      let index = this.renderState.firstIndex;
-      index <= this.renderState.lastIndex;
-      index++
-    ) {
-      const item = this.items[index];
-      if (item == null) {
-        throw new Error(
-          `CodeView.cleanAllRenderedItems: Item does not exist at index: ${index}`
-        );
-      }
+    for (const item of this.mountedItems) {
       this.releaseRenderedItem(item);
     }
   }
@@ -1594,11 +1584,12 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     // Instance cleanup suspends the editor surface. The association stays in
     // itemEditors so the same component and editor resume on remount.
     this.attachedEditors.delete(item.item.id);
-    item.element = undefined;
     if (element == null) {
       return;
     }
 
+    item.element = undefined;
+    this.mountedItems.delete(item);
     element.remove();
     this.cleanElement(element);
     this.queueElementForPool(element);
@@ -4047,20 +4038,10 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
     // Reconcile the currently mounted DOM against the new projected render
     // window, cleaning up any elements that are no longer visible.
     const { top, bottom } = this.windowSpecs;
-    const { firstIndex, lastIndex } = this.renderState;
-    if (firstIndex >= 0) {
-      for (let index = firstIndex; index <= lastIndex; index++) {
-        const item = this.items[index];
-        if (item == null) {
-          throw new Error(
-            `CodeView.computeRenderRangeAndEmit: No item at index: ${index}`
-          );
-        }
-        const isVisible = item.top > top - item.height && item.top <= bottom;
-        // If not visible, we should unmount it and clean it up
-        if (!isVisible) {
-          this.releaseRenderedItem(item);
-        }
+    for (const item of this.mountedItems) {
+      // If not visible... release the item
+      if (!(item.top > top - item.height && item.top <= bottom)) {
+        this.releaseRenderedItem(item);
       }
     }
 
@@ -4088,6 +4069,7 @@ export class CodeView<LAnnotation = undefined, Caret = undefined> {
       // for it and render it
       if (item.element == null) {
         item.element = this.acquireElement();
+        this.mountedItems.add(item);
         syncRenderedItemOrder(this.stickyContainer, item.element, prevElement);
         instance.virtualizedSetup();
         if (renderItem(item, item.element, false)) {
