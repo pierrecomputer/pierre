@@ -44,6 +44,13 @@ export interface CursorMoveOptions {
    * line never consult it.
    */
   resolveRenderableLine?: ResolveRenderableLine;
+  /**
+   * Column, from the start of its soft line, that each selection aims for on
+   * up/down. A run of vertical moves passes the same columns so a caret that
+   * clamps on a short line returns to its column on a longer one. Defaults to
+   * the column the caret moves from.
+   */
+  goalColumns?: readonly number[];
 }
 
 interface SoftLineInfo {
@@ -176,7 +183,7 @@ export function mapCursorMove(
   options: CursorMoveOptions = {}
 ): EditorSelection[] {
   const lineCount = textDocument.lineCount;
-  return selections.map((selection) => {
+  return selections.map((selection, index) => {
     let { line, character } =
       shortcut === 'up' || shortcut === 'left' || shortcut === 'wordLeft'
         ? selection.start
@@ -199,42 +206,15 @@ export function mapCursorMove(
       } else {
         character = shortcut === 'start' ? softLine.start : softLine.end;
       }
-    } else if (shortcut === 'up') {
-      const moved = moveBySoftLine(textDocument, line, character, -1, options);
-      if (moved !== undefined) {
-        line = moved.line;
-        character = moved.character;
-      } else if (line > 0) {
-        // Fold-skip: when the line above is collapsed, jump to the nearest
-        // renderable line above it; stay put when nothing above renders.
-        line =
-          options.resolveRenderableLine == null
-            ? line - 1
-            : (options.resolveRenderableLine(line - 1, 'up') ?? line);
-      } else {
-        // Up on the first line goes to the start of the document.
-        character = 0;
-      }
-    } else if (shortcut === 'down') {
-      const moved = moveBySoftLine(textDocument, line, character, 1, options);
-      if (moved !== undefined) {
-        line = moved.line;
-        character = moved.character;
-      } else {
-        const maxLine = Math.max(lineCount - 1, 0);
-        if (line < maxLine) {
-          line =
-            options.resolveRenderableLine == null
-              ? line + 1
-              : Math.min(
-                  options.resolveRenderableLine(line + 1, 'down') ?? line,
-                  maxLine
-                );
-        } else {
-          // Down on the last line goes to the end of the document.
-          character = textDocument.getLineLength(line);
-        }
-      }
+    } else if (shortcut === 'up' || shortcut === 'down') {
+      ({ line, character } = moveBySoftLine(
+        textDocument,
+        line,
+        character,
+        shortcut === 'up' ? -1 : 1,
+        options,
+        options.goalColumns?.[index]
+      ));
     } else if (isCollapsedSelection(selection)) {
       const lineLength = textDocument.getLineLength(line);
       character = Math.min(character, lineLength);
@@ -289,17 +269,17 @@ export function mapCursorMove(
   });
 }
 
+// Moves a caret one soft line up or down, to `goalColumn` (or the caret's own
+// column) on that soft line, clamped to its end. An unwrapped line is a single
+// soft line.
 function moveBySoftLine(
   textDocument: TextDocument,
   line: number,
   character: number,
   direction: -1 | 1,
-  options: CursorMoveOptions
-): Position | undefined {
-  if (options.getSoftLineOffsets === undefined) {
-    return undefined;
-  }
-
+  options: CursorMoveOptions,
+  goalColumn?: number
+): Position {
   const current = getSoftLineInfo(textDocument, line, character, options);
   const targetIndex = current.index + direction;
   let targetLine = line;
@@ -345,21 +325,30 @@ function moveBySoftLine(
     );
   }
 
-  const column = Math.max(0, character - current.start);
-  const targetCharacter = target.start + column;
-  const landedCharacter =
-    target.index === target.count - 1
-      ? targetCharacter
-      : Math.min(targetCharacter, target.end);
-  const targetLineText = textDocument.getLineText(targetLine);
-  // Keep goal-column overshoots, but snap real offsets out of graphemes.
   return {
     line: targetLine,
-    character:
-      landedCharacter > targetLineText.length
-        ? landedCharacter
-        : snapCharacterToGraphemeBoundary(targetLineText, landedCharacter),
+    character: snapCharacterToGraphemeBoundary(
+      textDocument.getLineText(targetLine),
+      Math.min(
+        target.start + (goalColumn ?? Math.max(0, character - current.start)),
+        target.end
+      )
+    ),
   };
+}
+
+/**
+ * The column of `position` from the start of its soft line: the goal column a
+ * run of up/down moves from there keeps.
+ */
+export function getSoftLineColumn(
+  textDocument: TextDocument,
+  position: Position,
+  options: CursorMoveOptions
+): number {
+  const { line, character } = position;
+  const softLine = getSoftLineInfo(textDocument, line, character, options);
+  return Math.max(0, character - softLine.start);
 }
 
 // Snaps an editable position to the end of its grapheme so edits cannot split
@@ -473,7 +462,7 @@ export function mapSelectionShift(
     | 'wordRight',
   options: CursorMoveOptions = {}
 ): EditorSelection[] {
-  return selections.map((selection) => {
+  return selections.map((selection, index) => {
     const focusPosition =
       selection.direction === DirectionBackward
         ? selection.start
@@ -488,7 +477,7 @@ export function mapSelectionShift(
         },
       ],
       shortcut,
-      options
+      { ...options, goalColumns: options.goalColumns?.slice(index, index + 1) }
     );
     return createSelectionFrom(selection, movedFocusSelection);
   });

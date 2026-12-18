@@ -115,6 +115,7 @@ import {
   getSelectionAnchor,
   getSelectionClipboardTexts,
   getSelectionText,
+  getSoftLineColumn,
   isCollapsedSelection,
   isLineEditable,
   mapCursorMove,
@@ -614,6 +615,10 @@ export class Editor<
   #reservedSelections?: EditorSelection[];
   #initSelections?: EditorSelection[];
   #selections?: EditorSelection[];
+  // Column each selection keeps through a run of up/down moves, so a caret
+  // that clamps on a short line returns to its column on a longer one. Any
+  // other change to the selections ends the run.
+  #goalColumns?: number[];
   #matches?: MatchRange[];
   #searchHighlighter?: SearchHighlighter;
   #currentSearchMatch?: MatchRange;
@@ -1979,6 +1984,7 @@ export class Editor<
       );
       textDocument.setLastUndoSelectionsAfter(nextSelections);
       this.#selections = nextSelections;
+      this.#goalColumns = undefined;
     }
     if (this.#lineAnnotations != null || lineAnnotations != null) {
       textDocument.setLastUndoLineAnnotations(
@@ -2102,6 +2108,7 @@ export class Editor<
       this.#carets = undefined;
     }
     this.#selections = undefined;
+    this.#goalColumns = undefined;
     this.#scrollingToLine = undefined;
     this.#markerRenderer?.cleanup();
     this.#markerRenderer = undefined;
@@ -2741,6 +2748,24 @@ export class Editor<
               : undefined,
             resolveRenderableLine: this.#resolveRenderableLine,
           };
+          // The first up/down of a run takes its goal columns from where the
+          // carets move from; the rest of the run reuses them.
+          const goalColumns =
+            mvShortcut === 'up' || mvShortcut === 'down'
+              ? (this.#goalColumns ??
+                this.#selections.map((selection) =>
+                  getSoftLineColumn(
+                    textDocument,
+                    e.shiftKey
+                      ? getCaretPosition(selection)
+                      : mvShortcut === 'up'
+                        ? selection.start
+                        : selection.end,
+                    cursorMoveOptions
+                  )
+                ))
+              : undefined;
+          cursorMoveOptions.goalColumns = goalColumns;
           if (e.shiftKey) {
             this.#updateSelections(
               mapSelectionShift(
@@ -2760,6 +2785,11 @@ export class Editor<
               )
             );
           }
+          // Selections that merged no longer line up with their columns.
+          this.#goalColumns =
+            goalColumns?.length === this.#selections?.length
+              ? goalColumns
+              : undefined;
           this.#scrollToPrimaryCaret();
           e.preventDefault();
           return;
@@ -5823,6 +5853,7 @@ export class Editor<
     }
     if (selectionsChanged) {
       this.#cancelEditPrediction(true);
+      this.#goalColumns = undefined;
     }
     this.#syncEditPredictionSpacers();
 

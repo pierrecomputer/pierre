@@ -1428,7 +1428,7 @@ describe('mapSelectionMove', () => {
     ]);
   });
 
-  test('moves left from a goal column past a shorter line end', () => {
+  test('clamps to a shorter line end and moves left from there', () => {
     const textDocument = new TextDocument(
       'inmemory://1',
       'this is a much longer line\nshort\n'
@@ -1439,7 +1439,7 @@ describe('mapSelectionMove', () => {
       'down'
     );
 
-    expect(onShortLine).toEqual([createSelection(1, 20, 1, 20)]);
+    expect(onShortLine).toEqual([createSelection(1, 5, 1, 5)]);
 
     expect(mapCursorMove(textDocument, onShortLine, 'left')).toEqual([
       createSelection(1, 4, 1, 4),
@@ -1451,17 +1451,113 @@ describe('mapSelectionMove', () => {
       'inmemory://1',
       'this is a much longer line here\nshort\n\nanother much longer line here\n'
     );
+    const options: CursorMoveOptions = { goalColumns: [20] };
     const onShortLine = mapCursorMove(
       textDocument,
       [createSelection(0, 20, 0, 20)],
-      'down'
+      'down',
+      options
     );
-    const onEmptyLine = mapCursorMove(textDocument, onShortLine, 'down');
-    const onLongLine = mapCursorMove(textDocument, onEmptyLine, 'down');
+    const onEmptyLine = mapCursorMove(
+      textDocument,
+      onShortLine,
+      'down',
+      options
+    );
+    const onLongLine = mapCursorMove(
+      textDocument,
+      onEmptyLine,
+      'down',
+      options
+    );
+    const backOnEmptyLine = mapCursorMove(
+      textDocument,
+      onLongLine,
+      'up',
+      options
+    );
 
-    expect(onShortLine).toEqual([createSelection(1, 20, 1, 20)]);
-    expect(onEmptyLine).toEqual([createSelection(2, 20, 2, 20)]);
+    expect(onShortLine).toEqual([createSelection(1, 5, 1, 5)]);
+    expect(onEmptyLine).toEqual([createSelection(2, 0, 2, 0)]);
     expect(onLongLine).toEqual([createSelection(3, 20, 3, 20)]);
+    expect(backOnEmptyLine).toEqual([createSelection(2, 0, 2, 0)]);
+  });
+
+  test('keeps a separate goal column for each selection', () => {
+    const textDocument = new TextDocument(
+      'inmemory://1',
+      'abcdefgh\nab\nabcdefgh\nab\nabcdefgh'
+    );
+    const options: CursorMoveOptions = { goalColumns: [6, 3] };
+    const onShortLines = mapCursorMove(
+      textDocument,
+      [createSelection(0, 6, 0, 6), createSelection(2, 3, 2, 3)],
+      'down',
+      options
+    );
+
+    expect(onShortLines).toEqual([
+      createSelection(1, 2, 1, 2),
+      createSelection(3, 2, 3, 2),
+    ]);
+    expect(mapCursorMove(textDocument, onShortLines, 'down', options)).toEqual([
+      createSelection(2, 6, 2, 6),
+      createSelection(4, 3, 4, 3),
+    ]);
+  });
+
+  test('snaps a vertical move on unwrapped lines out of a surrogate pair', () => {
+    const textDocument = new TextDocument('inmemory://1', 'abc\na\u{1F680}b');
+
+    expect(
+      mapCursorMove(textDocument, [createSelection(0, 2, 0, 2)], 'down')
+    ).toEqual([createSelection(1, 3, 1, 3)]);
+  });
+
+  test('clamps to the end of a shorter last soft line', () => {
+    // One line wrapped as [0,10) [10,20) [20,25), then 'return 0;'.
+    const textDocument = new TextDocument(
+      'inmemory://1',
+      'the_quick_brown_fox_jumps\nreturn 0;'
+    );
+    const options: CursorMoveOptions = {
+      getSoftLineOffsets: (line) => (line === 0 ? [0, 10, 20, 25] : undefined),
+    };
+
+    expect(
+      mapCursorMove(
+        textDocument,
+        [createSelection(0, 18, 0, 18)],
+        'down',
+        options
+      )
+    ).toEqual([createSelection(0, 25, 0, 25)]);
+    expect(
+      mapCursorMove(textDocument, [createSelection(1, 8, 1, 8)], 'up', options)
+    ).toEqual([createSelection(0, 25, 0, 25)]);
+  });
+
+  test('keeps the goal column across a short middle soft line', () => {
+    // One line wrapped as [0,10) [10,13) [13,23).
+    const textDocument = new TextDocument(
+      'inmemory://1',
+      'aaaaaaaaaabbbcccccccccc'
+    );
+    const options: CursorMoveOptions = {
+      getSoftLineOffsets: () => [0, 10, 13, 23],
+      goalColumns: [7],
+    };
+    const onShortRow = mapCursorMove(
+      textDocument,
+      [createSelection(0, 7, 0, 7)],
+      'down',
+      options
+    );
+
+    expect(onShortRow).toEqual([createSelection(0, 13, 0, 13)]);
+    expect(mapCursorMove(textDocument, onShortRow, 'down', options)).toEqual([
+      createSelection(0, 20, 0, 20),
+    ]);
   });
 
   test('inserts at the clamped caret after moving onto a shorter line', () => {
@@ -1716,22 +1812,29 @@ describe('mapSelectionRangeMove', () => {
       'inmemory://1',
       'this is a much longer line here\nshort\nanother much longer line here\n'
     );
+    const options: CursorMoveOptions = { goalColumns: [20] };
     const onShortLine = mapSelectionShift(
       textDocument,
       [createSelection(0, 20, 0, 20)],
-      'down'
+      'down',
+      options
     );
-    const onLongLine = mapSelectionShift(textDocument, onShortLine, 'down');
+    const onLongLine = mapSelectionShift(
+      textDocument,
+      onShortLine,
+      'down',
+      options
+    );
 
     expect(onShortLine).toEqual([
-      createSelection(0, 20, 1, 20, DirectionForward),
+      createSelection(0, 20, 1, 5, DirectionForward),
     ]);
     expect(onLongLine).toEqual([
       createSelection(0, 20, 2, 20, DirectionForward),
     ]);
   });
 
-  test('does not copy the trailing newline when the goal column overshoots', () => {
+  test('does not copy the trailing newline after extending onto a shorter line', () => {
     const textDocument = new TextDocument(
       'inmemory://1',
       'this is a much longer line here\nshort\nanother much longer line here\n'

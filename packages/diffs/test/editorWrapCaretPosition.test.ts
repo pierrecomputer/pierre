@@ -4,6 +4,7 @@ import { File } from '../src/components/File';
 import { FileDiff } from '../src/components/FileDiff';
 import { DEFAULT_THEMES } from '../src/constants';
 import { Editor } from '../src/editor/editor';
+import { DirectionForward, DirectionNone } from '../src/editor/selection';
 import { disposeHighlighter } from '../src/highlighter/shared_highlighter';
 import type { FileContents } from '../src/types';
 import { installDom, wait } from './domHarness';
@@ -921,29 +922,159 @@ describe('vertical motion between wrapped rows and grapheme integrity', () => {
     }
   });
 
-  test('ArrowUp into a shorter final row keeps the visual column as an overshoot', async () => {
-    // DIVERGENCE: the conventional behavior clips a screen position past a
-    // row's end back to the row boundary, so moving up into a shorter last
-    // segment lands at that segment's end (character 25 here). pierre
-    // deliberately skips the clamp on the final segment: the selection holds
-    // 20 + 8 = 28, three past the line's 25 characters. The overshoot behaves
-    // like an implicit goal column — rendering clamps it to the line end,
-    // edits would clamp through normalizePosition, and moving back down
-    // restores the original column — so it is coherent policy, not
-    // corruption.
+  test('ArrowUp into a shorter final row clamps to the line end', async () => {
     const { cleanup, content, editor, fileContainer, window } =
       await createWrapEditor('the_quick_brown_fox_jumps\nreturn 0;', 10);
     try {
       setCaret(editor, 1, 8);
       dispatchMovementKey(window, content, { key: 'ArrowUp' });
-      expectCaret(editor, 0, 28);
-
-      // The caret element draws clamped to the line end on the last row.
+      // Column 8 of the last row would be 28, past the line's 25 characters.
+      expectCaret(editor, 0, 25);
       expect(caretXY(fileContainer)).toEqual({ x: colX(5), y: 2 * ROW_H });
 
-      // Round trip: the overshoot column survives the trip back down.
+      // The goal column survives the trip back down.
       dispatchMovementKey(window, content, { key: 'ArrowDown' });
       expectCaret(editor, 1, 8);
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+describe('goal column across vertical moves', () => {
+  test('ArrowDown clamps on a shorter final row and keeps the column for the next line', async () => {
+    // Line 0 wraps into [0,10) [10,20) [20,25).
+    const { cleanup, content, editor, window } = await createWrapEditor(
+      'the_quick_brown_fox_jumps\nreturn 0;',
+      10
+    );
+    try {
+      setCaret(editor, 0, 8);
+      dispatchMovementKey(window, content, { key: 'ArrowDown' });
+      expectCaret(editor, 0, 18);
+      dispatchMovementKey(window, content, { key: 'ArrowDown' });
+      expectCaret(editor, 0, 25);
+      dispatchMovementKey(window, content, { key: 'ArrowDown' });
+      expectCaret(editor, 1, 8);
+      dispatchMovementKey(window, content, { key: 'ArrowUp' });
+      expectCaret(editor, 0, 25);
+      dispatchMovementKey(window, content, { key: 'ArrowUp' });
+      expectCaret(editor, 0, 18);
+    } finally {
+      cleanup();
+    }
+  });
+
+  test('ArrowDown clamps on a shorter line and keeps the column for the next one', async () => {
+    const { cleanup, content, editor, file, window } = await createWrapEditor(
+      'abcdefgh\nab\nabcdefgh',
+      10
+    );
+    try {
+      for (const overflow of ['wrap', 'scroll'] as const) {
+        file.setOptions({ ...file.options, overflow });
+        await wait(0);
+        setCaret(editor, 0, 6);
+        dispatchMovementKey(window, content, { key: 'ArrowDown' });
+        expectCaret(editor, 1, 2);
+        dispatchMovementKey(window, content, { key: 'ArrowDown' });
+        expectCaret(editor, 2, 6);
+        dispatchMovementKey(window, content, { key: 'ArrowUp' });
+        expectCaret(editor, 1, 2);
+        dispatchMovementKey(window, content, { key: 'ArrowUp' });
+        expectCaret(editor, 0, 6);
+      }
+    } finally {
+      cleanup();
+    }
+  });
+
+  test('each caret keeps its own goal column', async () => {
+    const { cleanup, content, editor, window } = await createWrapEditor(
+      'abcdefgh\nab\nabcdefgh\nab\nabcdefgh',
+      10
+    );
+    try {
+      editor.setSelections([
+        {
+          start: { line: 0, character: 6 },
+          end: { line: 0, character: 6 },
+          direction: 'none',
+        },
+        {
+          start: { line: 2, character: 3 },
+          end: { line: 2, character: 3 },
+          direction: 'none',
+        },
+      ]);
+      dispatchMovementKey(window, content, { key: 'ArrowDown' });
+      dispatchMovementKey(window, content, { key: 'ArrowDown' });
+
+      expect(editor.getViewState().selections).toEqual([
+        {
+          start: { line: 2, character: 6 },
+          end: { line: 2, character: 6 },
+          direction: DirectionNone,
+        },
+        {
+          start: { line: 4, character: 3 },
+          end: { line: 4, character: 3 },
+          direction: DirectionNone,
+        },
+      ]);
+    } finally {
+      cleanup();
+    }
+  });
+
+  test('Shift+ArrowDown keeps the anchor and the goal column', async () => {
+    const { cleanup, content, editor, window } = await createWrapEditor(
+      'abcdefgh\nab\nabcdefgh',
+      10
+    );
+    try {
+      setCaret(editor, 0, 6);
+      dispatchMovementKey(window, content, {
+        key: 'ArrowDown',
+        shiftKey: true,
+      });
+      expect(editor.getViewState().selections).toEqual([
+        {
+          start: { line: 0, character: 6 },
+          end: { line: 1, character: 2 },
+          direction: DirectionForward,
+        },
+      ]);
+
+      dispatchMovementKey(window, content, {
+        key: 'ArrowDown',
+        shiftKey: true,
+      });
+      expect(editor.getViewState().selections).toEqual([
+        {
+          start: { line: 0, character: 6 },
+          end: { line: 2, character: 6 },
+          direction: DirectionForward,
+        },
+      ]);
+    } finally {
+      cleanup();
+    }
+  });
+
+  test('a horizontal move starts a new goal column', async () => {
+    const { cleanup, content, editor, window } = await createWrapEditor(
+      'abcdefgh\nab\nabcdefgh',
+      10
+    );
+    try {
+      setCaret(editor, 0, 6);
+      dispatchMovementKey(window, content, { key: 'ArrowDown' });
+      dispatchMovementKey(window, content, { key: 'ArrowLeft' });
+      expectCaret(editor, 1, 1);
+
+      dispatchMovementKey(window, content, { key: 'ArrowDown' });
+      expectCaret(editor, 2, 1);
     } finally {
       cleanup();
     }
