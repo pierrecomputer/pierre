@@ -136,6 +136,7 @@ import { isStyleNode } from '../utils/isStyleNode';
 import { parseDiffFromFile } from '../utils/parseDiffFromFile';
 import { isSafari } from '../utils/platform';
 import { prerenderHTMLIfNecessary } from '../utils/prerenderHTMLIfNecessary';
+import { replaceHeaderSlotContent } from '../utils/replaceHeaderSlotContent';
 import { resolvePreferredHighlighter } from '../utils/resolvePreferredHighlighter';
 import { getMeasuredScrollbarGutter } from '../utils/scrollbarGutter';
 import { setPreNodeProperties } from '../utils/setWrapperNodeProps';
@@ -3131,20 +3132,8 @@ export class FileDiff<LAnnotation = undefined, Caret = undefined> {
     if (current == null) {
       container.appendChild(element);
     }
-    this.replaceHeaderSlotContent(element, content);
+    replaceHeaderSlotContent(element, content);
     return element;
-  }
-
-  private replaceHeaderSlotContent(
-    element: HTMLElement,
-    content: Element | string | number
-  ): void {
-    element.replaceChildren();
-    if (content instanceof Element) {
-      element.appendChild(content);
-    } else {
-      element.innerText = `${content}`;
-    }
   }
 
   private createHeaderSlotElement(slot: string): HTMLElement {
