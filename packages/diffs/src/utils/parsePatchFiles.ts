@@ -37,10 +37,34 @@ interface ParsedHunkHeader {
   hunkContext?: string;
 }
 
+// Ignore legacy arguments that don't match their declared types at runtime.
+function patchOptions(
+  options: ParsePatchOptions | string | undefined,
+  throwOnError?: boolean
+): ParsePatchOptions {
+  if (typeof options === 'object' && options != null) return options;
+  return {
+    cacheKeyPrefix: typeof options === 'string' ? options : undefined,
+    throwOnError: throwOnError === true,
+  };
+}
+
+/** @deprecated Pass an options object instead of positional arguments. */
+export function processPatch(
+  data: string,
+  cacheKeyPrefix: string | undefined,
+  throwOnError?: boolean
+): ParsedPatch;
 export function processPatch(
   data: string,
   options?: ParsePatchOptions
+): ParsedPatch;
+export function processPatch(
+  data: string,
+  optionsOrPrefix?: ParsePatchOptions | string,
+  legacyThrowOnError?: boolean
 ): ParsedPatch {
+  const options = patchOptions(optionsOrPrefix, legacyThrowOnError);
   try {
     return _processPatch(data, options);
   } finally {
@@ -688,16 +712,23 @@ function _processFile(
   return currentFile;
 }
 
-/**
- * Parses a patch file string into an array of parsed patches.
- *
- * @param data - The raw patch file content (supports multi-commit patches)
- * @param options - Options for parsing patch text and generating cache keys.
- */
+/** @deprecated Pass an options object instead of positional arguments. */
 export function parsePatchFiles(
   data: string,
-  options: ParsePatchOptions = {}
+  cacheKeyPrefix: string | undefined,
+  throwOnError?: boolean
+): ParsedPatch[];
+/** Parses patch text, including multi-commit patches, with optional cache keys. */
+export function parsePatchFiles(
+  data: string,
+  options?: ParsePatchOptions
+): ParsedPatch[];
+export function parsePatchFiles(
+  data: string,
+  optionsOrPrefix?: ParsePatchOptions | string,
+  legacyThrowOnError?: boolean
 ): ParsedPatch[] {
+  const options = patchOptions(optionsOrPrefix, legacyThrowOnError);
   const { cacheKeyPrefix, throwOnError = false } = options;
   // NOTE(amadeus): This function is pretty forgiving in that it can accept a
   // patch file that includes commit metdata, multiple commits, or not

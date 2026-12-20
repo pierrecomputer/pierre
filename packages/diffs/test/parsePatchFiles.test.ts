@@ -63,6 +63,30 @@ describe.each([
   ['parsePatchFiles', parsePatchFiles],
   ['processPatch', processPatch],
 ] as const)('%s options', (name, parse) => {
+  test.each([undefined, '', 'legacy'])(
+    'preserves positional strictness and prefix %j',
+    (prefix) => {
+      const patch = createFilePatch('file.txt');
+      expect(parse(patch, prefix, true)).toEqual(
+        parse(patch, { cacheKeyPrefix: prefix, throwOnError: true })
+      );
+      expect(() => parse(malformedPatch, prefix, true)).toThrow();
+    }
+  );
+
+  test('ignores the index and array passed by Array.map', () => {
+    const parseOne: (data: string) => ReturnType<typeof parse> = parse;
+    const patches = [createFilePatch('file.txt'), malformedPatch];
+    const consoleError = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(patches.map(parseOne)).toEqual(
+        patches.map((patch) => parse(patch))
+      );
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
   test.each([undefined, '', 'patch-prefix'])(
     'derives file keys from cache prefix %j',
     (cacheKeyPrefix) => {
