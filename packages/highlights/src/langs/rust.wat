@@ -3,6 +3,7 @@
   (import "@pierre/wat-tools/lexer-state.wat")
   (memory-region $mem.rustWords 224)
   (memory-region $mem.cairoWords 40)
+  (memory-region $mem.rattleWords 88)
 
   (import "@pierre/wat-tools/common.wat")
 
@@ -11,14 +12,121 @@
   ;; then drops it from the Rust copy, so Rust keeps its speed.
   (global $rustCairo i32 (i32.const 0))
 
+  ;; 1 only in $hlRattle, the build's copy of $hlRust for Rattle.
+  (global $rustRattle i32 (i32.const 0))
+
   ;; Cairo words that Rust lacks
   (keyword-table $cairoWords $mem.cairoWords $mem.cairoWords+40
     (group $Token.type.builtin
       "felt252" "u128" "u256" "i128" "bytes31" "ContractAddress" "ClassHash" "ByteArray")
     (group $Token.keyword "nopanic" "of"))
 
+  ;; Rattle words that Rust lacks: contract clauses, ghost/pin/asm/final/do-finally,
+  ;; and 128-bit integer primitives.
+  (keyword-table $rattleWords $mem.rattleWords $mem.rattleWords+88
+    (group $Token.type.builtin "i128" "u128")
+    (group $Token.keyword.control "do" "finally")
+    (group $Token.keyword
+      "requires" "ensures" "ghost" "final" "pin" "asm"
+      "always" "canceled" "spec" "total_if" "panics_only_if"))
+
   (func $rustByte (param $p i32) (result i32)
     (select (i32.load8_u (local.get $p)) (i32.const 0) (i32.lt_u (local.get $p) (global.get $end))))
+
+  ;; Decode a UTF-8 codepoint within [$ptr,$end) for Rattle contract symbols.
+  ;; Cursor advancement always uses $utf8SpanEnd, including on malformed input.
+  (func $rattleCodepoint (param $p i32) (result i32)
+    (local $c i32)
+    (local.set $c (call $rustByte (local.get $p)))
+    (if (i32.lt_u (local.get $c) (i32.const 0xc0)) (then (return (local.get $c))))
+    (if (i32.lt_u (local.get $c) (i32.const 0xe0))
+      (then
+        (return
+          (i32.or
+            (i32.shl (i32.and (local.get $c) (i32.const 31)) (i32.const 6))
+            (i32.and (call $rustByte (i32.add (local.get $p) (i32.const 1))) (i32.const 63))))))
+    (if (i32.lt_u (local.get $c) (i32.const 0xf0))
+      (then
+        (return
+          (i32.or
+            (i32.or
+              (i32.shl (i32.and (local.get $c) (i32.const 15)) (i32.const 12))
+              (i32.shl
+                (i32.and (call $rustByte (i32.add (local.get $p) (i32.const 1))) (i32.const 63))
+                (i32.const 6)))
+            (i32.and (call $rustByte (i32.add (local.get $p) (i32.const 2))) (i32.const 63))))))
+    (i32.or
+      (i32.or
+        (i32.shl (i32.and (local.get $c) (i32.const 7)) (i32.const 18))
+        (i32.shl
+          (i32.and (call $rustByte (i32.add (local.get $p) (i32.const 1))) (i32.const 63))
+          (i32.const 12)))
+      (i32.or
+        (i32.shl
+          (i32.and (call $rustByte (i32.add (local.get $p) (i32.const 2))) (i32.const 63))
+          (i32.const 6))
+        (i32.and (call $rustByte (i32.add (local.get $p) (i32.const 3))) (i32.const 63)))))
+
+  ;; Classify Unicode symbols that appear in Rattle's embedded AnTT contracts.
+  (func $rattleUnicodeKind (param $cp i32) (result i32)
+    ;; ℕ, ℤ: mathematical integer types
+    (if (i32.or (i32.eq (local.get $cp) (i32.const 0x2115)) (i32.eq (local.get $cp) (i32.const 0x2124)))
+      (then (return (enum.get $Token.type.builtin))))
+    ;; ⊤, ⊥: truth/falsity propositions
+    (if (i32.or (i32.eq (local.get $cp) (i32.const 0x22a4)) (i32.eq (local.get $cp) (i32.const 0x22a5)))
+      (then (return (enum.get $Token.constant))))
+    ;; λ, ∀, ∃: binders/quantifiers
+    (if
+      (i32.or
+        (i32.eq (local.get $cp) (i32.const 0x03bb))
+        (i32.or (i32.eq (local.get $cp) (i32.const 0x2200)) (i32.eq (local.get $cp) (i32.const 0x2203))))
+      (then (return (enum.get $Token.keyword.operator))))
+    ;; « », ⟨ ⟩, ⦃ ⦄: escaped-name and implicit/tuple brackets
+    (if
+      (i32.or
+        (i32.or (i32.eq (local.get $cp) (i32.const 0x00ab)) (i32.eq (local.get $cp) (i32.const 0x00bb)))
+        (i32.or
+          (i32.or (i32.eq (local.get $cp) (i32.const 0x27e8)) (i32.eq (local.get $cp) (i32.const 0x27e9)))
+          (i32.or (i32.eq (local.get $cp) (i32.const 0x2983)) (i32.eq (local.get $cp) (i32.const 0x2984)))))
+      (then (return (enum.get $Token.punctuation.bracket))))
+    ;; ¬ × ← → ↔ ↦ ∙ ∷ ≡ ≢ ≤ ≥ ⊎ ◌: AnTT contract operators
+    (if
+      (i32.or
+        (i32.or (i32.eq (local.get $cp) (i32.const 0x00ac)) (i32.eq (local.get $cp) (i32.const 0x00d7)))
+        (i32.or
+          (i32.or (i32.eq (local.get $cp) (i32.const 0x2190)) (i32.eq (local.get $cp) (i32.const 0x2192)))
+          (i32.or
+            (i32.or (i32.eq (local.get $cp) (i32.const 0x2194)) (i32.eq (local.get $cp) (i32.const 0x21a6)))
+            (i32.or
+              (i32.or (i32.eq (local.get $cp) (i32.const 0x2219)) (i32.eq (local.get $cp) (i32.const 0x2237)))
+              (i32.or
+                (i32.or (i32.eq (local.get $cp) (i32.const 0x2261)) (i32.eq (local.get $cp) (i32.const 0x2262)))
+                (i32.or
+                  (i32.or (i32.eq (local.get $cp) (i32.const 0x2264)) (i32.eq (local.get $cp) (i32.const 0x2265)))
+                  (i32.or (i32.eq (local.get $cp) (i32.const 0x228e)) (i32.eq (local.get $cp) (i32.const 0x25cc)))))))))
+      (then (return (enum.get $Token.operator))))
+    (enum.get $Token.none))
+
+  ;; Scan a Rattle identifier, stopping before Unicode contract symbols (`≡`, `→`, `»`, ...)
+  ;; so adjacent expressions like `«data»` or `x≡y` stay split cleanly.
+  (func $rattleScanIdent
+    (local $c i32)
+    (block $done
+      (loop $scan
+        (br_if $done (i32.ge_u (global.get $ptr) (global.get $end)))
+        (local.set $c (i32.load8_u (global.get $ptr)))
+        (if (i32.ge_u (local.get $c) (i32.const 0x80))
+          (then
+            (br_if $done
+              (i32.ne
+                (call $rattleUnicodeKind (call $rattleCodepoint (global.get $ptr)))
+                (enum.get $Token.none)))
+            (global.set $ptr
+              (call $utf8SpanEnd (i32.add (global.get $ptr) (i32.const 1)) (global.get $end)))
+            (br $scan)))
+        (br_if $done (i32.eqz (call $lexIsIdentContinue (local.get $c))))
+        (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
+        (br $scan))))
 
   ;; `where` is absent on purpose: the table hash sees only the first two
   ;; bytes, the last byte, and the length, which are identical for `while`,
@@ -321,13 +429,24 @@
             (local.set $attr (i32.const 1))
             (br $next)))
 
+        (if (i32.and (global.get $rustRattle) (i32.ge_u (local.get $c) (i32.const 0x80)))
+          (then
+            (local.set $hl (call $rattleUnicodeKind (call $rattleCodepoint (local.get $lhs))))
+            (if (i32.ne (local.get $hl) (enum.get $Token.none))
+              (then
+                (global.set $ptr
+                  (call $utf8SpanEnd (i32.add (local.get $lhs) (i32.const 1)) (global.get $end)))
+                (br $tok)))))
+
         (if (call $lexIsIdentStart (local.get $c))
           (then
             ;; a pending fn head outside its type parameters expects only the
             ;; opening paren; any other identifier here is stale context
             (if (i32.and (global.get $sigFnPend) (i32.eqz (global.get $sigFnAngle)))
               (then (global.set $sigFnPend (i32.const 0))))
-            (call $lexScanIdent)
+            (if (global.get $rustRattle)
+              (then (call $rattleScanIdent))
+              (else (call $lexScanIdent)))
             (local.set $rhs (global.get $ptr))
             (if (local.get $attr)
               (then
@@ -351,6 +470,10 @@
                           (then
                             (local.set $kind
                               (keyword-table.value $cairoWords (local.get $lhs) (local.get $rhs)))))
+                        (if (global.get $rustRattle)
+                          (then
+                            (local.set $kind
+                              (keyword-table.value $rattleWords (local.get $lhs) (local.get $rhs)))))
                         ;; the one word the table cannot hold; the wide load
                         ;; stays inside the input slack, as in the table's
                         ;; own compare
@@ -661,4 +784,5 @@
         (br $next))))
 
   (func-variant $hlCairo $hlRust (global $rustCairo 1))
+  (func-variant $hlRattle $hlRust (global $rustRattle 1))
 )
