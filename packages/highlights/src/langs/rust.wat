@@ -128,6 +128,48 @@
         (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
         (br $scan))))
 
+  ;; Scan a Rattle numeric literal without consuming non-ASCII bytes, so compact
+  ;; contract expressions like `0≤n`, `0≡0→⊤`, or `0x2a_u128≡42` stop at the symbol.
+  (func $rattleScanNumber
+    (local $hex i32)
+    (local $c i32)
+    (local $next i32)
+    (local $prev i32)
+    (local.set $hex
+      (i32.and
+        (i32.lt_u (i32.add (global.get $ptr) (i32.const 1)) (global.get $end))
+        (i32.eq (i32.or (i32.load16_u (global.get $ptr)) (i32.const 0x2000)) (i32.const "0x"))))
+    (block $done
+      (loop $l
+        (br_if $done (i32.ge_u (global.get $ptr) (global.get $end)))
+        (local.set $c (i32.load8_u (global.get $ptr)))
+        (if
+          (i32.and (i32.lt_u (local.get $c) (i32.const 0x80)) (call $lexIsIdentContinue (local.get $c)))
+          (then
+            (local.set $prev (local.get $c))
+            (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
+            (br $l)))
+        (if (i32.eq (local.get $c) (i32.const "."))
+          (then
+            (local.set $next (call $rustByte (i32.add (global.get $ptr) (i32.const 1))))
+            (br_if $done (i32.eqz (call $lexIsDigit (local.get $next))))
+            (local.set $prev (local.get $c))
+            (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
+            (br $l)))
+        (if
+          (i32.and
+            (i32.or (i32.eq (local.get $c) (i32.const "+")) (i32.eq (local.get $c) (i32.const "-")))
+            (i32.or
+              (i32.and
+                (i32.eqz (local.get $hex))
+                (i32.eq (i32.or (local.get $prev) (i32.const 32)) (i32.const "e")))
+              (i32.eq (i32.or (local.get $prev) (i32.const 32)) (i32.const "p"))))
+          (then
+            (local.set $prev (local.get $c))
+            (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
+            (br $l)))
+        (br $done))))
+
   ;; `where` is absent on purpose: the table hash sees only the first two
   ;; bytes, the last byte, and the length, which are identical for `while`,
   ;; so the two words can never share a table and `where` is matched
@@ -386,8 +428,17 @@
             (local.set $p (i32.add (global.get $ptr) (i32.const 1)))
             (block $lifeDone
               (loop $life
-                (br_if $lifeDone
-                  (i32.eqz (call $lexIsIdentContinue (call $rustByte (local.get $p)))))
+                (local.set $pc (call $rustByte (local.get $p)))
+                (if (i32.and (global.get $rustRattle) (i32.ge_u (local.get $pc) (i32.const 0x80)))
+                  (then
+                    (br_if $lifeDone
+                      (i32.ne
+                        (call $rattleUnicodeKind (call $rattleCodepoint (local.get $p)))
+                        (enum.get $Token.none)))
+                    (local.set $p
+                      (call $utf8SpanEnd (i32.add (local.get $p) (i32.const 1)) (global.get $end)))
+                    (br $life)))
+                (br_if $lifeDone (i32.eqz (call $lexIsIdentContinue (local.get $pc))))
                 (local.set $p (i32.add (local.get $p) (i32.const 1)))
                 (br $life)))
             (if
@@ -636,7 +687,10 @@
                   (loop $index
                     (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
                     (br_if $index (call $lexIsDigit (call $rustByte (global.get $ptr)))))))
-              (else (call $lexScanNumber)))
+              (else
+                (if (global.get $rustRattle)
+                  (then (call $rattleScanNumber))
+                  (else (call $lexScanNumber)))))
             (local.set $hl (enum.get $Token.number))
             (br $tok)))
 

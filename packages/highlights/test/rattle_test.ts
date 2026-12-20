@@ -219,6 +219,40 @@ test('rattle: Unicode operators, escaped names, lifetimes, raw strings, and nest
   ]);
 });
 
+test('rattle: compact contract expressions stop numbers and lifetimes at Unicode symbols', () => {
+  expect(
+    tokenKinds('rattle', 'requires { 0≤n × 0≡0→⊤ × 0x2a_u128≡42 × 1.5e-3≤x }')
+  ).toEqual([
+    ['requires', 'keyword'],
+    ['{', 'punctuation.bracket'],
+    ['0', 'number'],
+    ['≤', 'operator'],
+    ['n', 'variable'],
+    ['×', 'operator'],
+    ['0', 'number'],
+    ['≡', 'operator'],
+    ['0', 'number'],
+    ['→', 'operator'],
+    ['⊤', 'constant'],
+    ['×', 'operator'],
+    ['0x2a_u128', 'number'],
+    ['≡', 'operator'],
+    ['42', 'number'],
+    ['×', 'operator'],
+    ['1.5e-3', 'number'],
+    ['≤', 'operator'],
+    ['x', 'variable'],
+    ['}', 'punctuation.bracket'],
+  ]);
+
+  expect(tokenKinds('rattle', "'a→b 'λ'")).toEqual([
+    ["'a", 'label'],
+    ['→', 'operator'],
+    ['b', 'variable'],
+    ["'λ'", 'string'],
+  ]);
+});
+
 test('rattle: rt alias highlights identically and line-fed streaming preserves parity', () => {
   initFullModule();
   expect(
