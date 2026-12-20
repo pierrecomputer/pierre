@@ -210,9 +210,24 @@ test('CUDA words do not change ordinary C++ highlighting', () => {
   ]);
 });
 
-test('Rattle words do not change ordinary Rust highlighting', () => {
+test('Rattle words do not change ordinary Rust or Cairo highlighting', () => {
   expect(
     tokenKinds('rust', 'let requires = ensures + ghost + spec + pin;')
+  ).toEqual([
+    ['let', 'keyword.declaration'],
+    ['requires', 'variable'],
+    ['=', 'operator'],
+    ['ensures', 'variable'],
+    ['+', 'operator'],
+    ['ghost', 'variable'],
+    ['+', 'operator'],
+    ['spec', 'variable'],
+    ['+', 'operator'],
+    ['pin', 'variable'],
+    [';', 'punctuation.delimiter'],
+  ]);
+  expect(
+    tokenKinds('cairo', 'let requires = ensures + ghost + spec + pin;')
   ).toEqual([
     ['let', 'keyword.declaration'],
     ['requires', 'variable'],
