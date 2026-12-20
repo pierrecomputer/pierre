@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { codeToTokens } from '../lib/core';
+import { codeToHtml, codeToTokens } from '../lib/core';
 import { samples } from './_samples';
 import {
   assertLineFedParity,
@@ -79,7 +79,19 @@ test('rattle: contracts, clauses, attributes, and embedded AnTT Unicode symbols'
 test('rattle: ghost, pin, asm fn, final fn, do/finally, i128/u128, and clause keywords', () => {
   expect(
     tokenKinds('rattle', 'ghost { from native.List use get_elem? as item_at };')
-  ).toContainEqual(['ghost', 'keyword']);
+  ).toEqual([
+    ['ghost', 'keyword'],
+    ['{', 'punctuation.bracket'],
+    ['from native', 'variable'],
+    ['.', 'punctuation.delimiter'],
+    ['List', 'property'],
+    ['use', 'keyword.import'],
+    ['get_elem?', 'variable'],
+    ['as', 'keyword.operator'],
+    ['item_at', 'variable'],
+    ['}', 'punctuation.bracket'],
+    [';', 'punctuation.delimiter'],
+  ]);
 
   expect(
     tokenKinds(
@@ -162,13 +174,232 @@ test('rattle: ghost, pin, asm fn, final fn, do/finally, i128/u128, and clause ke
   ]);
 });
 
-test('rattle: Unicode operators, escaped names, lifetimes, raw strings, and nested comments', () => {
+test('rattle: contextual keywords never override valid identifiers, functions, methods, or macros', () => {
+  expect(tokenKinds('rattle', 'fn asm() {}')).toEqual([
+    ['fn', 'keyword.declaration'],
+    ['asm', 'function.definition'],
+    ['() {}', 'punctuation.bracket'],
+  ]);
+
+  expect(tokenKinds('rattle', 'fn pin(x: u8) {}')).toEqual([
+    ['fn', 'keyword.declaration'],
+    ['pin', 'function.definition'],
+    ['(', 'punctuation.bracket'],
+    ['x', 'variable.parameter'],
+    [':', 'punctuation.delimiter'],
+    ['u8', 'type.builtin'],
+    [') {}', 'punctuation.bracket'],
+  ]);
+
+  expect(tokenKinds('rattle', 'fn pinned(pin x: u8) {}')).toEqual([
+    ['fn', 'keyword.declaration'],
+    ['pinned', 'function.definition'],
+    ['(', 'punctuation.bracket'],
+    ['pin', 'keyword'],
+    ['x', 'variable.parameter'],
+    [':', 'punctuation.delimiter'],
+    ['u8', 'type.builtin'],
+    [') {}', 'punctuation.bracket'],
+  ]);
+
+  expect(
+    tokenKinds(
+      'rattle',
+      'let spec = 1; let always = true; let finally = 2; self.pin(x); Box::pin(x); pin!(x); t.spec;'
+    )
+  ).toEqual([
+    ['let', 'keyword.declaration'],
+    ['spec', 'variable'],
+    ['=', 'operator'],
+    ['1', 'number'],
+    [';', 'punctuation.delimiter'],
+    ['let', 'keyword.declaration'],
+    ['always', 'variable'],
+    ['=', 'operator'],
+    ['true', 'boolean'],
+    [';', 'punctuation.delimiter'],
+    ['let', 'keyword.declaration'],
+    ['finally', 'variable'],
+    ['=', 'operator'],
+    ['2', 'number'],
+    [';', 'punctuation.delimiter'],
+    ['self', 'variable.special'],
+    ['.', 'punctuation.delimiter'],
+    ['pin', 'function.method'],
+    ['(', 'punctuation.bracket'],
+    ['x', 'variable'],
+    [')', 'punctuation.bracket'],
+    [';', 'punctuation.delimiter'],
+    ['Box', 'type'],
+    ['::', 'punctuation.delimiter'],
+    ['pin', 'function'],
+    ['(', 'punctuation.bracket'],
+    ['x', 'variable'],
+    [')', 'punctuation.bracket'],
+    [';', 'punctuation.delimiter'],
+    ['pin', 'function'],
+    ['!', 'operator'],
+    ['(', 'punctuation.bracket'],
+    ['x', 'variable'],
+    [')', 'punctuation.bracket'],
+    [';', 'punctuation.delimiter'],
+    ['t', 'variable'],
+    ['.', 'punctuation.delimiter'],
+    ['spec', 'property'],
+    [';', 'punctuation.delimiter'],
+  ]);
+});
+
+test('rattle: embedded AnTT comments and primed identifiers do not corrupt following code', () => {
+  const blockComment =
+    'fn f() ensures { ⊤ {- " } {- nested -} -} } {}\nfn next() {}';
+  expect(tokenKinds('rattle', blockComment)).toEqual([
+    ['fn', 'keyword.declaration'],
+    ['f', 'function.definition'],
+    ['()', 'punctuation.bracket'],
+    ['ensures', 'keyword'],
+    ['{', 'punctuation.bracket'],
+    ['⊤', 'constant'],
+    ['{- " } {- nested -} -}', 'comment'],
+    ['} {}', 'punctuation.bracket'],
+    ['fn', 'keyword.declaration'],
+    ['next', 'function.definition'],
+    ['() {}', 'punctuation.bracket'],
+  ]);
+  assertLineFedParity('rattle', blockComment);
+
+  const lineComment = 'fn f() ensures {\n  ⊤ -- " }\n} {}\nfn next() {}';
+  expect(tokenKinds('rattle', lineComment)).toEqual([
+    ['fn', 'keyword.declaration'],
+    ['f', 'function.definition'],
+    ['()', 'punctuation.bracket'],
+    ['ensures', 'keyword'],
+    ['{', 'punctuation.bracket'],
+    ['⊤', 'constant'],
+    ['-- " }', 'comment'],
+    ['} {}', 'punctuation.bracket'],
+    ['fn', 'keyword.declaration'],
+    ['next', 'function.definition'],
+    ['() {}', 'punctuation.bracket'],
+  ]);
+  assertLineFedParity('rattle', lineComment);
+
+  // Outside embedded AnTT blocks, `{-1}` is a normal block returning -1, not a comment.
+  expect(tokenKinds('rattle', 'fn f() -> i32 {-1}')).toEqual([
+    ['fn', 'keyword.declaration'],
+    ['f', 'function.definition'],
+    ['()', 'punctuation.bracket'],
+    ['->', 'operator'],
+    ['i32', 'type.builtin'],
+    ['{', 'punctuation.bracket'],
+    ['-', 'operator'],
+    ['1', 'number'],
+    ['}', 'punctuation.bracket'],
+  ]);
+
+  // Primed identifiers and closed byte literals inside AnTT clauses (`expressions.rt:198-210`).
+  expect(tokenKinds('rattle', "requires { x' ≡ x }")).toEqual([
+    ['requires', 'keyword'],
+    ['{', 'punctuation.bracket'],
+    ["x'", 'variable'],
+    ['≡', 'operator'],
+    ['x', 'variable'],
+    ['}', 'punctuation.bracket'],
+  ]);
+
+  expect(tokenKinds('rattle', "prove! { x' ≡ b'}' } *a = 1")).toEqual([
+    ['prove', 'function'],
+    ['!', 'operator'],
+    ['{', 'punctuation.bracket'],
+    ["x'", 'variable'],
+    ['≡', 'operator'],
+    ["b'}'", 'string'],
+    ['}', 'punctuation.bracket'],
+    ['*', 'operator'],
+    ['a', 'variable'],
+    ['=', 'operator'],
+    ['1', 'number'],
+  ]);
+
+  expect(tokenKinds('rattle', "prove! {\n b' -- }\n } *a = 1")).toEqual([
+    ['prove', 'function'],
+    ['!', 'operator'],
+    ['{', 'punctuation.bracket'],
+    ["b'", 'variable'],
+    ['-- }', 'comment'],
+    ['}', 'punctuation.bracket'],
+    ['*', 'operator'],
+    ['a', 'variable'],
+    ['=', 'operator'],
+    ['1', 'number'],
+  ]);
+});
+
+test('rattle: signed operators, lambda binders, escaped names, and additional AnTT operators', () => {
+  expect(
+    tokenKinds(
+      'rattle',
+      'requires { x <ℤ pos 100 × y ≤ℤ z }\nensures { result ≡ x +ℤ pos 1 -ℤ pos 2 *ℤ pos 3 }'
+    )
+  ).toEqual([
+    ['requires', 'keyword'],
+    ['{', 'punctuation.bracket'],
+    ['x', 'variable'],
+    ['<ℤ', 'operator'],
+    ['pos', 'variable'],
+    ['100', 'number'],
+    ['×', 'operator'],
+    ['y', 'variable'],
+    ['≤ℤ', 'operator'],
+    ['z', 'variable'],
+    ['}', 'punctuation.bracket'],
+    ['ensures', 'keyword'],
+    ['{', 'punctuation.bracket'],
+    ['result', 'variable'],
+    ['≡', 'operator'],
+    ['x', 'variable'],
+    ['+ℤ', 'operator'],
+    ['pos', 'variable'],
+    ['1', 'number'],
+    ['-ℤ', 'operator'],
+    ['pos', 'variable'],
+    ['2', 'number'],
+    ['*ℤ', 'operator'],
+    ['pos', 'variable'],
+    ['3', 'number'],
+    ['}', 'punctuation.bracket'],
+  ]);
+
+  expect(
+    tokenKinds(
+      'rattle',
+      'ensures { λ it. it ≡ items.now × «use» ∈ first self ⨾ skip }'
+    )
+  ).toEqual([
+    ['ensures', 'keyword'],
+    ['{', 'punctuation.bracket'],
+    ['λ', 'keyword.operator'],
+    ['it', 'variable'],
+    ['.', 'punctuation.delimiter'],
+    ['it', 'variable'],
+    ['≡', 'operator'],
+    ['items', 'variable'],
+    ['.', 'punctuation.delimiter'],
+    ['now', 'property'],
+    ['×', 'operator'],
+    ['«use»', 'variable'],
+    ['∈', 'operator'],
+    ['first', 'variable'],
+    ['self', 'variable.special'],
+    ['⨾', 'operator'],
+    ['skip', 'variable'],
+    ['}', 'punctuation.bracket'],
+  ]);
+
   expect(
     tokenKinds('rattle', '«data» ≤ ℤ × ¬(a ⊎ b ↔ c ↦ d ∷ e ∙ f ◌ g)')
   ).toEqual([
-    ['«', 'punctuation.bracket'],
-    ['data', 'variable'],
-    ['»', 'punctuation.bracket'],
+    ['«data»', 'variable'],
     ['≤', 'operator'],
     ['ℤ', 'type.builtin'],
     ['× ¬', 'operator'],
@@ -219,7 +450,51 @@ test('rattle: Unicode operators, escaped names, lifetimes, raw strings, and nest
   ]);
 });
 
-test('rattle: compact contract expressions stop numbers and lifetimes at Unicode symbols', () => {
+test('rattle: numbers handle suffix arithmetic, trailing dots, and compact Unicode operators', () => {
+  expect(
+    tokenKinds(
+      'rattle',
+      'let count = 1usize+len; let rem = 5isize-2; let f = 1.; let r = 1..2; let m = 1.max(2);'
+    )
+  ).toEqual([
+    ['let', 'keyword.declaration'],
+    ['count', 'variable'],
+    ['=', 'operator'],
+    ['1usize', 'number'],
+    ['+', 'operator'],
+    ['len', 'variable'],
+    [';', 'punctuation.delimiter'],
+    ['let', 'keyword.declaration'],
+    ['rem', 'variable'],
+    ['=', 'operator'],
+    ['5isize', 'number'],
+    ['-', 'operator'],
+    ['2', 'number'],
+    [';', 'punctuation.delimiter'],
+    ['let', 'keyword.declaration'],
+    ['f', 'variable'],
+    ['=', 'operator'],
+    ['1.', 'number'],
+    [';', 'punctuation.delimiter'],
+    ['let', 'keyword.declaration'],
+    ['r', 'variable'],
+    ['=', 'operator'],
+    ['1', 'number'],
+    ['..', 'operator'],
+    ['2', 'number'],
+    [';', 'punctuation.delimiter'],
+    ['let', 'keyword.declaration'],
+    ['m', 'variable'],
+    ['=', 'operator'],
+    ['1', 'number'],
+    ['.', 'punctuation.delimiter'],
+    ['max', 'function.method'],
+    ['(', 'punctuation.bracket'],
+    ['2', 'number'],
+    [')', 'punctuation.bracket'],
+    [';', 'punctuation.delimiter'],
+  ]);
+
   expect(
     tokenKinds('rattle', 'requires { 0≤n × 0≡0→⊤ × 0x2a_u128≡42 × 1.5e-3≤x }')
   ).toEqual([
@@ -253,6 +528,29 @@ test('rattle: compact contract expressions stop numbers and lifetimes at Unicode
   ]);
 });
 
+test('rattle: malformed UTF-8 bytes do not manufacture Unicode symbols', () => {
+  initFullModule();
+  const dec = new TextDecoder();
+  // [0xce, 0x3b] has lead byte of `λ` followed by ASCII `;` (not a continuation byte).
+  const badLambda = new Uint8Array([0xce, 0x3b]);
+  const badGuillemet = new Uint8Array([0xc2, 0x2b]);
+  const htmlLambda = dec.decode(
+    codeToHtml(badLambda, { lang: 'rattle', theme: distinctTheme })
+  );
+  const htmlGuillemet = dec.decode(
+    codeToHtml(badGuillemet, { lang: 'rattle', theme: distinctTheme })
+  );
+  // Semicolon and plus must remain separate delimiter/operator tokens, not folded into `λ` or `«`.
+  expect(htmlLambda).toContain('>;</span>');
+  expect(htmlGuillemet).toContain('>+</span>');
+  // Valid `λ` color must not be assigned to malformed [0xce, 0x3b].
+  const validLambdaColor = codeToTokens('λ', {
+    lang: 'rattle',
+    theme: distinctTheme,
+  }).tokens[0][0].color;
+  expect(htmlLambda).not.toContain(validLambdaColor!);
+});
+
 test('rattle: rt alias highlights identically and line-fed streaming preserves parity', () => {
   initFullModule();
   expect(
@@ -261,15 +559,33 @@ test('rattle: rt alias highlights identically and line-fed streaming preserves p
     codeToTokens(samples.rattle.code, { lang: 'rattle', theme: distinctTheme })
   );
   assertLineFedParity('rattle', samples.rattle.code);
+  assertLineFedParity(
+    'rattle',
+    'fn f() ensures {\n  {- multiline\n     {- nested -}\n     comment with " and } -}\n  x\' ≡ 0\n} {}\n'
+  );
 });
 
 test('rattle: malformed and random input remains total, balanced, and lossless', () => {
   const lexer = loadLang('rust', '$hlRattle');
   const rand = makeRand(0x52a7);
   const alphabet = Array.from(
-    'abcXYZ09_!? /\\"\'`\n\r\t{}[]().,:;+-*=<>&|#@ℕℤ⊤⊥λ≡≢→≤≥×⊎¬«»😀'
+    'abcXYZ09_!? /\\"\'`\n\r\t{}[]().,:;+-*=<>&|#@ℕℤ⊤⊥λ≡≢→≤≥×⊎¬∈⨾«»😀'
   );
-  for (const code of ['', '/*', 'r#', 'r#"', "'", '"\\', '#', '#[', '«', '≡']) {
+  for (const code of [
+    '',
+    '/*',
+    '{-',
+    'r#',
+    'r#"',
+    "'",
+    '"\\',
+    '#',
+    '#[',
+    '«',
+    '≡',
+    'requires { {- "',
+    'ensures { -- "',
+  ]) {
     checkInvariants(lexer.hl, code);
   }
   for (let n = 0; n < 160; n++) {
