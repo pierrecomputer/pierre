@@ -37,12 +37,16 @@ interface ParsedHunkHeader {
   hunkContext?: string;
 }
 
+// Ignore legacy arguments that don't match their declared types at runtime.
 function patchOptions(
   options: ParsePatchOptions | string | undefined,
   throwOnError?: boolean
 ): ParsePatchOptions {
   if (typeof options === 'object' && options != null) return options;
-  return { cacheKeyPrefix: options, throwOnError };
+  return {
+    cacheKeyPrefix: typeof options === 'string' ? options : undefined,
+    throwOnError: throwOnError === true,
+  };
 }
 
 /** @deprecated Pass an options object instead of positional arguments. */

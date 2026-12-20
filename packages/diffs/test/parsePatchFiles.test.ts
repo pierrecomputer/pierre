@@ -74,6 +74,19 @@ describe.each([
     }
   );
 
+  test('ignores the index and array passed by Array.map', () => {
+    const parseOne: (data: string) => ReturnType<typeof parse> = parse;
+    const patches = [createFilePatch('file.txt'), malformedPatch];
+    const consoleError = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(patches.map(parseOne)).toEqual(
+        patches.map((patch) => parse(patch))
+      );
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
   test.each([undefined, '', 'patch-prefix'])(
     'derives file keys from cache prefix %j',
     (cacheKeyPrefix) => {
