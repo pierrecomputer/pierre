@@ -186,9 +186,9 @@ prerelease number while on a beta track.
 - [ ] `CI= moonx trees:publish --ignore-ci-checks -- --dry-run --tag=latest`
       reviewed (both internal path-store dependencies and release-only scripts
       should disappear from `package.json`)
-- [ ] React 18.3.1 consumer smoke test passed (all six entry points, neither
+- [ ] React 18.3.1 consumer smoke test passed (all seven entry points, neither
       internal path-store package in `node_modules`)
-- [ ] React 19 consumer smoke test passed (all six entry points, neither
+- [ ] React 19 consumer smoke test passed (all seven entry points, neither
       internal path-store package in `node_modules`)
 - [ ] stable version published with `--tag=latest --release-branch=main`
 - [ ] npm version and `latest` dist-tag verified
