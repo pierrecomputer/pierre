@@ -26,6 +26,7 @@ Install `react` and `react-dom` when the app uses the React entry.
 | `@pierre/trees`                | [Core API](references/api-core.md)                                   |
 | `@pierre/trees/input`          | [Input helpers](references/api-core.md#runtime-values)               |
 | `@pierre/trees/wasm`           | [Optional engine](references/api-core.md#async-listings-and-engines) |
+| `@pierre/trees/worker`         | [Worker API](references/api-core.md#experimental-worker-loading)     |
 | `@pierre/trees/react`          | [React API](references/api-react.md)                                 |
 | `@pierre/trees/ssr`            | [SSR API](references/api-ssr.md)                                     |
 | `@pierre/trees/web-components` | [Web components API](references/api-web-components.md)               |
@@ -34,6 +35,7 @@ Install `react` and `react-dom` when the app uses the React entry.
 
 | Task                                                    | Recipe                                                              |
 | ------------------------------------------------------- | ------------------------------------------------------------------- |
+| Choose input, pin roots, or configure sticky folders    | [Options](references/api-core.md#choosing-options)                  |
 | Stream paths, load pages, or refresh a folder           | [Async listings](references/api-core.md#async-listings-and-engines) |
 | Render and update a tree in React                       | [Use React](references/recipe-react.md)                             |
 | Render and update a tree without React                  | [Use vanilla JavaScript](references/recipe-vanilla.md)              |

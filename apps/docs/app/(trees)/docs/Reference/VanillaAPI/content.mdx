@@ -3,23 +3,10 @@
 The vanilla runtime lives at the package root, `@pierre/trees`.
 `new FileTree(...)` is the runtime entry point and the imperative model surface.
 
-#### Class-first story
-
-Start with `new FileTree(options)`. Then mount the instance.
-
 <DocsCodeExample {...VANILLA_API_EXAMPLE} />
 
-For shared option meanings, read
-[Shared concepts](#shared-concepts-shared-option-groups).
-
-#### Constructor surface
-
-`new FileTree(options)`:
-
-- accepts the shared options surface
-- creates the model one time
-- expects later updates through model methods; do not rebuild option objects for
-  every render
+See [shared options](#shared-concepts-shared-option-groups) for constructor
+settings. The model returned by `useFileTree` exposes the same methods.
 
 #### Mounting and lifecycle
 
@@ -63,8 +50,13 @@ Common read methods are:
 - `getSearchValue()`
 - `getSearchMatchingPaths()`
 
-These reads stay path-oriented and model-oriented. They do not ask you to infer
-the tree state from DOM order.
+`getVisibleRows(start, end)` takes inclusive indexes. Each `FileTreeVisibleRow`
+has a `path`, `name`, `kind`, `index`, `depth` and `ancestorPaths`. Inspect
+`isSelected`, `isFocused`, `isExpanded` and `hasChildren` for row state.
+`isFlattened` marks a combined row. Its `flattenedSegments` give each folder's
+`name`, `path` and `isTerminal` flag. `loadState` is absent for files and fully
+loaded folders. `level`, `posInSet` and `setSize` describe the row's place in
+the accessible tree.
 
 #### Saving folder expansion
 
@@ -84,6 +76,28 @@ For frequent updates, track individual changes in the callback.
 While a search query is non-empty, folder toggles are temporary. The callback
 stays silent and both methods operate on the expansion to restore when the query
 clears. Closing search also reveals ancestors of selected items.
+
+To remember folders between visits, save the list before leaving a project and
+restore it after mounting the same project. For example, in the browser with a
+project-specific storage key, call these functions on exit and entry.
+
+```ts
+function saveFolders(key: string) {
+  localStorage.setItem(key, JSON.stringify(model.getExpandedPaths()));
+}
+
+function restoreFolders(key: string) {
+  const saved = localStorage.getItem(key);
+  if (saved === null) return;
+  const paths: unknown = JSON.parse(saved);
+  if (Array.isArray(paths) && paths.every((p) => typeof p === 'string')) {
+    model.setExpandedPaths(paths);
+  }
+}
+```
+
+For lazy trees, connect [the loader](#vanilla-api-fetching-on-expand) before
+restoring. Handle storage or parsing failures as a missing preference.
 
 #### Loading a folder in pages
 
@@ -225,6 +239,9 @@ before restarting.
 
 #### Experimental compact snapshots
 
+The compact loading, preview and lookup APIs below are experimental. They
+require a build newer than 1.4.0.
+
 [`model.loadCompactPaths(source, options)`](#load-a-tree-in-a-worker-experimental)
 builds a replacement index while the current Wasm tree stays usable. Start from
 a fully loaded preview of at most 8,192 nodes in default order. Custom sort,
@@ -364,31 +381,31 @@ the loader first and clear any active search.
 
 `getItem(path)` returns a file handle, a directory handle, or `null`.
 
-Shared handle actions:
+Use `getPath()`, `isDirectory()`, `isFocused()` and `isSelected()` to inspect
+either kind. Call `focus()`, `select()`, `toggleSelect()` or `deselect()` to
+change it. Directory handles also offer `isExpanded()`, `expand()`, `collapse()`
+and `toggle()`.
 
-- `getPath()`
-- `focus()`
-- `select()`
-- `toggleSelect()`
-- `deselect()`
+```ts
+const item = model.getItem('src/');
+if (item && 'expand' in item && !item.isExpanded()) item.expand();
+```
 
-Directory-only actions:
-
-- `expand()`
-- `collapse()`
-- `toggle()`
+Look the item up again after moving or replacing its path.
 
 #### Write and control APIs
 
 Focus and selection control:
 
-- `focusPath(path)`
+- `focusPath(path)` focuses the row or falls back to a visible ancestor
 - `focusNearestPath(path | null)`
 - `focusFirstItem()` / `focusLastItem()`
 - `focusNextItem()` / `focusPreviousItem()`
 - `focusParentItem()`
 - `scrollToPath(path, { offset: 'top' | 'center' | 'nearest', focus?: boolean })`
-- `startRenaming(path?)`
+- `startRenaming(path?, options?)` returns whether rename started. Omit the path
+  to use the focused row.
+  [Use `removeIfCanceled` for new items](#rename-drag-and-trigger-item-actions-rename-items-in-place).
 - item-handle selection and focus methods
 
 `scrollToPath(...)` scrolls to an existing visible row without moving DOM focus.
@@ -402,22 +419,45 @@ indexes and returns path-first row metadata for building custom navigation.
 
 Search control:
 
-- `setSearch(value)`
+- `setSearch(value)` accepts a string or `null` to close
 - `openSearch(initialValue?)`
 - `closeSearch()`
 - `focusNextSearchMatch()`
 - `focusPreviousSearchMatch()`
 
-Data and mutation control:
+#### Editing paths
 
-- `add(path)`
-- `remove(path, options?)`
-- `move(fromPath, toPath, options?)`
-- `batch(operations)`
-- `resetPaths(paths, options?)` or `resetPaths({ preparedInput, ...options })`
-- `onMutation(type, handler)`
+Use `add(path)`, `move(from, to, options?)` and `remove(path, options?)` for
+individual changes. To apply a set of filesystem changes together, pass
+`batch(operations)` an array of `FileTreeBatchOperation` objects.
 
-Runtime reconfiguration helpers:
+```ts
+import { FileTree } from '@pierre/trees';
+
+const model = new FileTree({ paths: ['src/old.ts', 'build/app.js'] });
+model.batch([
+  { type: 'add', path: 'src/new.ts' },
+  { type: 'move', from: 'src/old.ts', to: 'src/main.ts', collision: 'skip' },
+  { type: 'remove', path: 'build/', recursive: true },
+]);
+```
+
+Removal of a nonempty folder throws unless you pass `{ recursive: true }`. When
+the move destination exists, `collision` controls the outcome.
+
+| Value               | Result                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------ |
+| `'error'` (default) | Throw and leave the destination in place.                                                  |
+| `'skip'`            | Leave both entries in place.                                                               |
+| `'replace'`         | Replace a file with a file or an empty directory with a directory. Other collisions throw. |
+
+For a fresh listing, call `resetPaths(paths, options?)` or
+`resetPaths({ preparedInput, ...options })`. Both accept `initialExpandedPaths`
+and `unloadedDirectories`. Reset retains the active search and selections whose
+paths still exist. To refresh just one folder, use
+[`replaceChildren`](#vanilla-api-refreshing-a-folder).
+
+#### Updating the view
 
 - `setComposition(composition?)`
 - `setGitStatus(gitStatus?)`
@@ -432,41 +472,49 @@ default from `DEFAULT_FILE_TREE_LABELS`.
 
 #### Subscriptions and external systems
 
-Use `subscribe(listener)` when any tree change must refresh a derived snapshot.
-Use `onMutation(...)` when add, remove, move, reset, or batch intent matters.
+Use `subscribe(listener)` to recompute state such as a selection count. Use
+`onMutation(type, handler)` for edits. Both return an unsubscribe function.
+`'*'` listens to all mutation types. A batch arrives as one event with nested
+`events`, so a listener for `'move'` alone misses moves inside batches.
 
-This separation keeps model subscriptions for state reads. It keeps mutation
-events for semantic side effects.
+```ts
+const unsubscribe = model.onMutation('*', (event) => {
+  const changes = event.operation === 'batch' ? event.events : [event];
+  for (const change of changes) {
+    if (change.operation === 'move') console.log(change.from, change.to);
+  }
+});
+// Call unsubscribe() when the observer is no longer needed.
+```
+
+| `operation` | Additional fields                                        |
+| ----------- | -------------------------------------------------------- |
+| `add`       | `path`                                                   |
+| `remove`    | `path`, `recursive`                                      |
+| `move`      | `from`, `to`                                             |
+| `reset`     | `pathCountBefore`, `pathCountAfter`, `usedPreparedInput` |
+| `batch`     | `events` in operation order                              |
+
+Each event reports whether stored data changed (`canonicalChanged`), whether the
+visible tree changed (`projectionChanged`) and the change in visible row count
+(`visibleCountDelta`, or `null` when unknown).
 
 #### Composition surface
 
-The composition surface covers:
-
-- header composition
-- context-menu composition
-- runtime updates through `setComposition(...)`
-
-Read
-[Rename, drag, and trigger item actions](#rename-drag-and-trigger-item-actions)
-for workflow-level guidance.
+Pass `composition.header.html` for trusted static markup, including vanilla SSR,
+or `composition.header.render` to return an element on the client. For
+[context menus](#rename-drag-and-trigger-item-actions-add-a-context-menu-as-an-optional-command-surface),
+supply `composition.contextMenu`. Use `getComposition()` and `setComposition()`
+to read and replace the configuration.
 
 #### Hydration boundary
 
-This page names only the vanilla hydration entry point: If you're replacing your
-own interactive preview, use `model.restoreSelection(paths, anchor)` to restore
-selection and its Shift-click anchor, then call `model.focusPath(path)` for the
-focused item. Pass `preview: { scrollTop, hasFocus }` to `render()` on first
-mount. Supply the native scroll offset and whether the preview had DOM focus.
-Trees keeps pointer targets active during scrolling and can mount the focused
-row outside the viewport. Restore DOM focus yourself if the preview had it.
-Ordinary compact loads on an already mounted tree need none of these steps.
-
-`hydrate({ fileTreeContainer })`. The full server-preload-first contract is in
-[SSR API](#ssr-api).
+Call `hydrate({ fileTreeContainer })` to attach the model to
+[server-rendered markup](#ssr-api). If you built your own interactive preview,
+see [adopting its state](#vanilla-api-adopt-a-custom-preview-experimental).
+Normal compact loads on an already mounted tree need no handoff.
 
 #### Appearance boundary
 
-This page names the runtime touchpoints such as `getFileTreeContainer()`,
-`setGitStatus(...)`, and `setIcons(...)`. For styling variables, theme helpers,
-and `unsafeCSS`, read [Styling and theming](#styling-and-theming). For icon
-remaps and icon-set lookup, read [Icons](#icons).
+Use `getFileTreeContainer()` to [style the host](#styling-and-theming) and
+`setIcons()` to change [icon sets and remaps](#icons) after mount.

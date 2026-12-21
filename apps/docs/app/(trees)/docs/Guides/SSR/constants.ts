@@ -15,7 +15,9 @@ const payload = preloadFileTree({
 
 export const SSR_GUIDE_REACT_HYDRATION = docsCodeSnippet(
   'project-tree-client.tsx',
-  `import { FileTree, useFileTree } from '@pierre/trees/react';
+  `'use client';
+
+import { FileTree, useFileTree } from '@pierre/trees/react';
 import type { FileTreePreparedInput } from '@pierre/trees';
 import type { FileTreeSsrPayload } from '@pierre/trees/ssr';
 
@@ -34,7 +36,9 @@ export function ProjectTreeClient({
     initialVisibleRowCount: 11,
   });
 
-  return <FileTree model={model} preloadedData={preloadedData} />;
+  return (
+    <FileTree model={model} preloadedData={preloadedData} style={{ height: 330 }} />
+  );
 }`
 );
 

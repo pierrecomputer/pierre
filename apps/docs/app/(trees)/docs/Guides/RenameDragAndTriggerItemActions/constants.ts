@@ -15,7 +15,10 @@ export const RENAME_DRAG_RENAME = docsCodeSnippet(
   },
 });
 
-model.startRenaming('src/index.ts');`
+// Attach this to a button or menu item.
+function renameFile() {
+  model.startRenaming('src/index.ts');
+}`
 );
 
 export const RENAME_DRAG_DRAG_AND_DROP = docsCodeSnippet(

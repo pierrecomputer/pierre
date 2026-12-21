@@ -7,8 +7,10 @@ This reference lists every export from `@pierre/trees` and every public
 
 - [Runtime values](#runtime-values)
 - [`FileTree` members](#filetree-members)
+- [Choosing options](#choosing-options)
 - [Configuration and state types](#configuration-and-state-types)
 - [Async listings and engines](#async-listings-and-engines)
+- [Experimental worker loading](#experimental-worker-loading)
 - [Mutation types](#mutation-types)
 - [Interaction types](#interaction-types)
 - [Presentation types](#presentation-types)
@@ -50,6 +52,9 @@ For workers or servers, import the comparator and the four input helpers from
 | `focusFirstItem()`, `focusLastItem()`                         | Moves focus to an end of the committed range.               |
 | `focusNextItem()`, `focusPreviousItem()`, `focusParentItem()` | Moves focus relative to the current row.                    |
 | `getExpandedPaths()`, `setExpandedPaths(paths)`               | Reads or replaces the expansion state.                      |
+| `loadCompactPaths(source, options)`                           | Builds a compact Wasm index (experimental).                 |
+| `findFirstFile(query, signal)`                                | Finds the first file in Wasm tree order (experimental).     |
+| `restoreSelection(paths, anchor)`                             | Restores selection and the range anchor (experimental).     |
 | `streamPaths(source, options?)`                               | Appends an ordered listing in cancellable batches.          |
 | `loadOnExpand(loader)`                                        | Fetches pages for open unloaded directories.                |
 | `markDirectoryUnloaded(path)`                                 | Marks a known empty folder for later loading.               |
@@ -86,6 +91,44 @@ For workers or servers, import the comparator and the four input helpers from
 | `applyGitStatusPatch(patch)`                                  | Applies a partial git status update.                        |
 | `setIcons(icons?)`                                            | Replaces the icon configuration.                            |
 | `setComposition(composition?)`                                | Replaces header and context-menu configuration.             |
+
+## Choosing options
+
+Use these settings with `new FileTree`, `useFileTree` or `preloadFileTree`. See
+[all options](https://trees.software/docs#shared-concepts-shared-option-groups).
+
+- For small lists pass `paths`. For a large unsorted list pass `preparedInput`
+  from `prepareFileTreeInput`. Use `preparePresortedFileTreeInput` only for
+  known tree order. It trusts the input. Raw `paths` with `presorted: true`
+  check order and throw on unsorted input, including on reset.
+- Use `rootOrder: ['src', 'README.md']` to pin exact top-level names without
+  slashes. Keep the original unpinned order in prepared and streamed data. Pins
+  survive resets and work with Wasm. A custom `sort` requires JavaScript and
+  disables `streamPaths`. Use the same comparator for preparation and
+  construction. `compareFileTreeEntries` supplies the default ordering.
+- Set `initialExpansion` to `'closed'`, `'open'` or a depth. Supply
+  `initialExpandedPaths` and `initialSelectedPaths` to restore specific paths.
+  Set `flattenEmptyDirectories: false` to split single-child chains.
+  `stickyFolders: true` pins visible ancestors during scrolling.
+- Use `search: true` for the built-in field. For a custom field leave it off,
+  call `setSearch(query || null)` and observe `onSearchChange`. Use
+  `initialSearchQuery` for an initial filter. `fileTreeSearchMode` defaults to
+  `'hide-non-matches'` and also accepts `'collapse-non-matches'` and
+  `'expand-matches'`. `searchFakeFocus` draws a demo ring only.
+- Subscribe to `onSelectionChange` or inspect a `getItem(path)` handle with
+  `isDirectory()`, `isSelected()`, `isFocused()` or directory-only
+  `isExpanded()`. Open parents before `scrollToPath`. Clear any search hiding
+  the item.
+- Use a stable `id` and matching settings when hydrating. Give the host a
+  height. `initialVisibleRowCount` budgets the first render and `overscan`
+  extends the rendered window. `density` presets set height and spacing. Numeric
+  density changes spacing alone. Set `itemHeight` for custom heights.
+- Keep extensions visible with `nameTruncationPriority: 'end'` (default) or
+  preserve the start with `'start'`. `flattenedSegmentsTruncation` accepts
+  `'per-segment'` (default), `'keep-last'` or `'end'`.
+- Use `getRowAttributes` and `unsafeCSS` for row styling. Use
+  `renderRowDecoration` for badges and `gitStatus` for repository state. See
+  [the interaction recipe](recipe-interactions.md).
 
 ## Configuration and state types
 
@@ -152,7 +195,41 @@ is selected at construction or reset. Both engines commit streamed paths on the
 model's thread. `FileTreePathBytes` is the transferable payload for a complete
 presorted listing.
 
+## Experimental worker loading
+
+Check the installed package first. Trees 1.4.0 does not include
+`@pierre/trees/worker` or these experimental methods. Prefer `streamPaths` for
+incremental updates. For a full snapshot, follow the
+[worker example and format](https://trees.software/docs#load-a-tree-in-a-worker-experimental).
+
+- Use `loadCompactPaths(source, options)` with a nonempty, fully loaded Wasm
+  preview up to 8,192 nodes. The snapshot must include that prefix. Omit
+  `rootOrder`, custom sorting and connected folder loaders.
+- `FileTreeCompactSource` takes `{ signal }` and yields uncompressed byte
+  chunks. `FileTreeCompactOptions` specifies `version: 1`, `nodeCount`,
+  `pathCount`, optional `estimatedVisibleRowCount` and optional
+  `worker: { create, input }`. Create a new trusted worker from the same build.
+  In it, use `self.onmessage = compactWorker(readBytes)` from
+  `@pierre/trees/worker`. Without shared memory, the ordinary source runs on the
+  main thread. Check `run.done` for errors. A failed load retains the preview.
+- `await model.findFirstFile(query, signal)` searches the available Wasm index,
+  including closed folders. It returns a path or `null` and can reject on edits
+  or cancellation.
+- Only for a custom interactive preview, call `restoreSelection(paths, anchor)`
+  and `focusPath(path)` before
+  `render({ fileTreeContainer, preview: { scrollTop, hasFocus } })`. Restore DOM
+  focus separately if the preview owned it.
+
 ## Mutation types
+
+`remove(path, { recursive: true })` deletes a nonempty directory.
+`move(from, to, { collision })` defaults to `'error'`. `'skip'` preserves both
+paths. `'replace'` requires a destination of the same kind and refuses nonempty
+directories. For `batch`, use `{ type: 'add', path }`,
+`{ type: 'remove', path, recursive }` or
+`{ type: 'move', from, to, collision }`. `onMutation('*', listener)` returns an
+unsubscribe function. Inspect `event.operation` and process `event.events` for a
+batch.
 
 | Export                              | Purpose                                                        |
 | ----------------------------------- | -------------------------------------------------------------- |

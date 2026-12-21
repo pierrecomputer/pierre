@@ -6,7 +6,7 @@ export const REACT_API_EXAMPLE = docsCodeSnippet(
 
 export function ProjectTree({ paths }: { paths: readonly string[] }) {
   const { model } = useFileTree({ paths, search: true });
-  return <FileTree model={model} />;
+  return <FileTree model={model} style={{ height: 320 }} />;
 }`
 );
 

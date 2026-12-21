@@ -79,6 +79,25 @@ focus leaves the field. Escape or `tree.closeSearch()` ends the session. Use
 `labels.searchAriaLabel` for the input's accessible name and
 `labels.folderLoading` and `labels.folderLoadError` for folder status text.
 
+For an external search box, leave `search` off. Call
+`tree.setSearch(input.value || null)` on input. The model filters without moving
+focus to a built-in field. See
+[keyboard shortcuts](https://trees.software/docs#navigate-selection-focus-and-search-keyboard-shortcuts)
+for the built-in controls.
+
+Use `stickyFolders: true` to keep ancestor rows visible while scrolling. Expand
+the parents before selecting or scrolling to a nested file.
+[Reveal a file](https://trees.software/docs#navigate-selection-focus-and-search-reveal-a-selected-file)
+
+## Editing paths
+
+Use `tree.batch(operations)` to apply several edits. Removing a nonempty folder
+requires `{ recursive: true }`. A move to an occupied path throws by default.
+Choose `collision: 'skip'` to leave both paths intact or `'replace'` for a file
+or empty directory of the same kind. Observe all edits with
+`tree.onMutation('*', listener)` and inspect `event.events` for batches.
+[Examples and event fields](https://trees.software/docs#vanilla-api-editing-paths)
+
 ## Prepared input
 
 Prepare large or frequently reloaded path lists once, then pass the prepared
@@ -93,8 +112,10 @@ const preparedInput = preparePresortedFileTreeInput(paths);
 const tree = new FileTree({ preparedInput });
 ```
 
-Use `prepareFileTreeInput(paths)` for raw input. Use
-`preparePresortedFileTreeInput(paths)` when the final order is already known.
+Use `prepareFileTreeInput(paths)` for unsorted input.
+`preparePresortedFileTreeInput(paths)` trusts tree order without checking it. To
+check order on raw paths, pass `{ paths, presorted: true }`. This skips sorting
+and throws if the paths are out of order.
 
 Pass `rootOrder` to pin top-level names in the order listed. For example, this
 puts `src` above `docs` and keeps `app2.ts` before `app10.ts`.
@@ -233,6 +254,11 @@ and pass the estimate again if needed. Reset, move, removal and `cleanUp()` stop
 the stream. Reconcile conflicting edits before resuming.
 
 ### Load a compact snapshot (experimental)
+
+This requires a build that exports `@pierre/trees/worker`. Trees 1.4.0 doesn't
+include it. See
+[the worker guide](https://trees.software/docs#load-a-tree-in-a-worker-experimental)
+for React and vanilla examples.
 
 Use `loadCompactPaths` when the server can supply one complete listing in
 default tree order. Start with a nonempty, fully loaded Wasm preview of at most
@@ -386,26 +412,17 @@ export function HydratedTree() {
 }
 ```
 
-`preloadFileTree()` returns `FileTreeSsrPayload`:
-
-```ts
-{
-  id: string;
-  outerStart: string;
-  domOuterStart: string;
-  shadowHtml: string;
-  outerEnd: string;
-}
-```
-
-Use `${payload.outerStart}${payload.shadowHtml}${payload.outerEnd}` when the
-HTML parser will see the markup directly, such as a full server-rendered HTML
-response. Use `${payload.domOuterStart}${payload.shadowHtml}${payload.outerEnd}`
-when inserting the full container string through DOM APIs like `innerHTML` or
-`dangerouslySetInnerHTML`. Pass `{ id, shadowHtml }` to the React component as
-`preloadedData`.
+For vanilla SSR, import `serializeFileTreeSsrPayload` from `@pierre/trees/ssr`.
+Use `serializeFileTreeSsrPayload(preloadedData)` in an HTML response or
+`serializeFileTreeSsrPayload(preloadedData, 'dom')` for DOM insertion.
+[SSR and hydration](https://trees.software/docs#ssr)
 
 ## Styling
+
+Use `density: 'compact'` for 24px rows with tighter spacing. A numeric
+`density: 0.8` changes spacing and keeps the 30px default row height. Use
+`itemHeight` to set a different height.
+[Search CSS overrides](https://trees.software/docs#styling-and-theming-css-custom-property-families)
 
 The host element and shadow root read CSS variables such as:
 
@@ -503,6 +520,10 @@ dedicated right-side action lane. In button-capable modes, `buttonVisibility`
 defaults to `'when-needed'`; set it to `'always'` to show decorative per-row
 affordances while the tree still uses one floating trigger button and one
 slotted menu surface.
+
+When rendering a menu in a portal, put `data-file-tree-context-menu-root="true"`
+on the portaled menu so its clicks stay inside the menu. See
+[context menu integration](https://trees.software/docs#rename-drag-and-trigger-item-actions-add-a-context-menu-as-an-optional-command-surface).
 
 `renderRowDecoration` owns a flexible row lane. Built-in git status uses the
 next fixed lane, so custom decoration content, git status, and the context-menu

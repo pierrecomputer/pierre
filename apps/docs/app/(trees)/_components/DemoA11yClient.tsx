@@ -33,7 +33,7 @@ interface KeyboardShortcut {
 
 const KEYBOARD_SHORTCUTS: readonly KeyboardShortcut[] = [
   { keys: ['↑', '↓'], description: 'Move focus between items' },
-  { keys: ['→'], description: 'Expand folder or move to first child' },
+  { keys: ['→'], description: 'Expand folder or focus next row' },
   { keys: ['←'], description: 'Collapse folder or move to parent' },
   {
     keys: ['Enter', 'Space'],
@@ -44,7 +44,7 @@ const KEYBOARD_SHORTCUTS: readonly KeyboardShortcut[] = [
     mod: true,
     description: 'Add or remove focused item from selection',
   },
-  { keys: ['a–z'], description: 'Type-ahead to jump by name' },
+  { keys: ['a–z'], description: 'Start a search' },
   {
     keys: ['Tab'],
     description: 'Focus in/out of tree, between search and tree',
@@ -72,7 +72,18 @@ export function DemoA11yClient({ preloadedData }: DemoA11yClientProps) {
       <FeatureHeader
         id="a11y"
         title="Accessible from the start"
-        description="Trees is accessible to all users by default. It includes built-in keyboard navigation and focus management. It provides the ARIA roles tree and treeitem. It also sets the aria-level, aria-posinset, and aria-setsize attributes. We designed Trees to follow WCAG 2.1 guidance."
+        description={
+          <>
+            Trees manages keyboard focus and exposes each row’s level, position
+            and sibling count to screen readers.{' '}
+            <a
+              className="inline-link"
+              href="/docs#navigate-selection-focus-and-search-keyboard-shortcuts"
+            >
+              All keyboard shortcuts
+            </a>
+          </>
+        }
       />
       <ButtonGroup
         className="md:hidden"
