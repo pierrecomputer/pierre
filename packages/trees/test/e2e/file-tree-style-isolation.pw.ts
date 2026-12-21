@@ -8,6 +8,59 @@ async function openFixture(page: Page) {
 }
 
 test.describe('file-tree shadow style isolation', () => {
+  test('a nonce authorizes tree styles through hydration and focus changes', async ({
+    page,
+  }) => {
+    const entry = '@pierre/trees/ssr';
+    const { preloadFileTree, serializeFileTreeSsrPayload } = (await import(
+      entry
+    )) as typeof import('../../src/ssr');
+    const options = {
+      paths: ['src/a.ts', 'src/b.ts', 'README.md'],
+      initialExpandedPaths: ['src/'],
+      initialSelectedPaths: ['src/a.ts'],
+      unsafeCSS: '[data-item-path="src/a.ts"] { color: rgb(1, 2, 3); }',
+    };
+    const nonce = 'testNonce';
+    const payload = preloadFileTree(options, { nonce });
+    await page.route('**/style-csp.html', (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        headers: {
+          'Content-Security-Policy': `style-src 'nonce-${nonce}'; style-src-attr 'unsafe-inline'`,
+        },
+        body: `<!doctype html>
+          <script>
+            document.addEventListener('securitypolicyviolation', (event) => {
+              document.documentElement.dataset.violation = event.effectiveDirective;
+            });
+          </script>
+          ${serializeFileTreeSsrPayload(payload)}`,
+      })
+    );
+    await page.goto('/style-csp.html');
+    const file = page.locator('[data-item-path="src/a.ts"]');
+    const guide = file.locator('[data-ancestor-path="src/"]');
+    await expect(file).toHaveCSS('color', 'rgb(1, 2, 3)');
+    await expect(guide).toHaveCSS('opacity', '1');
+
+    await page.evaluate(async (options) => {
+      const url = '/dist/index.js';
+      const { FileTree } = (await import(url)) as typeof import('../../src');
+      const fileTreeContainer = document.querySelector<HTMLElement>(
+        'file-tree-container'
+      )!;
+      new FileTree(options).hydrate({ fileTreeContainer });
+    }, options);
+    // Leaving the folder removes the server guide. Returning creates a sheet.
+    await page.locator('[data-item-path="README.md"]').focus();
+    await expect(guide).toHaveCSS('opacity', '0');
+    await file.focus();
+    await expect(guide).toHaveCSS('opacity', '1');
+    await expect(file).toHaveCSS('color', 'rgb(1, 2, 3)');
+    await expect(page.locator('html')).not.toHaveAttribute('data-violation');
+  });
+
   test('external id selector does not style shadow-root node with same id', async ({
     page,
   }) => {

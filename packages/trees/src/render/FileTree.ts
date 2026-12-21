@@ -984,10 +984,8 @@ function escapeHtmlCharacter(character: string): string {
 
 export interface PreloadFileTreeStyleOptions {
   /**
-   * A CSP nonce to put on every `<style>` in the shadow root's markup, for
-   * pages that allow styles by nonce instead of `'unsafe-inline'`. Pass the
-   * current request's nonce. After hydration, the tree uses adopted
-   * stylesheets, which don't need it.
+   * The current request's CSP nonce for the prerendered `<style>` elements.
+   * The policy must also allow style attributes for row positions and height.
    */
   nonce?: string;
 }

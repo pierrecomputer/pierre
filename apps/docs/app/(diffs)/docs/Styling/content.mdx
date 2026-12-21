@@ -17,8 +17,8 @@ block, giving it the highest priority in the cascade. The find/replace panel
 renders in its own shadow root and receives the same CSS, so rules for its
 `[data-search-panel]`, `[data-search-grid]`, and input hooks apply there too.
 Use this sparingly and with caution, as it bypasses the normal style isolation.
-Components add it as an adopted stylesheet, so any `@import` in it is ignored.
-Load fonts and other stylesheets from your page instead.
+`@import` is invalid inside the `@layer unsafe` block. Load fonts from your page
+and include any shadow DOM rules directly in `unsafeCSS`.
 
 We also recommend that any CSS you apply uses simple, direct selectors targeting
 the existing data attributes. Avoid structural selectors like `:first-child`,

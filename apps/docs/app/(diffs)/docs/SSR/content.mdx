@@ -58,10 +58,9 @@ const preloaded = await preloadFile({
 
 ### Content Security Policy
 
-Pre-rendered HTML keeps its CSS in `<style>` elements inside the shadow root. If
-your page's Content Security Policy allows styles by nonce instead of
-`'unsafe-inline'`, pass the request's nonce to the preload function and every
-`<style>` it renders gets it:
+If your Content Security Policy requires a nonce for `<style>` elements, pass
+the current request's nonce to the preload function. Diffs adds it to each
+`<style>` in the shadow root.
 
 ```tsx
 const preloaded = await preloadFile({
@@ -71,10 +70,18 @@ const preloaded = await preloadFile({
 });
 ```
 
-All the preload functions take `nonce`. It isn't included in the result, so you
-can spread the result into a component the same as before. You don't need a
-nonce on the client: components add their theme CSS, `unsafeCSS`, and the find
-panel's CSS as adopted stylesheets, which `style-src` doesn't apply to.
+All preload functions accept `nonce`. It appears in `prerenderedHTML` only, so
+you can spread the result into the component as usual. Keep the HTML and its CSP
+header together. A cached response with a different nonce will block the styles.
+
+Diffs still uses inline `style` attributes for syntax colors and layout. Nonces
+cannot authorize these attributes. If your policy permits them, you can restrict
+style elements by nonce and allow attributes separately with
+`style-src-attr 'unsafe-inline'`. This applies to the entire page. A nonce-only
+`style-src` policy will block the attributes.
+
+Hydration reuses the server's style elements. In browsers with adopted
+stylesheets, new client styles, including the find panel's CSS, need no nonce.
 
 ### Preloaders
 
