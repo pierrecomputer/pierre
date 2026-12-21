@@ -255,8 +255,7 @@ the stream. Reconcile conflicting edits before resuming.
 
 ### Load a compact snapshot (experimental)
 
-This requires a build that exports `@pierre/trees/worker`. Trees 1.4.0 doesn't
-include it. See
+Trees 1.5.0 introduced `@pierre/trees/worker`. See
 [the worker guide](https://trees.software/docs#load-a-tree-in-a-worker-experimental)
 for React and vanilla examples.
 

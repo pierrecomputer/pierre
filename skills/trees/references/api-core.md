@@ -197,9 +197,9 @@ presorted listing.
 
 ## Experimental worker loading
 
-Check the installed package first. Trees 1.4.0 does not include
-`@pierre/trees/worker` or these experimental methods. Prefer `streamPaths` for
-incremental updates. For a full snapshot, follow the
+Use Trees 1.5.0 or later for `@pierre/trees/worker` and these experimental
+methods. Prefer `streamPaths` for incremental updates. For a full snapshot,
+follow the
 [worker example and format](https://trees.software/docs#load-a-tree-in-a-worker-experimental).
 
 - Use `loadCompactPaths(source, options)` with a nonempty, fully loaded Wasm
