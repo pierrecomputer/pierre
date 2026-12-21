@@ -6,15 +6,6 @@ import { isStyleNode } from './isStyleNode';
 const adoptedStyles = new WeakMap<ShadowRoot, Map<string, ShadowStyle>>();
 const elementStyles = new WeakMap<HTMLStyleElement, ShadowStyle>();
 
-// Older browsers and jsdom can't adopt stylesheets, so they keep using <style>.
-function canAdoptStyleSheets(shadowRoot: ShadowRoot): boolean {
-  return (
-    typeof CSSStyleSheet !== 'undefined' &&
-    typeof CSSStyleSheet.prototype.replaceSync === 'function' &&
-    'adoptedStyleSheets' in shadowRoot
-  );
-}
-
 /**
  * CSS a component adds to its shadow root at runtime (theme variables, the
  * scrollbar gutter, `unsafeCSS`). Each one is keyed by the attribute its
@@ -87,7 +78,8 @@ export class ShadowStyle {
       return existing;
     }
     const root = element.getRootNode();
-    if (!(root instanceof ShadowRoot)) {
+    const Root = element.ownerDocument.defaultView?.ShadowRoot ?? ShadowRoot;
+    if (!(root instanceof Root)) {
       return undefined;
     }
     const style = new ShadowStyle(root, attribute, { element });
@@ -112,37 +104,42 @@ export class ShadowStyle {
       style.remove();
       style = undefined;
     }
-    style ??=
-      ShadowStyle.find(shadowRoot, attribute) ??
-      ShadowStyle.#create(shadowRoot, attribute);
+    style ??= ShadowStyle.find(shadowRoot, attribute);
+    if (style == null) {
+      return ShadowStyle.#create(shadowRoot, attribute, text);
+    }
     style.setText(text);
     return style;
   }
 
-  // Creates an empty style, which gets applied once its text is set. Some
-  // environments have adoptedStyleSheets but throw when you assign to it, so we
-  // try assigning first.
-  static #create(shadowRoot: ShadowRoot, attribute: string): ShadowStyle {
-    if (canAdoptStyleSheets(shadowRoot)) {
+  // A sheet can only be adopted in the document that constructed it. The
+  // caller may be rendering into a same-origin iframe from its parent window.
+  static #create(
+    shadowRoot: ShadowRoot,
+    attribute: string,
+    text: string
+  ): ShadowStyle {
+    const { ownerDocument } = shadowRoot;
+    const Sheet = ownerDocument.defaultView?.CSSStyleSheet;
+    if (
+      Sheet != null &&
+      typeof Sheet.prototype.replaceSync === 'function' &&
+      'adoptedStyleSheets' in shadowRoot
+    ) {
       try {
-        shadowRoot.adoptedStyleSheets = [...shadowRoot.adoptedStyleSheets];
-        let styles = adoptedStyles.get(shadowRoot);
-        if (styles == null) {
-          styles = new Map();
-          adoptedStyles.set(shadowRoot, styles);
-        }
         const style = new ShadowStyle(shadowRoot, attribute, {
-          sheet: new CSSStyleSheet(),
+          sheet: new Sheet(),
         });
-        styles.set(attribute, style);
+        style.setText(text);
         return style;
       } catch {
-        // Fall back to a <style> element.
+        // A root can expose adoptedStyleSheets but reject the new sheet.
       }
     }
-    const element = document.createElement('style');
+    const element = ownerDocument.createElement('style');
     element.setAttribute(attribute, '');
     const style = new ShadowStyle(shadowRoot, attribute, { element });
+    style.setText(text);
     elementStyles.set(element, style);
     return style;
   }
@@ -187,9 +184,14 @@ export class ShadowStyle {
         sheet,
         ...this.#shadowRoot.adoptedStyleSheets,
       ];
+      let styles = adoptedStyles.get(this.#shadowRoot);
+      if (styles == null) {
+        styles = new Map();
+        adoptedStyles.set(this.#shadowRoot, styles);
+      }
+      styles.set(this.#attribute, this);
     }
     this.#attached = true;
-    adoptedStyles.get(this.#shadowRoot)?.set(this.#attribute, this);
   }
 
   /** Stops its CSS from applying. */
