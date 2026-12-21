@@ -1909,46 +1909,38 @@ test('scrolling across files leaves the open panel styles untouched', async ({
   const panel = root.locator('[data-search-panel-overlay]');
   const result = await panel.evaluate(async (host) => {
     const view = window.__codeView!;
-    const styles = Array.from(
-      host.shadowRoot!.querySelectorAll(
-        'style[data-theme-css], style[data-unsafe-css]'
-      )
-    );
-    let writes = 0;
-    const observer = new MutationObserver((records) => {
-      writes += records.length;
-    });
-    for (const style of styles) {
-      observer.observe(style, {
-        subtree: true,
-        childList: true,
-        characterData: true,
+    const shadow = host.shadowRoot!;
+    // replaceSync replaces the rules even when it reuses the sheet and text.
+    const sheets = shadow.adoptedStyleSheets.map((sheet) => ({
+      sheet,
+      firstRule: sheet.cssRules[0],
+    }));
+    for (const id of ['file-1', 'file-2', 'file-0']) {
+      view.scrollTo({
+        type: 'line',
+        id,
+        lineNumber: 300,
+        align: 'center',
+        behavior: 'instant',
       });
-    }
-    try {
-      for (const id of ['file-1', 'file-2', 'file-0']) {
-        view.scrollTo({
-          type: 'line',
-          id,
-          lineNumber: 300,
-          align: 'center',
-          behavior: 'instant',
-        });
-        view.render(true);
-        await new Promise(requestAnimationFrame);
-        if (!view.getRenderedItems().some((item) => item.id === id)) {
-          throw new Error(`Expected ${id} to be rendered`);
-        }
+      view.render(true);
+      await new Promise(requestAnimationFrame);
+      if (!view.getRenderedItems().some((item) => item.id === id)) {
+        throw new Error(`Expected ${id} to be rendered`);
       }
-      return {
-        retained: styles.filter((style) => style.isConnected).length,
-        writes: writes + observer.takeRecords().length,
-      };
-    } finally {
-      observer.disconnect();
     }
+    return {
+      count: shadow.adoptedStyleSheets.length,
+      unchanged: sheets.filter(
+        ({ sheet, firstRule }, index) =>
+          shadow.adoptedStyleSheets[index] === sheet &&
+          firstRule != null &&
+          sheet.cssRules[0] === firstRule
+      ).length,
+    };
   });
-  expect(result).toEqual({ retained: 2, writes: 0 });
+  // Panel CSS, theme, and unsafeCSS.
+  expect(result).toEqual({ count: 3, unchanged: 3 });
 });
 
 test('unsafeCSS reaches the CodeView search panel and wins over its own styles', async ({
