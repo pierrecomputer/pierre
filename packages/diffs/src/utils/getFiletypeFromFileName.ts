@@ -173,7 +173,6 @@ export const EXTENSION_TO_FILE_FORMAT: ExtensionFormatMap = {
   just: 'just',
   justfile: 'just',
   Justfile: 'just',
-  '.justfile': 'just',
   kt: 'kotlin',
   kts: 'kts',
   kql: 'kusto',
