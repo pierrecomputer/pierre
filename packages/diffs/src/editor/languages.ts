@@ -29,6 +29,8 @@ const LANGUAGE_COMMENT_CONFIGS: LanguageConfigMap = {
   yml: { lineComment: '#' },
   markdown: { lineComment: null, blockComment: ['<!--', '-->'] },
   zsh: { lineComment: '#' },
+  just: { lineComment: '#' },
+  justfile: { lineComment: '#' },
   makefile: { lineComment: '#' },
   handlebars: { lineComment: null, blockComment: ['{{!--', '--}}'] },
   ini: { lineComment: ';', blockComment: [';', ' '] },
