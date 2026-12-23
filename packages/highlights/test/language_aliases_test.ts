@@ -16,6 +16,7 @@ const additions = [
   ['asciidoc', ['asciidoc', 'adoc']],
   ['bicep', ['bicep']],
   ['blade', ['blade', 'edge']],
+  ['blood', ['blood']],
   ['dotenv', ['dotenv', 'env']],
   ['gherkin', ['gherkin', 'cucumber', 'feature']],
   ['gnuplot', ['gnuplot', 'gp']],
