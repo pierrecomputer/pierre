@@ -498,18 +498,20 @@
         (if (byteset.get "()[]{}" (local.get $c))
           (then
             (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
-            (if (i32.and (local.get $interp) (i32.eq (local.get $c) (i32.const "{")))
-              (then (local.set $interp (i32.add (local.get $interp) (i32.const 1)))))
-            (if (i32.and (local.get $interp) (i32.eq (local.get $c) (i32.const "}")))
+            (if (local.get $interp)
               (then
-                (local.set $interp (i32.sub (local.get $interp) (i32.const 1)))
-                (if (i32.eqz (local.get $interp))
+                (if (i32.eq (local.get $c) (i32.const "{"))
+                  (then (local.set $interp (i32.add (local.get $interp) (i32.const 1)))))
+                (if (i32.eq (local.get $c) (i32.const "}"))
                   (then
-                    (local.set $strKind (local.get $interpKind))
-                    (local.set $interpKind (i32.const 0))
-                    (local.set $seg (global.get $ptr))
-                    (local.set $hl (enum.get $Token.punctuation.special))
-                    (br $tok)))))
+                    (local.set $interp (i32.sub (local.get $interp) (i32.const 1)))
+                    (if (i32.eqz (local.get $interp))
+                      (then
+                        (local.set $strKind (local.get $interpKind))
+                        (local.set $interpKind (i32.const 0))
+                        (local.set $seg (global.get $ptr))
+                        (local.set $hl (enum.get $Token.punctuation.special))
+                        (br $tok)))))))
             (if (i32.eq (local.get $c) (i32.const "("))
               (then
                 (global.set $sigParens (i32.add (global.get $sigParens) (i32.const 1)))

@@ -189,6 +189,26 @@ test('blood: strings, escapes, interpolation, and quote holes', () => {
     ['expr', 'variable'],
     ['} }', 'punctuation.bracket'],
   ]);
+  expect(tokenKinds('blood', 'let n = "v=${if ok { 1 } else { 2 }}!"')).toEqual(
+    [
+      ['let', 'keyword.declaration'],
+      ['n', 'variable'],
+      ['=', 'operator'],
+      ['"v=', 'string'],
+      ['${', 'punctuation.special'],
+      ['if', 'keyword.control'],
+      ['ok', 'variable'],
+      ['{', 'punctuation.bracket'],
+      ['1', 'number'],
+      ['}', 'punctuation.bracket'],
+      ['else', 'keyword.control'],
+      ['{', 'punctuation.bracket'],
+      ['2', 'number'],
+      ['}', 'punctuation.bracket'],
+      ['}', 'punctuation.special'],
+      ['!"', 'string'],
+    ]
+  );
 });
 
 test('blood: raw identifiers, variants, numbers, and multiline streaming', () => {
