@@ -1287,3 +1287,13 @@ void t.test(
     assert.equal(exactColor(html, 'expr'), distinctColor('variable'));
   }
 );
+
+void t.test('elixir: a built-in can have a macro definition', () => {
+  assert.deepEqual(tokenKinds('elixir', 'defmacro __ENV__, do: __ENV__'), [
+    ['defmacro', 'keyword.declaration'],
+    ['__ENV__', 'function.definition'],
+    [',', 'punctuation.delimiter'],
+    ['do:', 'string.special.symbol'],
+    ['__ENV__', 'variable.special'],
+  ]);
+});

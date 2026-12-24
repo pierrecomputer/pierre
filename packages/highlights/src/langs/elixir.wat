@@ -399,6 +399,13 @@
                 (call $exCall (local.get $lhs) (local.get $rhs)))))
           (br $name)))
       (local.set $kind (call $exWordHl (local.get $lhs) (local.get $rhs)))
+      (if
+        (i32.and
+          (i32.eq (local.get $prev) (enum.get $ExAfter.def))
+          (i32.eq (local.get $kind) (enum.get $Token.variable.special)))
+        (then
+          (local.set $hl (enum.get $Token.function.definition))
+          (br $name)))
       (if (i32.ge_s (local.get $kind) (i32.const 0))
         (then
           (local.set $hl (i32.and (local.get $kind) (i32.const 255)))
