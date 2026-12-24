@@ -249,6 +249,19 @@ function _processFile(
 
       for (const line of lines) {
         if (line.startsWith('diff --git')) {
+          // Git leaves spaces unquoted. Mode-only and binary diffs may have
+          // no ---/+++ headers to correct an ambiguous " b/" in the path.
+          const paths = line.slice('diff --git '.length).replace(/\r?\n$/, '');
+          const middle = (paths.length - 1) / 2;
+          if (
+            Number.isInteger(middle) &&
+            paths.startsWith('a/') &&
+            paths.startsWith(' b/', middle) &&
+            paths.slice(2, middle) === paths.slice(middle + 3)
+          ) {
+            currentFile.name = detachString(paths.slice(2, middle));
+            continue;
+          }
           const filenameMatch = line.trim().match(GIT_DIFF_HEADER_FILENAMES);
           if (filenameMatch == null) {
             if (throwOnError) {
