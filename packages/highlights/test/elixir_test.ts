@@ -854,3 +854,32 @@ void t.test(
     ]);
   }
 );
+
+void t.test(
+  'elixir: symbolic atoms consume one operator or syntax node',
+  () => {
+    for (const atom of [
+      ':...',
+      ':..',
+      ':..//',
+      ':<<>>',
+      ':%{}',
+      ':%',
+      ':{}',
+      ':::',
+      ':.',
+      ':@',
+      ':~~~',
+      ':<~>',
+    ]) {
+      assert.deepEqual(tokenKinds('elixir', atom), [
+        [atom, 'string.special.symbol'],
+      ]);
+    }
+    assert.deepEqual(tokenKinds('elixir', ':++==:--'), [
+      [':++', 'string.special.symbol'],
+      ['==', 'operator'],
+      [':--', 'string.special.symbol'],
+    ]);
+  }
+);

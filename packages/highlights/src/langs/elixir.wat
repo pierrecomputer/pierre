@@ -285,8 +285,24 @@
     (i32.add (i32.const 1)
       (i32.and (i32.eq (local.get $c) (i32.const "=")) (i32.eq (local.get $c2) (i32.const "~")))))
 
-  (func $exIsOp (param $c i32) (result i32)
-    (byteset.get "!&*+-/<=>?\5c^|~" (local.get $c)))
+  ;; Unquoted atoms can name an operator or a syntax node such as
+  ;; :{}, :%{} or :<<>>. Consume just one name, even next to an operator.
+  (func $exSymbolSize (param $p i32) (param $c i32) (param $c2 i32) (result i32)
+    (local $c3 i32)
+    (local $word i32)
+    (if (i32.eq (local.get $c) (i32.const "{"))
+      (then (return (select (i32.const 2) (i32.const 0) (i32.eq (local.get $c2) (i32.const "}"))))))
+    (local.set $c3 (call $templateByte (i32.add (local.get $p) (i32.const 2))))
+    (if (i32.eq (local.get $c) (i32.const "%"))
+      (then
+        (return (select (i32.const 3) (i32.const 1)
+          (i32.and (i32.eq (local.get $c2) (i32.const "{")) (i32.eq (local.get $c3) (i32.const "}")))))))
+    (if (i32.le_u (i32.add (local.get $p) (i32.const 4)) (global.get $end))
+      (then
+        (local.set $word (i32.load (local.get $p)))
+        (if (i32.or (i32.eq (local.get $word) (i32.const "<<>>")) (i32.eq (local.get $word) (i32.const "..//")))
+          (then (return (i32.const 4))))))
+    (call $exOperatorSize (local.get $c) (local.get $c2) (local.get $c3)))
 
   ;; $lit holds the open literal. During interpolation $iLit holds
   ;; the suspended literal and $interp counts braces. Save one outer
@@ -354,10 +370,8 @@
                 (call $emitTok (i32.shr_u (local.get $lit) (i32.const 16)) (local.get $lhs) (global.get $ptr))
                 (br $next)))))
 
-        ;; atoms: `:name`, `:"quoted"`, `:'quoted'`, `:+`; `::` is a typespec
-        ;; operator. Quoted atoms use the same rules as strings.
-        (if
-          (i32.and (i32.eq (local.get $c) (i32.const ":")) (i32.ne (local.get $c2) (i32.const ":")))
+        ;; A double colon separates types. The atom naming it is :::.
+        (if (i32.eq (local.get $c) (i32.const ":"))
           (then
             (if (i32.or (i32.eq (local.get $c2) (i32.const 34)) (i32.eq (local.get $c2) (i32.const 39)))
               (then
@@ -378,19 +392,18 @@
                   (local.get $lhs)
                   (global.get $ptr))
                 (br $next)))
-            (if (call $exIsOp (local.get $c2))
+            (if
+              (i32.or
+                (byteset.get "!%&*+-./<=>@\5c^|~{" (local.get $c2))
+                (i32.and (i32.eq (local.get $c2) (i32.const ":")) (i32.eq (local.get $c3) (i32.const ":"))))
               (then
-                (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
-                (block $opDone
-                  (loop $op
-                    (br_if $opDone (i32.eqz (call $exIsOp (call $templateByte (global.get $ptr)))))
-                    (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
-                    (br $op)))
-                (call $emitTok
-                  (enum.get $Token.string.special.symbol)
-                  (local.get $lhs)
-                  (global.get $ptr))
-                (br $next)))))
+                (local.set $p (i32.add (local.get $lhs) (i32.const 1)))
+                (local.set $rhs (call $exSymbolSize (local.get $p) (local.get $c2) (local.get $c3)))
+                (if (local.get $rhs)
+                  (then
+                    (global.set $ptr (i32.add (local.get $p) (local.get $rhs)))
+                    (call $emitTok (enum.get $Token.string.special.symbol) (local.get $lhs) (global.get $ptr))
+                    (br $next)))))))
 
         ;; A doc attribute and its literal share a color. An attribute
         ;; read or a metadata key such as since: leaves later strings alone.
