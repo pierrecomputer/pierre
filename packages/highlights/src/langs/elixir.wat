@@ -653,7 +653,7 @@
         (if (i32.eq (local.get $c) (i32.const "%"))
           (then
             (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
-            (call $emitTok (enum.get $Token.punctuation.special) (local.get $lhs) (global.get $ptr))
+            (call $emitTok (enum.get $Token.punctuation) (local.get $lhs) (global.get $ptr))
             (br $next)))
         ;; `&1` captures
         (if (i32.and (i32.eq (local.get $c) (i32.const "&")) (call $lexIsDigit (local.get $c2)))

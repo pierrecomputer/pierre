@@ -322,7 +322,7 @@ void t.test('elixir: module directives, attributes, and every def form', () => {
     );
   }
   assert.equal(exactColor(html, '::'), distinctColorOf('operator'));
-  assert.equal(exactColor(html, '%'), distinctColorOf('punctuation.special'));
+  assert.equal(exactColor(html, '%'), distinctColorOf('punctuation'));
 });
 
 void t.test(
@@ -959,6 +959,20 @@ void t.test(
       ['1', 'number'],
       ['..', 'operator'],
       ['n', 'variable'],
+    ]);
+  }
+);
+
+void t.test(
+  'elixir: a map prefix is separate from the interpolation opener',
+  () => {
+    assert.deepEqual(tokenKinds('elixir', '"#{%{}}"'), [
+      ['"', 'string'],
+      ['#{', 'punctuation.special'],
+      ['%', 'punctuation'],
+      ['{}', 'punctuation.bracket'],
+      ['}', 'punctuation.special'],
+      ['"', 'string'],
     ]);
   }
 );
