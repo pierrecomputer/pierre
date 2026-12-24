@@ -411,8 +411,11 @@
                 (select (enum.get $Token.function.definition) (enum.get $Token.variable)
                   (i32.eq (local.get $prev) (enum.get $ExAfter.def))))
               (br $name)))
+          ;; In defmacro def(args), the second def is itself the name.
           (if (i32.and (local.get $kind) (i32.const 256))
-            (then (local.set $after (enum.get $ExAfter.def))))
+            (then
+              (if (i32.ne (local.get $prev) (enum.get $ExAfter.def))
+                (then (local.set $after (enum.get $ExAfter.def))))))
           (br $name)))
       (if (i32.eq (local.get $prev) (enum.get $ExAfter.def))
         (then
@@ -653,6 +656,12 @@
             (br $next)))
         (if (byteset.get "()[]{}" (local.get $c))
           (then
+            ;; def(name, do: value) has the same head as def name, do: value.
+            (if
+              (i32.and
+                (i32.eq (local.get $prev) (enum.get $ExAfter.def))
+                (i32.eq (local.get $c) (i32.const "(")))
+              (then (local.set $after (enum.get $ExAfter.def))))
             (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
             (if (local.get $interp)
               (then

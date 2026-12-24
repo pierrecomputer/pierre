@@ -1264,3 +1264,26 @@ void t.test(
     );
   }
 );
+
+void t.test('elixir: parentheses can surround the arguments to def', () => {
+  const code = 'def(line, do: __ENV__.line)\ndefp(\n  f(x), do: x\n)';
+  assertLineFedParity('elixir', code);
+  const html = distinctHl(code);
+  for (const name of ['line', 'f']) {
+    assert.equal(
+      exactColor(html, name),
+      distinctColorOf('function.definition'),
+      name
+    );
+  }
+  assert.equal(exactColor(html, 'x'), distinctColorOf('variable'));
+});
+
+void t.test(
+  'elixir: defining a definition macro does not redefine its arguments',
+  () => {
+    const html = distinctHl('defmacro def(call, expr)');
+    assert.equal(exactColor(html, 'call'), distinctColor('variable'));
+    assert.equal(exactColor(html, 'expr'), distinctColor('variable'));
+  }
+);
