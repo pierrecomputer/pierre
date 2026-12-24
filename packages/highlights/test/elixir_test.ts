@@ -1030,3 +1030,59 @@ void t.test(
     );
   }
 );
+
+void t.test(
+  'elixir: calls without parentheses accept literal and expression arguments',
+  () => {
+    for (const arg of [
+      '1',
+      '-1',
+      '+x',
+      'true',
+      'nil',
+      '[k]',
+      '{}',
+      '%Box{}',
+      '<<1>>',
+      ':ok',
+      ':"ok"',
+      '?a',
+      '~w(a)',
+      '&f/1',
+      'fn y -> y end',
+      'not ready',
+      'do: 1',
+      '__ENV__',
+    ]) {
+      for (const name of ['run', 'mod.run']) {
+        const code = name + ' ' + arg;
+        assert.equal(
+          exactColor(distinctHl(code), 'run'),
+          distinctColorOf(name === 'run' ? 'function' : 'function.method'),
+          code
+        );
+      }
+    }
+    for (const suffix of [
+      '[k]',
+      ' + 1',
+      ' - 2',
+      ' != y',
+      ' && other',
+      ' ++ rest',
+      ' <<< 1',
+      ' <<~ a',
+      ' not in xs',
+      ' when test',
+      '\n(1)',
+    ]) {
+      const code = 'x' + suffix;
+      assert.equal(
+        exactColor(distinctHl(code), 'x'),
+        distinctColorOf('variable'),
+        code
+      );
+    }
+    assertLineFedParity('elixir', 'run\n[1]\nmod.run fn x -> x end\n');
+  }
+);
