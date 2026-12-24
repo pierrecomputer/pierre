@@ -206,6 +206,7 @@ const splitLexerFiles: Record<string, string> = {
   move: 'curly',
   v: 'curly',
   cairo: 'rust',
+  mojo: 'python',
   'glimmer-js': 'glimmer',
   'glimmer-ts': 'glimmer',
 };

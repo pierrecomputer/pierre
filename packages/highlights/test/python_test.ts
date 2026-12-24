@@ -755,3 +755,18 @@ void t.test(
     ]);
   }
 );
+
+void t.test('python: an Ellipsis body starts no member access', () => {
+  const code = 'class P:\n    def f(self): ...\n\ndef g(x):\n    pass\n';
+  assert.deepEqual(tokenKinds('python', code).slice(8, 12), [
+    [': ...', 'punctuation.delimiter'],
+    ['def', 'keyword.declaration'],
+    ['g', 'function.definition'],
+    ['(', 'punctuation.bracket'],
+  ]);
+  assert.deepEqual(tokenKinds('python', 'x[..., 0].real').slice(-2), [
+    ['.', 'punctuation.delimiter'],
+    ['real', 'property'],
+  ]);
+  assertLineFedParity('python', code);
+});
