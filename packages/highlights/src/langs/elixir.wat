@@ -351,6 +351,99 @@
           (then (return (i32.const 4))))))
     (call $exOperatorSize (local.get $c) (local.get $c2) (local.get $c3)))
 
+  ;; Emit one name and return the context for the next token.
+  (func $exName (param $lhs i32) (param $c i32) (param $prev i32) (result i32)
+    (local $rhs i32)
+    (local $p i32)
+    (local $c2 i32)
+    (local $kind i32)
+    (local $hl i32)
+    (local $after i32)
+    (call $exScanName)
+    (local.set $rhs (global.get $ptr))
+    (block $name
+      (if (call $exKeyColon (local.get $rhs))
+        (then
+          (global.set $ptr (i32.add (local.get $rhs) (i32.const 1)))
+          (local.set $hl (enum.get $Token.string.special.symbol))
+          (br $name)))
+      (if (call $exUpper (local.get $c))
+        (then
+          (local.set $after (enum.get $ExAfter.module))
+          (local.set $hl (enum.get $Token.type))
+          (br $name)))
+      (if (i32.ge_u (local.get $prev) (enum.get $ExAfter.dot))
+        (then
+          (local.set $hl
+            (select (enum.get $Token.function.method) (enum.get $Token.property)
+              (i32.or
+                (i32.eq (local.get $prev) (enum.get $ExAfter.moduleDot))
+                (call $exCall (local.get $lhs) (local.get $rhs)))))
+          (br $name)))
+      (local.set $kind (call $exWordHl (local.get $lhs) (local.get $rhs)))
+      (if (i32.ge_s (local.get $kind) (i32.const 0))
+        (then
+          (local.set $hl (i32.and (local.get $kind) (i32.const 255)))
+          (br_if $name (i32.eqz (i32.and (local.get $kind) (i32.const 512))))
+          ;; A macro can start a nested block, as in do quote do.
+          ;; Pass zero to accept do without checking the line prefix.
+          (if (i32.eqz (call $exCall (i32.const 0) (local.get $rhs)))
+            (then
+              (local.set $hl
+                (select (enum.get $Token.function.definition) (enum.get $Token.variable)
+                  (i32.eq (local.get $prev) (enum.get $ExAfter.def))))
+              (br $name)))
+          (if (i32.and (local.get $kind) (i32.const 256))
+            (then (local.set $after (enum.get $ExAfter.def))))
+          (br $name)))
+      (if (i32.eq (local.get $prev) (enum.get $ExAfter.def))
+        (then
+          ;; In def x + y or def x and y, x is the left operand.
+          ;; The word operators and, in, not in and or start with a, i,
+          ;; n or o. A guard starts with when and keeps the definition.
+          (local.set $p (call $lexSkipSpaceAt (local.get $rhs)))
+          (local.set $c2 (call $templateByte (local.get $p)))
+          (local.set $hl (enum.get $Token.function.definition))
+          (if (byteset.get "!&*+-./:<=>^|~aino" (local.get $c2))
+            (then
+              (if (i32.eqz (call $exCall (local.get $lhs) (local.get $rhs)))
+                (then
+                  (local.set $after (enum.get $ExAfter.operand))
+                  (local.set $hl (enum.get $Token.variable))))))
+          (br $name)))
+      (local.set $hl
+        (select (enum.get $Token.function) (enum.get $Token.variable)
+          (call $exCall (local.get $lhs) (local.get $rhs)))))
+    ;; A pipe supplies an argument to the last name in a chain.
+    ;; Keep the receiver of mod.run or f.() in its original color.
+    (if
+      (i32.or
+        (i32.eq (local.get $prev) (enum.get $ExAfter.pipe))
+        (i32.eq (local.get $prev) (enum.get $ExAfter.pipeDot)))
+      (then
+        (local.set $p (call $lexSkipSpaceAt (local.get $rhs)))
+        (local.set $c2 (call $templateByte (local.get $p)))
+        (if
+          (i32.and
+            (i32.ne (local.get $after) (enum.get $ExAfter.module))
+            (call $exDotAt (local.get $p)))
+          (then (local.set $after (enum.get $ExAfter.pipe))))
+        (if (i32.eqz (byteset.get "[.+-*/^" (local.get $c2)))
+          (then
+            (if (i32.eq (local.get $hl) (enum.get $Token.variable))
+              (then (local.set $hl (enum.get $Token.function))))
+            (if (i32.eq (local.get $hl) (enum.get $Token.property))
+              (then (local.set $hl (enum.get $Token.function.method))))))))
+    ;; Only variables use the unused-name color. A callback,
+    ;; key, field or built-in can also start with an underscore.
+    (if
+      (i32.and
+        (i32.eq (local.get $c) (i32.const "_"))
+        (i32.eq (local.get $hl) (enum.get $Token.variable)))
+      (then (local.set $hl (enum.get $Token.comment))))
+    (call $emitTok (local.get $hl) (local.get $lhs) (global.get $ptr))
+    (local.get $after))
+
   ;; $lit holds the open literal. During interpolation $iLit holds
   ;; the suspended literal and $interp counts braces. Save one outer
   ;; pair for nested interpolation. Deeper literals keep #{ as text.
@@ -362,7 +455,6 @@
     (local $lhs i32)
     (local $rhs i32)
     (local $p i32)
-    (local $kind i32)
     (local $hl i32)
     (local $status i32)
     (local $after i32)
@@ -394,8 +486,6 @@
         (br_if $done (i32.ge_u (global.get $ptr) (global.get $end)))
         (local.set $lhs (global.get $ptr))
         (local.set $c (i32.load8_u (global.get $ptr)))
-        (local.set $c2 (call $templateByte (i32.add (global.get $ptr) (i32.const 1))))
-        (local.set $c3 (call $templateByte (i32.add (global.get $ptr) (i32.const 2))))
         (if (i32.eq (local.get $c) (i32.const "#"))
           (then
             (call $lexLineComment (i32.const 1) (enum.get $Token.comment))
@@ -403,6 +493,13 @@
         (local.set $prev (local.get $after))
         (local.set $after (enum.get $ExAfter.other))
 
+        (if (call $lexIsNameStart (local.get $c))
+          (then
+            (local.set $after (call $exName (local.get $lhs) (local.get $c) (local.get $prev)))
+            (br $next)))
+
+        (local.set $c2 (call $templateByte (i32.add (global.get $ptr) (i32.const 1))))
+        (local.set $c3 (call $templateByte (i32.add (global.get $ptr) (i32.const 2))))
         (if (byteset.get "~\22'" (local.get $c))
           (then
             (local.set $lit (call $exOpenLiteral (local.get $lhs) (i32.const 0)))
@@ -508,93 +605,6 @@
                 (global.set $ptr (local.get $p))
                 (call $emitTok (enum.get $Token.string.special) (local.get $lhs) (global.get $ptr))
                 (br $next)))))
-
-        (if (call $lexIsNameStart (local.get $c))
-          (then
-            (call $exScanName)
-            (local.set $rhs (global.get $ptr))
-            (block $name
-              (if (call $exKeyColon (local.get $rhs))
-                (then
-                  (global.set $ptr (i32.add (local.get $rhs) (i32.const 1)))
-                  (local.set $hl (enum.get $Token.string.special.symbol))
-                  (br $name)))
-              (if (call $exUpper (local.get $c))
-                (then
-                  (local.set $after (enum.get $ExAfter.module))
-                  (local.set $hl (enum.get $Token.type))
-                  (br $name)))
-              (if (i32.ge_u (local.get $prev) (enum.get $ExAfter.dot))
-                (then
-                  (local.set $hl
-                    (select (enum.get $Token.function.method) (enum.get $Token.property)
-                      (i32.or
-                        (i32.eq (local.get $prev) (enum.get $ExAfter.moduleDot))
-                        (call $exCall (local.get $lhs) (local.get $rhs)))))
-                  (br $name)))
-              (local.set $kind (call $exWordHl (local.get $lhs) (local.get $rhs)))
-              (if (i32.ge_s (local.get $kind) (i32.const 0))
-                (then
-                  (local.set $hl (i32.and (local.get $kind) (i32.const 255)))
-                  (br_if $name (i32.eqz (i32.and (local.get $kind) (i32.const 512))))
-                  ;; A macro can start a nested block, as in do quote do.
-                  ;; Pass zero to accept do without checking the line prefix.
-                  (if (i32.eqz (call $exCall (i32.const 0) (local.get $rhs)))
-                    (then
-                      (local.set $hl
-                        (select (enum.get $Token.function.definition) (enum.get $Token.variable)
-                          (i32.eq (local.get $prev) (enum.get $ExAfter.def))))
-                      (br $name)))
-                  (if (i32.and (local.get $kind) (i32.const 256))
-                    (then (local.set $after (enum.get $ExAfter.def))))
-                  (br $name)))
-              (if (i32.eq (local.get $prev) (enum.get $ExAfter.def))
-                (then
-                  ;; In def x + y or def x and y, x is the left operand.
-                  ;; The word operators and, in, not in and or start with a, i,
-                  ;; n or o. A guard starts with when and keeps the definition.
-                  (local.set $p (call $lexSkipSpaceAt (local.get $rhs)))
-                  (local.set $c2 (call $templateByte (local.get $p)))
-                  (local.set $hl (enum.get $Token.function.definition))
-                  (if (byteset.get "!&*+-./:<=>^|~aino" (local.get $c2))
-                    (then
-                      (if (i32.eqz (call $exCall (local.get $lhs) (local.get $rhs)))
-                        (then
-                          (local.set $after (enum.get $ExAfter.operand))
-                          (local.set $hl (enum.get $Token.variable))))))
-                  (br $name)))
-              (local.set $hl
-                (select (enum.get $Token.function) (enum.get $Token.variable)
-                  (call $exCall (local.get $lhs) (local.get $rhs)))))
-            ;; A pipe supplies an argument to the last name in a chain.
-            ;; Keep the receiver of mod.run or f.() in its original color.
-            (if
-              (i32.or
-                (i32.eq (local.get $prev) (enum.get $ExAfter.pipe))
-                (i32.eq (local.get $prev) (enum.get $ExAfter.pipeDot)))
-              (then
-                (local.set $p (call $lexSkipSpaceAt (local.get $rhs)))
-                (local.set $c2 (call $templateByte (local.get $p)))
-                (if
-                  (i32.and
-                    (i32.ne (local.get $after) (enum.get $ExAfter.module))
-                    (call $exDotAt (local.get $p)))
-                  (then (local.set $after (enum.get $ExAfter.pipe))))
-                (if (i32.eqz (byteset.get "[.+-*/^" (local.get $c2)))
-                  (then
-                    (if (i32.eq (local.get $hl) (enum.get $Token.variable))
-                      (then (local.set $hl (enum.get $Token.function))))
-                    (if (i32.eq (local.get $hl) (enum.get $Token.property))
-                      (then (local.set $hl (enum.get $Token.function.method))))))))
-            ;; Only variables use the unused-name color. A callback,
-            ;; key, field or built-in can also start with an underscore.
-            (if
-              (i32.and
-                (i32.eq (local.get $c) (i32.const "_"))
-                (i32.eq (local.get $hl) (enum.get $Token.variable)))
-              (then (local.set $hl (enum.get $Token.comment))))
-            (call $emitTok (local.get $hl) (local.get $lhs) (global.get $ptr))
-            (br $next)))
 
         (if
           (i32.or
