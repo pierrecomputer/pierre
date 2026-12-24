@@ -71,165 +71,112 @@
       (then (return (i32.const ">"))))
     (local.get $open))
 
-  ;; Scan a literal body from $ptr, where its unemitted bytes start
-  ;; ($seg). $lit packs the body: its $close byte in bits 0-7, the $open
-  ;; byte that nests in bits 8-15 (zero when none), and $flags above. The
-  ;; body ends at $close - tripled when $flags bit 3 is set - at nesting
-  ;; depth zero, with $depth the nesting already open. $flags bit 0 enables
-  ;; escapes and `#{}` interpolation, bit 1 marks a sigil that carries
-  ;; modifier letters, bit 2 colors the body as a documentation comment,
-  ;; bit 5 colors it as a regex, bit 6
-  ;; lets a backslash escape only the delimiters (uppercase sigils such as
-  ;; `~S"a\"b"`), and bit 7 colors it as a quoted atom. $nested is nonzero
-  ;; inside an interpolation, where a nested literal keeps `#{` plain.
-  ;; Returns the status in the low two bits - 1 past the closer, 2 past a
-  ;; `#{` that opens an interpolation, emitted as punctuation.special, 0 at
-  ;; $end - and the nesting depth
-  ;; still open in the bits above.
-  (func $exLiteralBody
-    (param $lit i32)
-    (param $depth i32)
-    (param $nested i32)
-    (result i32)
+  ;; The low byte holds the closer. Bits 8, 9 and 10 mark a sigil,
+  ;; a raw sigil and a heredoc. The token type starts at bit 16.
+  ;; Return zero without advancing if the tilde starts an operator.
+  (func $exOpenLiteral (param $p i32) (param $doc i32) (result i32)
+    (local $q i32)
+    (local $name i32)
+    (local $flags i32)
+    (local $hl i32)
+    (local.set $q (call $templateByte (local.get $p)))
+    (local.set $hl (select (enum.get $Token.comment.doc) (enum.get $Token.string) (local.get $doc)))
+    (if (i32.eq (local.get $q) (i32.const "~"))
+      (then
+        (local.set $name (call $templateByte (i32.add (local.get $p) (i32.const 1))))
+        (local.set $p (i32.add (local.get $p) (i32.const 2)))
+        (local.set $q (call $templateByte (local.get $p)))
+        (if
+          (i32.or
+            (i32.gt_u (i32.sub (i32.or (local.get $name) (i32.const 32)) (i32.const "a")) (i32.const 25))
+            (i32.eqz (byteset.get "\22'([{<|/" (local.get $q))))
+          (then (return (i32.const 0))))
+        (local.set $flags
+          (select (i32.const 0x300) (i32.const 0x100) (i32.lt_u (local.get $name) (i32.const "a"))))
+        (if (i32.eq (i32.or (local.get $name) (i32.const 32)) (i32.const "r"))
+          (then (local.set $hl (enum.get $Token.string.regex))))
+        (local.set $q (call $exCloser (local.get $q))))
+      (else
+        (if (i32.eqz (byteset.get "\22'" (local.get $q)))
+          (then (return (i32.const 0))))))
+    (global.set $ptr (i32.add (local.get $p) (i32.const 1)))
+    (if
+      (i32.and
+        (byteset.get "\22'" (local.get $q))
+        (i32.and
+          (i32.eq (call $templateByte (global.get $ptr)) (local.get $q))
+          (i32.eq (call $templateByte (i32.add (global.get $ptr) (i32.const 1))) (local.get $q))))
+      (then
+        (local.set $flags (i32.or (local.get $flags) (i32.const 0x400)))
+        (global.set $ptr (i32.add (global.get $ptr) (i32.const 2)))))
+    (i32.or (i32.or (local.get $q) (local.get $flags)) (i32.shl (local.get $hl) (i32.const 16))))
+
+  ;; Scan the body until the closing delimiter (1), interpolation (2)
+  ;; or the current input boundary (0). A paired sigil such as ~s(...)
+  ;; ends at the first unescaped closer. Extra openers are plain text.
+  (func $exLiteralBody (param $lit i32) (param $nested i32) (result i32)
     (local $seg i32)
     (local $close i32)
-    (local $open i32)
-    (local $flags i32)
+    (local $raw i32)
+    (local $hash i32)
     (local $c i32)
     (local $e i32)
     (local $hl i32)
-    (local $status i32)
-    (local $stop i32)
-    (local $hash i32)
     (local.set $seg (global.get $ptr))
     (local.set $close (i32.and (local.get $lit) (i32.const 255)))
-    (local.set $open (i32.and (i32.shr_u (local.get $lit) (i32.const 8)) (i32.const 255)))
-    (local.set $flags (i32.shr_u (local.get $lit) (i32.const 16)))
-    (local.set $hl
-      (select
-        (enum.get $Token.string.regex)
-        (select
-          (enum.get $Token.comment.doc)
-          (select
-            (enum.get $Token.string.special.symbol)
-            (enum.get $Token.string)
-            (i32.and (local.get $flags) (i32.const 128)))
-          (i32.and (local.get $flags) (i32.const 4)))
-        (i32.and (local.get $flags) (i32.const 32))))
-    (local.set $stop (global.get $ptr))
-    ;; $hash is the next `#` or nesting byte. It starts one below $ptr so the
-    ;; first pass searches; after that a found byte stays valid until $ptr
-    ;; passes it, so escapes before it don't rescan the rest of the body.
-    (local.set $hash (i32.sub (global.get $ptr) (i32.const 1)))
-    (block $done
-      (loop $scan
-        (if (i32.ge_u (global.get $ptr) (local.get $stop))
-          (then
-            (local.set $stop
-              (call $scanFindSpecial
-                (global.get $ptr)
-                (global.get $end)
-                (local.get $close)
-                (i32.and (local.get $flags) (i32.const 65))
-                (i32.const 0)))))
-        (if (i32.gt_u (global.get $ptr) (local.get $hash))
-          (then
-            (local.set $hash
-              (call $lexFindEither
-                (global.get $ptr)
-                (select
-                  (i32.const "#")
-                  (local.get $close)
-                  (i32.and (local.get $flags) (i32.const 1)))
-                (select (local.get $open) (local.get $close) (local.get $open))))))
-        (global.set $ptr
-          (select
-            (local.get $hash)
-            (local.get $stop)
-            (i32.lt_u (local.get $hash) (local.get $stop))))
-        (br_if $done (i32.ge_u (global.get $ptr) (global.get $end)))
-        (local.set $c (i32.load8_u (global.get $ptr)))
-        (if (i32.eq (local.get $c) (local.get $close))
-          (then
-            (if (local.get $depth)
-              (then
-                (local.set $depth (i32.sub (local.get $depth) (i32.const 1)))
-                (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
-                (br $scan)))
-            ;; a heredoc closes only on three closers
-            (if (i32.and (local.get $flags) (i32.const 8))
-              (then
-                (if
-                  (i32.eqz
-                    (i32.and
-                      (i32.eq
-                        (call $templateByte (i32.add (global.get $ptr) (i32.const 1)))
-                        (local.get $close))
-                      (i32.eq
-                        (call $templateByte (i32.add (global.get $ptr) (i32.const 2)))
-                        (local.get $close))))
-                  (then
-                    (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
-                    (br $scan)))))
-            ;; the trailing quotes of a heredoc read below $end, so this
-            ;; cannot overshoot; a sigil carries its modifier letters
-            (global.set $ptr
-              (i32.add
-                (global.get $ptr)
-                (select (i32.const 3) (i32.const 1) (i32.and (local.get $flags) (i32.const 8)))))
-            (if (i32.and (local.get $flags) (i32.const 2))
-              (then (call $lexScanIdent)))
-            (local.set $status (i32.const 1))
-            (br $done)))
-        (if
-          (i32.and
-            (i32.ne (local.get $open) (i32.const 0))
-            (i32.eq (local.get $c) (local.get $open)))
-          (then
-            (local.set $depth (i32.add (local.get $depth) (i32.const 1)))
-            (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
-            (br $scan)))
-        (if (i32.eq (local.get $c) (i32.const 92))
-          (then
-            ;; an uppercase sigil keeps `\` literal, but it still hides a
-            ;; delimiter that follows it
-            (if (i32.eqz (i32.and (local.get $flags) (i32.const 1)))
-              (then
-                (local.set $e (call $templateByte (i32.add (global.get $ptr) (i32.const 1))))
-                (global.set $ptr
-                  (i32.add
-                    (global.get $ptr)
-                    (select
-                      (i32.const 2)
-                      (i32.const 1)
-                      (i32.or
-                        (i32.eq (local.get $e) (local.get $close))
-                        (i32.and
-                          (i32.ne (local.get $open) (i32.const 0))
-                          (i32.eq (local.get $e) (local.get $open)))))))
-                (br $scan)))
-            (call $emitTok (local.get $hl) (local.get $seg) (global.get $ptr))
-            (local.set $e (call $lexEscapeEnd (global.get $ptr)))
-            (call $emitTok (enum.get $Token.string.escape) (global.get $ptr) (local.get $e))
-            (global.set $ptr (local.get $e))
-            (local.set $seg (global.get $ptr))
-            (br $scan)))
-        (if
-          (i32.and
-            (i32.eq (call $templateByte (i32.add (global.get $ptr) (i32.const 1))) (i32.const "{"))
-            (i32.eqz (local.get $nested)))
-          (then
-            (call $emitTok (local.get $hl) (local.get $seg) (global.get $ptr))
-            (global.set $ptr (i32.add (global.get $ptr) (i32.const 2)))
-            (call $emitTok
-              (enum.get $Token.punctuation.special)
-              (i32.sub (global.get $ptr) (i32.const 2))
-              (global.get $ptr))
-            (return (i32.or (i32.const 2) (i32.shl (local.get $depth) (i32.const 2))))))
-        (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
-        (br $scan)))
-    (call $emitTok (local.get $hl) (local.get $seg) (global.get $ptr))
-    (i32.or (local.get $status) (i32.shl (local.get $depth) (i32.const 2))))
+    (local.set $raw (i32.and (local.get $lit) (i32.const 0x200)))
+    (local.set $hl (i32.shr_u (local.get $lit) (i32.const 16)))
+    (local.set $hash
+      (select (local.get $close) (i32.const "#") (i32.or (local.get $raw) (local.get $nested))))
+    (loop $scan
+      (global.set $ptr
+        (call $scanFind3 (global.get $ptr) (local.get $close) (i32.const 92) (local.get $hash)))
+      (if (i32.ge_u (global.get $ptr) (global.get $end))
+        (then
+          (call $emitTok (local.get $hl) (local.get $seg) (global.get $ptr))
+          (return (i32.const 0))))
+      (local.set $c (i32.load8_u (global.get $ptr)))
+      (local.set $e (i32.add (global.get $ptr) (i32.const 1)))
+      (if (i32.eq (local.get $c) (local.get $close))
+        (then
+          (if (i32.and (local.get $lit) (i32.const 0x400))
+            (then
+              (if
+                (i32.or
+                  (i32.ne (call $templateByte (local.get $e)) (local.get $close))
+                  (i32.ne (call $templateByte (i32.add (local.get $e) (i32.const 1))) (local.get $close)))
+                (then
+                  (global.set $ptr (local.get $e))
+                  (br $scan)))
+              (local.set $e (i32.add (local.get $e) (i32.const 2)))))
+          (global.set $ptr (local.get $e))
+          (if (i32.and (local.get $lit) (i32.const 0x100))
+            (then (call $lexScanIdent)))
+          (call $emitTok (local.get $hl) (local.get $seg) (global.get $ptr))
+          (return (i32.const 1))))
+      (if (i32.eq (local.get $c) (i32.const 92))
+        (then
+          (if (local.get $raw)
+            (then
+              (global.set $ptr
+                (i32.add (local.get $e) (i32.eq (call $templateByte (local.get $e)) (local.get $close))))
+              (br $scan)))
+          (call $emitTok (local.get $hl) (local.get $seg) (global.get $ptr))
+          (local.set $e (call $lexEscapeEnd (global.get $ptr)))
+          (call $emitTok (enum.get $Token.string.escape) (global.get $ptr) (local.get $e))
+          (global.set $ptr (local.get $e))
+          (local.set $seg (local.get $e))
+          (br $scan)))
+      (if (i32.eq (call $templateByte (local.get $e)) (i32.const "{"))
+        (then
+          (call $emitTok (local.get $hl) (local.get $seg) (global.get $ptr))
+          (local.set $e (i32.add (local.get $e) (i32.const 1)))
+          (call $emitTok (enum.get $Token.punctuation.special) (global.get $ptr) (local.get $e))
+          (global.set $ptr (local.get $e))
+          (return (i32.const 2))))
+      (global.set $ptr (local.get $e))
+      (br $scan))
+    (i32.const 0))
 
   ;; Elixir uses << and >> for bitstrings. The three-byte shifts and
   ;; arrows must stay together so a suffix cannot open a bitstring.
@@ -271,12 +218,10 @@
   (func $exIsOp (param $c i32) (result i32)
     (byteset.get "!&*+-/<=>?\5c^|~" (local.get $c)))
 
-  ;; An open literal body is described by $lit and $depth - see
-  ;; $exLiteralBody; $lit is nonzero while it is being scanned, and its
-  ;; body resumes at $ptr; $iLit and $iDepth hold the
-  ;; literal suspended by a `#{` interpolation whose braces $interp counts. $decl is 1 after `def` and 2 after `defmodule`;
-  ;; $member is 1 after `.`; $docAttr is 1 after `@doc`, `@moduledoc`, or
-  ;; `@typedoc`, whose string is documentation. All are checkpointed.
+  ;; $lit holds the open literal. During interpolation $iLit holds
+  ;; the suspended literal and $interp counts braces. $decl selects
+  ;; the next definition name. $member follows a dot and $docAttr
+  ;; marks an upcoming documentation string.
   (func $hlElixir
     (local $c i32)
     (local $c2 i32)
@@ -294,29 +239,17 @@
     (local $docAttr i32)
     (local $interp i32)
     (local $lit i32)
-    (local $depth i32)
     (local $iLit i32)
-    (local $iDepth i32)
     (call $lexEmitLeadingContinuation)
     (block $done
       (loop $next
-        ;; an open literal body; every path here leaves its unemitted bytes
-        ;; starting at $ptr, as does a chunk boundary
         (if (local.get $lit)
           (then
-            (br_if $done (i32.ge_u (global.get $ptr) (global.get $end)))
-            (local.set $status
-              (call $exLiteralBody
-                (local.get $lit)
-                (local.get $depth)
-                (local.get $interp)))
-            (local.set $depth (i32.shr_u (local.get $status) (i32.const 2)))
-            (local.set $status (i32.and (local.get $status) (i32.const 3)))
+            (local.set $status (call $exLiteralBody (local.get $lit) (local.get $interp)))
             (br_if $done (i32.eqz (local.get $status)))
             (if (i32.eq (local.get $status) (i32.const 2))
               (then
                 (local.set $iLit (local.get $lit))
-                (local.set $iDepth (local.get $depth))
                 (local.set $interp (i32.const 1))))
             (local.set $lit (i32.const 0))
             (br $next)))
@@ -340,94 +273,14 @@
             (local.set $member (local.get $wasMember))
             (br $next)))
 
-        ;; strings, charlists, and their `"""` heredocs; a heredoc after
-        ;; `@doc` is documentation. The body is scanned at the top of the
-        ;; loop.
-        (if (i32.or (i32.eq (local.get $c) (i32.const 34)) (i32.eq (local.get $c) (i32.const 39)))
+        (if (byteset.get "~\22'" (local.get $c))
           (then
-            (if
-              (i32.and
-                (i32.eq (local.get $c2) (local.get $c))
-                (i32.eq (local.get $c3) (local.get $c)))
-              (then
-                (local.set $lit (i32.const 9))
-                (global.set $ptr (i32.add (global.get $ptr) (i32.const 3))))
-              (else
-                (local.set $lit (i32.const 1))
-                (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))))
-            (local.set $lit
-              (i32.or
-                (local.get $c)
-                (i32.shl
-                  (i32.or (local.get $lit) (i32.shl (local.get $docAttr) (i32.const 2)))
-                  (i32.const 16))))
-            (call $emitTok
-              (select (enum.get $Token.comment.doc) (enum.get $Token.string) (local.get $docAttr))
-              (local.get $lhs)
-              (global.get $ptr))
-            (local.set $depth (i32.const 0))
+            (local.set $lit (call $exOpenLiteral (local.get $lhs) (local.get $docAttr)))
             (local.set $docAttr (i32.const 0))
-            (br $next)))
-        ;; sigils: `~r/.../`, `~s(...)`, `~w[...]`, `~H"""..."""`; a
-        ;; lowercase letter interpolates, an uppercase one does not
-        (if
-          (i32.and
-            (i32.eq (local.get $c) (i32.const "~"))
-            (i32.and
-              (i32.le_u
-                (i32.sub (i32.or (local.get $c2) (i32.const 32)) (i32.const "a"))
-                (i32.const 25))
-              (i32.and
-                (i32.gt_u (local.get $c3) (i32.const 32))
-                (i32.and
-                  (i32.lt_u (local.get $c3) (i32.const 128))
-                  (i32.eqz (call $lexIsIdentContinue (local.get $c3)))))))
-          (then
-            ;; the opener in $p, its closer in $kind, and the flags in $hl
-            (local.set $p (local.get $c3))
-            (local.set $kind (call $exCloser (local.get $p)))
-            (if (i32.eq (local.get $kind) (local.get $p))
-              (then (local.set $p (i32.const 0))))
-            (local.set $hl
-              (i32.or
-                (i32.const 2)
-                (select
-                  (i32.const 1)
-                  (i32.const 64)
-                  (i32.le_u (i32.sub (local.get $c2) (i32.const "a")) (i32.const 25)))))
-            (if (i32.eq (i32.or (local.get $c2) (i32.const 32)) (i32.const "r"))
-              (then (local.set $hl (i32.or (local.get $hl) (i32.const 32)))))
-            (local.set $hl (i32.or (local.get $hl) (i32.shl (local.get $docAttr) (i32.const 2))))
-            (local.set $docAttr (i32.const 0))
-            (global.set $ptr (i32.add (global.get $ptr) (i32.const 3)))
-            (if
-              (i32.and
-                (i32.eqz (local.get $p))
-                (i32.and
-                  (i32.or
-                    (i32.eq (local.get $kind) (i32.const 34))
-                    (i32.eq (local.get $kind) (i32.const 39)))
-                  (i32.and
-                    (i32.eq (call $templateByte (global.get $ptr)) (local.get $kind))
-                    (i32.eq
-                      (call $templateByte (i32.add (global.get $ptr) (i32.const 1)))
-                      (local.get $kind)))))
+            (if (local.get $lit)
               (then
-                (local.set $hl (i32.or (local.get $hl) (i32.const 8)))
-                (global.set $ptr (i32.add (global.get $ptr) (i32.const 2)))))
-            (call $emitTok
-              (select
-                (enum.get $Token.string.regex)
-                (select (enum.get $Token.comment.doc) (enum.get $Token.string) (i32.and (local.get $hl) (i32.const 4)))
-                (i32.and (local.get $hl) (i32.const 32)))
-              (local.get $lhs)
-              (global.get $ptr))
-            (local.set $lit
-              (i32.or
-                (i32.or (local.get $kind) (i32.shl (local.get $p) (i32.const 8)))
-                (i32.shl (local.get $hl) (i32.const 16))))
-            (local.set $depth (i32.const 0))
-            (br $next)))
+                (call $emitTok (i32.shr_u (local.get $lit) (i32.const 16)) (local.get $lhs) (global.get $ptr))
+                (br $next)))))
 
         ;; atoms: `:name`, `:"quoted"`, `:'quoted'`, `:+`; `::` is a typespec
         ;; operator. Quoted atoms use the same rules as strings.
@@ -441,8 +294,8 @@
                   (enum.get $Token.string.special.symbol)
                   (local.get $lhs)
                   (global.get $ptr))
-                (local.set $lit (i32.or (local.get $c2) (i32.const 0x810000)))
-                (local.set $depth (i32.const 0))
+                (local.set $lit
+                  (i32.or (local.get $c2) (i32.shl (enum.get $Token.string.special.symbol) (i32.const 16))))
                 (br $next)))
             (if (call $lexIsIdentStart (local.get $c2))
               (then
@@ -647,7 +500,7 @@
                           (local.get $lhs)
                           (global.get $ptr))
                         (local.set $lit (local.get $iLit))
-                        (local.set $depth (local.get $iDepth))
+                        (local.set $iLit (i32.const 0))
                         (local.set $decl (i32.const 0))
                         (br $next)))))))
             (call $emitTok (enum.get $Token.punctuation.bracket) (local.get $lhs) (global.get $ptr))

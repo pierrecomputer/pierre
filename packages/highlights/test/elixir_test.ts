@@ -470,9 +470,7 @@ void t.test('elixir: a regex sigil across a line break resumes', () => {
   ]);
 });
 
-void t.test('elixir: escapes before an interpolation in a long body', () => {
-  // the next `#` found before the escapes is reused rather than searched
-  // for again after each one
+void t.test('elixir: escapes before and after a heredoc interpolation', () => {
   const code = 'x = """\na \\n b #{c} \\t d\n"""\ny';
   assertLineFedParity('elixir', code);
   assert.deepEqual(tokenKinds('elixir', code), [
@@ -690,3 +688,21 @@ void t.test('elixir: quoted atoms stay open across lines', () => {
     ['next', 'variable'],
   ]);
 });
+
+void t.test(
+  'elixir: sigils stop at the first unescaped closing delimiter',
+  () => {
+    for (const sigil of ['~s(a(b)', '~S[a[b]', '~s{a{b}', '~S<a<b>']) {
+      const code = sigil + ' <> next';
+      assert.deepEqual(tokenKinds('elixir', code), [
+        [sigil, 'string'],
+        ['<>', 'operator'],
+        ['next', 'variable'],
+      ]);
+      assertLineFedParity('elixir', code.replace('b', '\nb'));
+    }
+    for (const invalid of ['~s!', '~R#', '~s`', '~r:']) {
+      assert.equal(tokenKinds('elixir', invalid)[0][1], 'operator', invalid);
+    }
+  }
+);
