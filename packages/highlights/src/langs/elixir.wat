@@ -85,15 +85,25 @@
       (then
         (local.set $name (call $templateByte (i32.add (local.get $p) (i32.const 1))))
         (local.set $p (i32.add (local.get $p) (i32.const 2)))
-        (local.set $q (call $templateByte (local.get $p)))
-        (if
-          (i32.or
-            (i32.gt_u (i32.sub (i32.or (local.get $name) (i32.const 32)) (i32.const "a")) (i32.const 25))
-            (i32.eqz (byteset.get "\22'([{<|/" (local.get $q))))
+        (if (i32.le_u (i32.sub (local.get $name) (i32.const "A")) (i32.const 25))
+          (then
+            ;; A multi-letter name such as I18N is always a raw sigil.
+            (local.set $flags (i32.const 0x300))
+            (block $named
+              (loop $more
+                (local.set $q (call $templateByte (local.get $p)))
+                (br_if $named (i32.eqz (byteset.get "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" (local.get $q))))
+                (local.set $name (i32.const 0))
+                (local.set $p (i32.add (local.get $p) (i32.const 1)))
+                (br $more))))
+          (else
+            (if (i32.gt_u (i32.sub (local.get $name) (i32.const "a")) (i32.const 25))
+              (then (return (i32.const 0))))
+            (local.set $flags (i32.const 0x100))
+            (local.set $q (call $templateByte (local.get $p)))))
+        (if (i32.eqz (byteset.get "\22'([{<|/" (local.get $q)))
           (then (return (i32.const 0))))
-        (local.set $flags
-          (select (i32.const 0x300) (i32.const 0x100) (i32.lt_u (local.get $name) (i32.const "a"))))
-        (if (i32.eq (i32.or (local.get $name) (i32.const 32)) (i32.const "r"))
+        (if (i32.and (i32.eqz (local.get $doc)) (byteset.get "rR" (local.get $name)))
           (then (local.set $hl (enum.get $Token.string.regex))))
         (local.set $q (call $exCloser (local.get $q))))
       (else
@@ -177,7 +187,13 @@
               (local.set $e (i32.add (local.get $e) (i32.const 2)))))
           (global.set $ptr (local.get $e))
           (if (i32.and (local.get $lit) (i32.const 0x100))
-            (then (call $lexScanIdent)))
+            (then
+              (loop $modifiers
+                (local.set $c (call $templateByte (global.get $ptr)))
+                (if (byteset.get "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789" (local.get $c))
+                  (then
+                    (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
+                    (br $modifiers))))))
           (call $emitTok (local.get $hl) (local.get $seg) (global.get $ptr))
           (return (i32.const 1))))
       (if (i32.eq (local.get $c) (i32.const 92))

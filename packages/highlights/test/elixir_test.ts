@@ -761,3 +761,16 @@ void t.test('elixir: raw sigils only escape closing delimiters', () => {
     ['c}', 'string'],
   ]);
 });
+
+void t.test('elixir: raw sigil names and modifiers can include digits', () => {
+  for (const sigil of ['~I18N"hello #{name}"', '~RX/abc/u8']) {
+    assert.deepEqual(tokenKinds('elixir', sigil), [[sigil, 'string']]);
+  }
+  const code = '~MAT"""\n#{literal}\n"""';
+  assertLineFedParity('elixir', code);
+  assert.deepEqual(tokenKinds('elixir', code), [
+    ['~MAT"""', 'string'],
+    ['#{literal}', 'string'],
+    ['"""', 'string'],
+  ]);
+});
