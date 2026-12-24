@@ -949,3 +949,16 @@ void t.test(
     ]);
   }
 );
+
+void t.test(
+  'elixir: an ellipsis is an identifier and two dots form a range',
+  () => {
+    assert.deepEqual(tokenKinds('elixir', '... == 1..n'), [
+      ['...', 'variable'],
+      ['==', 'operator'],
+      ['1', 'number'],
+      ['..', 'operator'],
+      ['n', 'variable'],
+    ]);
+  }
+);

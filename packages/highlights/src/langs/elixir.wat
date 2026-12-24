@@ -666,7 +666,13 @@
         (if (local.get $rhs)
           (then
             (global.set $ptr (local.get $rhs))
-            (call $emitTok (enum.get $Token.operator) (local.get $lhs) (global.get $ptr))
+            ;; Three dots form an identifier, for example in [term(), ...].
+            (local.set $hl
+              (select (enum.get $Token.variable) (enum.get $Token.operator)
+                (i32.and
+                  (i32.eq (local.get $c) (i32.const "."))
+                  (i32.eq (i32.sub (local.get $rhs) (local.get $lhs)) (i32.const 3)))))
+            (call $emitTok (local.get $hl) (local.get $lhs) (global.get $ptr))
             (br $next)))
 
         (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
