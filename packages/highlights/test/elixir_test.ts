@@ -1165,3 +1165,32 @@ void t.test('elixir: a pipe supplies the argument to the final name', () => {
     assert.equal(wordColor(html, name), distinctColorOf('variable'), name);
   }
 });
+
+void t.test('elixir: unused variables share the comment color', () => {
+  const code = [
+    'def _helper(_, _arg), do: __OTHER__',
+    '_helper(__MODULE__)',
+    'data._key',
+    '[_key: 1]',
+    'x |> _trim',
+  ].join('\n');
+  const html = distinctHl(code);
+  for (const name of ['_', '_arg', '__OTHER__']) {
+    assert.equal(exactColor(html, name), distinctColorOf('comment'), name);
+  }
+  assert.equal(
+    exactColor(html, '_helper'),
+    distinctColorOf('function.definition')
+  );
+  assert.equal(
+    exactColor(html, '__MODULE__'),
+    distinctColorOf('variable.special')
+  );
+  assert.equal(exactColor(html, '_key'), distinctColorOf('property'));
+  assert.equal(
+    exactColor(html, '_key:'),
+    distinctColorOf('string.special.symbol')
+  );
+  assert.equal(exactColor(html, '_trim'), distinctColorOf('function'));
+  assert.equal(tokenKinds('elixir', '_helper()')[0]?.[1], 'function');
+});

@@ -577,6 +577,13 @@
                       (then (local.set $hl (enum.get $Token.function))))
                     (if (i32.eq (local.get $hl) (enum.get $Token.property))
                       (then (local.set $hl (enum.get $Token.function.method))))))))
+            ;; Only variables use the unused-name color. A callback,
+            ;; key, field or built-in can also start with an underscore.
+            (if
+              (i32.and
+                (i32.eq (local.get $c) (i32.const "_"))
+                (i32.eq (local.get $hl) (enum.get $Token.variable)))
+              (then (local.set $hl (enum.get $Token.comment))))
             (call $emitTok (local.get $hl) (local.get $lhs) (global.get $ptr))
             (br $next)))
 
