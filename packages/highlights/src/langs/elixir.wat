@@ -8,7 +8,7 @@
 
   ;; The next name can follow a definition, alias or dot. The low
   ;; byte of a keyword entry is its token. Bit 8 marks a definition.
-  ;; Bit 9 distinguishes control macros from reserved words.
+  ;; Bit 9 marks names that have keyword colors only in calls.
   (enum $ExAfter "other" "def" "operand" "module" "pipe" "dot" "moduleDot" "pipeDot")
 
   (keyword-table $exWords $mem.elixirWords $mem.elixirWords+192
@@ -16,11 +16,11 @@
     (group $Token.keyword.control+512
       "if" "for" "case" "cond" "with" "raise" "throw" "unless"
       "quote" "unquote" "unquote_splicing" "super" "try")
-    (group $Token.keyword.declaration+256
+    (group $Token.keyword.declaration+768
       "def" "defp" "defmacro" "defmacrop" "defguard" "defdelegate")
-    (group $Token.keyword.declaration
+    (group $Token.keyword.declaration+512
       "defmodule" "defprotocol" "defimpl" "defstruct" "defexception" "defoverridable" "defcallback")
-    (group $Token.keyword.import "use" "alias" "import" "require")
+    (group $Token.keyword.import+512 "use" "alias" "import" "require")
     (group $Token.keyword.operator "in" "or" "and" "not" "when")
     (group $Token.boolean "true" "false")
     (group $Token.constant.builtin "nil")
@@ -55,14 +55,14 @@
           (i32.or
             (i64.eq (local.get $word) (i64.const "receive"))
             (i64.eq (local.get $word) (i64.const "reraise")))
-          (then (return (enum.get $Token.keyword.control))))))
+          (then (return (i32.or (enum.get $Token.keyword.control) (i32.const 512)))))))
     (if (i32.eq (local.get $n) (i32.const 9))
       (then
         (if
           (i32.and
             (i64.eq (i64.load (local.get $lhs)) (i64.const "defguard"))
             (i32.eq (i32.load8_u offset=8 (local.get $lhs)) (i32.const "p")))
-          (then (return (i32.or (enum.get $Token.keyword.declaration) (i32.const 256)))))))
+          (then (return (i32.or (enum.get $Token.keyword.declaration) (i32.const 768)))))))
     (i32.const -1))
 
   (func $exUpper (param $c i32) (result i32)
@@ -536,6 +536,15 @@
               (if (i32.ge_s (local.get $kind) (i32.const 0))
                 (then
                   (local.set $hl (i32.and (local.get $kind) (i32.const 255)))
+                  (br_if $name (i32.eqz (i32.and (local.get $kind) (i32.const 512))))
+                  ;; A macro can start a nested block, as in do quote do.
+                  ;; Pass zero to accept do without checking the line prefix.
+                  (if (i32.eqz (call $exCall (i32.const 0) (local.get $rhs)))
+                    (then
+                      (local.set $hl
+                        (select (enum.get $Token.function.definition) (enum.get $Token.variable)
+                          (i32.eq (local.get $prev) (enum.get $ExAfter.def))))
+                      (br $name)))
                   (if (i32.and (local.get $kind) (i32.const 256))
                     (then (local.set $after (enum.get $ExAfter.def))))
                   (br $name)))

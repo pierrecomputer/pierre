@@ -1194,3 +1194,32 @@ void t.test('elixir: unused variables share the comment color', () => {
   assert.equal(exactColor(html, '_trim'), distinctColorOf('function'));
   assert.equal(tokenKinds('elixir', '_helper()')[0]?.[1], 'function');
 });
+
+void t.test('elixir: kernel names and directives can also be variables', () => {
+  for (const name of [
+    'alias',
+    'import',
+    'for',
+    'receive',
+    'quote',
+    'raise',
+    'def',
+  ]) {
+    assert.deepEqual(tokenKinds('elixir', name + ' = 1'), [
+      [name, 'variable'],
+      ['=', 'operator'],
+      ['1', 'number'],
+    ]);
+  }
+  assert.deepEqual(tokenKinds('elixir', 'alias Demo\nfor x <- xs, do: x'), [
+    ['alias', 'keyword.import'],
+    ['Demo', 'type'],
+    ['for', 'keyword.control'],
+    ['x', 'variable'],
+    ['<-', 'operator'],
+    ['xs', 'variable'],
+    [',', 'punctuation.delimiter'],
+    ['do:', 'string.special.symbol'],
+    ['x', 'variable'],
+  ]);
+});
