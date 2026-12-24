@@ -247,8 +247,16 @@
     (local.set $hash
       (select (local.get $close) (i32.const "#") (i32.or (local.get $raw) (local.get $full))))
     (loop $scan
-      (global.set $ptr
-        (call $scanFind3 (global.get $ptr) (local.get $close) (i32.const 92) (local.get $hash)))
+      ;; Skip the SIMD search when an escape, interpolation or closer
+      ;; starts at the cursor. This is common after a previous escape.
+      (local.set $c (call $templateByte (global.get $ptr)))
+      (if
+        (i32.and
+          (i32.ne (local.get $c) (i32.const 92))
+          (i32.and (i32.ne (local.get $c) (local.get $close)) (i32.ne (local.get $c) (local.get $hash))))
+        (then
+          (global.set $ptr
+            (call $scanFind3 (global.get $ptr) (local.get $close) (i32.const 92) (local.get $hash)))))
       (if (i32.ge_u (global.get $ptr) (global.get $end))
         (then
           (call $emitTok (local.get $hl) (local.get $seg) (global.get $ptr))

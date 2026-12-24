@@ -1330,3 +1330,19 @@ void t.test(
     }
   }
 );
+
+void t.test(
+  'elixir: adjacent escapes stop before interpolation and closing quotes',
+  () => {
+    const code = '"\\n\\x41\\u{42}#{v}\\r\\t"';
+    assert.deepEqual(tokenKinds('elixir', code), [
+      ['"', 'string'],
+      ['\\n\\x41\\u{42}', 'string.escape'],
+      ['#{', 'punctuation.special'],
+      ['v', 'variable'],
+      ['}', 'punctuation.special'],
+      ['\\r\\t', 'string.escape'],
+      ['"', 'string'],
+    ]);
+  }
+);
