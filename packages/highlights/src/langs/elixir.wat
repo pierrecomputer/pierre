@@ -6,16 +6,18 @@
 
   (import "@pierre/wat-tools/common.wat")
 
-  ;; The low byte selects the token. The next byte marks a function
-  ;; or module definition so the next name gets its definition color.
+  ;; The next name can follow a definition, alias or dot. The low
+  ;; byte of a keyword entry is its token. The next byte is $ExAfter.
+  (enum $ExAfter "other" "def" "alias" "dot")
+
   (keyword-table $exWords $mem.elixirWords $mem.elixirWords+192
     (group $Token.keyword.control
       "do" "if" "fn" "end" "for" "case" "cond" "else" "with" "after" "catch" "raise" "throw"
       "unless" "rescue" "quote" "unquote" "unquote_splicing" "super" "try")
     (group $Token.keyword.declaration+256
       "def" "defp" "defmacro" "defmacrop" "defguard" "defdelegate")
-    (group $Token.keyword.declaration+512 "defmodule" "defprotocol" "defimpl")
-    (group $Token.keyword.declaration "defstruct" "defexception" "defoverridable" "defcallback")
+    (group $Token.keyword.declaration
+      "defmodule" "defprotocol" "defimpl" "defstruct" "defexception" "defoverridable" "defcallback")
     (group $Token.keyword.import "use" "alias" "import" "require")
     (group $Token.keyword.operator "in" "or" "and" "not" "when")
     (group $Token.boolean "true" "false")
@@ -60,6 +62,9 @@
             (i32.eq (i32.load8_u offset=8 (local.get $lhs)) (i32.const "p")))
           (then (return (i32.or (enum.get $Token.keyword.declaration) (i32.const 256)))))))
     (i32.const -1))
+
+  (func $exUpper (param $c i32) (result i32)
+    (i32.le_u (i32.sub (local.get $c) (i32.const "A")) (i32.const 25)))
 
   ;; A keyword key ends in a colon followed by space or a line break.
   ;; Also accept a trailing colon while the user is still typing.
@@ -341,7 +346,6 @@
   ;; $lit holds the open literal. During interpolation $iLit holds
   ;; the suspended literal and $interp counts braces. Save one outer
   ;; pair for nested interpolation. Deeper literals keep #{ as text.
-  ;; $decl selects a definition name. $member follows a dot.
   (func $hlElixir
     (local $c i32)
     (local $c2 i32)
@@ -353,9 +357,8 @@
     (local $kind i32)
     (local $hl i32)
     (local $status i32)
-    (local $decl i32)
-    (local $member i32)
-    (local $wasMember i32)
+    (local $after i32)
+    (local $prev i32)
     (local $interp i32)
     (local $lit i32)
     (local $iLit i32)
@@ -385,16 +388,12 @@
         (local.set $c (i32.load8_u (global.get $ptr)))
         (local.set $c2 (call $templateByte (i32.add (global.get $ptr) (i32.const 1))))
         (local.set $c3 (call $templateByte (i32.add (global.get $ptr) (i32.const 2))))
-        ;; only `.` sets $member and a comment keeps it; every other token
-        ;; clears it
-        (local.set $wasMember (local.get $member))
-        (local.set $member (i32.const 0))
-
         (if (i32.eq (local.get $c) (i32.const "#"))
           (then
             (call $lexLineComment (i32.const 1) (enum.get $Token.comment))
-            (local.set $member (local.get $wasMember))
             (br $next)))
+        (local.set $prev (local.get $after))
+        (local.set $after (enum.get $ExAfter.other))
 
         (if (byteset.get "~\22'" (local.get $c))
           (then
@@ -500,80 +499,50 @@
             (call $exScanName)
             (local.set $c3 (call $templateByte (global.get $ptr)))
             (local.set $rhs (global.get $ptr))
-            (local.set $p (call $lexSkipSpaceAt (local.get $rhs)))
-            (if (i32.and (i32.eqz (local.get $wasMember)) (call $exKeyColon (local.get $rhs)))
-              (then
-                (global.set $ptr (i32.add (local.get $rhs) (i32.const 1)))
-                (call $emitTok
-                  (enum.get $Token.string.special.symbol)
-                  (local.get $lhs)
-                  (global.get $ptr))
-                (local.set $decl (i32.const 0))
-                (br $next)))
-            (local.set $kind
-              (select
-                (i32.const -1)
-                (call $exWordHl (local.get $lhs) (local.get $rhs))
-                (local.get $wasMember)))
-            (if (i32.ge_s (local.get $kind) (i32.const 0))
-              (then
-                (local.set $hl (i32.and (local.get $kind) (i32.const 255)))
-                (local.set $decl (i32.shr_u (local.get $kind) (i32.const 8))))
-              (else
-                (if (local.get $decl)
-                  (then
-                    (local.set $hl
-                      (select
-                        (enum.get $Token.function.definition)
-                        (enum.get $Token.type)
-                        (i32.eq (local.get $decl) (i32.const 1))))
-                    ;; `defmodule Foo.Bar` keeps the head open through the dots
-                    (if
-                      (i32.eqz
+            (block $name
+              (if (call $exKeyColon (local.get $rhs))
+                (then
+                  (global.set $ptr (i32.add (local.get $rhs) (i32.const 1)))
+                  (local.set $hl (enum.get $Token.string.special.symbol))
+                  (br $name)))
+              (if (call $exUpper (local.get $c))
+                (then
+                  (local.set $after (enum.get $ExAfter.alias))
+                  (local.set $hl (enum.get $Token.type))
+                  (br $name)))
+              (local.set $p (call $lexSkipSpaceAt (local.get $rhs)))
+              (local.set $c2 (call $templateByte (local.get $p)))
+              (if (i32.eq (local.get $prev) (enum.get $ExAfter.dot))
+                (then
+                  (local.set $hl
+                    (select (enum.get $Token.function.method) (enum.get $Token.property)
+                      (i32.eq (local.get $c2) (i32.const "("))))
+                  (br $name)))
+              (local.set $kind (call $exWordHl (local.get $lhs) (local.get $rhs)))
+              (if (i32.ge_s (local.get $kind) (i32.const 0))
+                (then
+                  (local.set $hl (i32.and (local.get $kind) (i32.const 255)))
+                  (local.set $after (i32.shr_u (local.get $kind) (i32.const 8)))
+                  (br $name)))
+              (if (i32.eq (local.get $prev) (enum.get $ExAfter.def))
+                (then
+                  (local.set $hl (enum.get $Token.function.definition))
+                  (br $name)))
+              (local.set $hl (enum.get $Token.variable))
+              (if
+                (i32.or
+                  (i32.eq (local.get $c3) (i32.const "("))
+                  (i32.and
+                    (i32.gt_u (local.get $p) (local.get $rhs))
+                    (i32.or
+                      (byteset.get "\22'@" (local.get $c2))
+                      (i32.or
                         (i32.and
-                          (i32.eq (local.get $decl) (i32.const 2))
-                          (i32.eq (local.get $c3) (i32.const "."))))
-                      (then (local.set $decl (i32.const 0)))))
-                  (else
-                    (if
-                      (i32.le_u
-                        (i32.sub (local.get $c) (i32.const "A"))
-                        (i32.const 25))
-                      (then (local.set $hl (enum.get $Token.type)))
-                      (else
-                        (local.set $c2 (call $templateByte (local.get $p)))
-                        (if (local.get $wasMember)
-                          (then
-                            (local.set $hl
-                              (select
-                                (enum.get $Token.function.method)
-                                (enum.get $Token.property)
-                                (i32.eq (local.get $c2) (i32.const "(")))))
-                          (else
-                            ;; `foo(` and `foo arg` are calls; `_x` and the
-                            ;; rest are variables
-                            (if
-                              (i32.or
-                                (i32.eq (local.get $c3) (i32.const "("))
-                                (i32.and
-                                  (i32.gt_u (local.get $p) (local.get $rhs))
-                                  (i32.or
-                                    (i32.or
-                                      (i32.eq (local.get $c2) (i32.const 34))
-                                      (i32.eq (local.get $c2) (i32.const 39)))
-                                    (i32.or
-                                      (i32.and
-                                        (i32.eq (local.get $c2) (i32.const ":"))
-                                        (call $lexIsNameStart
-                                          (call $templateByte (i32.add (local.get $p) (i32.const 1)))))
-                                      (i32.or
-                                        (i32.eq (local.get $c2) (i32.const "@"))
-                                        (i32.and
-                                          (call $lexIsNameStart (local.get $c2))
-                                          (call $exArgWord (local.get $p))))))))
-                              (then (local.set $hl (enum.get $Token.function)))
-                              (else (local.set $hl (enum.get $Token.variable))))))))))))
-            (call $emitTok (local.get $hl) (local.get $lhs) (local.get $rhs))
+                          (i32.eq (local.get $c2) (i32.const ":"))
+                          (call $lexIsNameStart (call $templateByte (i32.add (local.get $p) (i32.const 1)))))
+                        (i32.and (call $lexIsNameStart (local.get $c2)) (call $exArgWord (local.get $p)))))))
+                (then (local.set $hl (enum.get $Token.function)))))
+            (call $emitTok (local.get $hl) (local.get $lhs) (global.get $ptr))
             (br $next)))
 
         (if
@@ -625,10 +594,8 @@
                         (local.set $interp (local.get $outerBraces))
                         (local.set $outerLit (i32.const 0))
                         (local.set $outerBraces (i32.const 0))
-                        (local.set $decl (i32.const 0))
                         (br $next)))))))
             (call $emitTok (enum.get $Token.punctuation.bracket) (local.get $lhs) (global.get $ptr))
-            (local.set $decl (i32.const 0))
             (br $next)))
         (if (i32.or (i32.eq (local.get $c) (i32.const ",")) (i32.eq (local.get $c) (i32.const ";")))
           (then
@@ -637,17 +604,20 @@
               (enum.get $Token.punctuation.delimiter)
               (local.get $lhs)
               (global.get $ptr))
-            (local.set $decl (i32.const 0))
             (br $next)))
         (if
           (i32.and (i32.eq (local.get $c) (i32.const ".")) (i32.ne (local.get $c2) (i32.const ".")))
           (then
             (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
-            (call $emitTok
-              (enum.get $Token.punctuation.delimiter)
-              (local.get $lhs)
-              (global.get $ptr))
-            (local.set $member (i32.const 1))
+            ;; A dot between aliases belongs to the module name. A call
+            ;; or field access uses the dot operator.
+            (local.set $hl (enum.get $Token.operator))
+            (if (i32.eq (local.get $prev) (enum.get $ExAfter.alias))
+              (then
+                (if (call $exUpper (call $templateByte (call $lexSkipSpaceAt (global.get $ptr))))
+                  (then (local.set $hl (enum.get $Token.type))))))
+            (call $emitTok (local.get $hl) (local.get $lhs) (global.get $ptr))
+            (local.set $after (enum.get $ExAfter.dot))
             (br $next)))
         ;; `%Struct{}` and `%{}`
         (if (i32.eq (local.get $c) (i32.const "%"))

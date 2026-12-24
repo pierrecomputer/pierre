@@ -92,7 +92,7 @@ void t.test(
       exact(html, 'defmodule'),
       distinctColor('keyword.declaration')
     );
-    assert.equal(exact(html, 'Demo'), distinctColor('type'));
+    assert.equal(exact(html, 'Demo.Box'), distinctColor('type'));
     assert.equal(within(html, '\n  doc\n'), distinctColor('comment.doc'));
     assert.equal(exact(html, '@max'), distinctColor('attribute'));
     assert.equal(exact(html, 'use'), distinctColor('keyword.import'));
@@ -264,8 +264,7 @@ void t.test('elixir: module directives, attributes, and every def form', () => {
     );
   }
   for (const type of [
-    'Shop',
-    'Cart',
+    'Shop.Cart',
     'GenServer',
     'Enum',
     'Item',
@@ -973,6 +972,34 @@ void t.test(
       ['{}', 'punctuation.bracket'],
       ['}', 'punctuation.special'],
       ['"', 'string'],
+    ]);
+  }
+);
+
+void t.test(
+  'elixir: dots separate calls and fields but belong to module aliases',
+  () => {
+    for (const name of ['One.Two.Three', 'One . Two', 'One.\tTwo']) {
+      assert.deepEqual(tokenKinds('elixir', name), [[name, 'type']]);
+    }
+    const code = 'Demo.Box.new()\nmap.key\nf.(1)\ndefmodule name do';
+    assertLineFedParity('elixir', code);
+    assert.deepEqual(tokenKinds('elixir', code), [
+      ['Demo.Box', 'type'],
+      ['.', 'operator'],
+      ['new', 'function.method'],
+      ['()', 'punctuation.bracket'],
+      ['map', 'variable'],
+      ['.', 'operator'],
+      ['key', 'property'],
+      ['f', 'variable'],
+      ['.', 'operator'],
+      ['(', 'punctuation.bracket'],
+      ['1', 'number'],
+      [')', 'punctuation.bracket'],
+      ['defmodule', 'keyword.declaration'],
+      ['name', 'variable'],
+      ['do', 'keyword.control'],
     ]);
   }
 );
