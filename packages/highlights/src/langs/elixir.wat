@@ -513,7 +513,10 @@
         ;; `?c` character codes: `?a`, `?é`, and escapes such as `?\n`. A
         ;; plain character must not run into a name (`?ab` is not one); an
         ;; escape is always one, but never takes a line break.
-        (if (i32.and (i32.eq (local.get $c) (i32.const "?")) (i32.gt_u (local.get $c2) (i32.const 32)))
+        (if
+          (i32.and
+            (i32.eq (local.get $c) (i32.const "?"))
+            (i32.or (i32.ge_u (local.get $c2) (i32.const 32)) (i32.eq (local.get $c2) (i32.const 9))))
           (then
             (if (i32.eq (local.get $c2) (i32.const 92))
               (then

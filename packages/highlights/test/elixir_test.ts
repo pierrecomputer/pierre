@@ -664,3 +664,13 @@ void t.test(
     }
   }
 );
+
+void t.test('elixir: a space or tab can be a character literal', () => {
+  for (const char of ['? ', '?\t']) {
+    assert.deepEqual(tokenKinds('elixir', char), [['?', 'string.special']]);
+  }
+  assert.deepEqual(tokenKinds('elixir', '?\nnext'), [
+    ['?', 'operator'],
+    ['next', 'variable'],
+  ]);
+});
