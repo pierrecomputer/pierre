@@ -730,3 +730,21 @@ void t.test(
     ]);
   }
 );
+
+void t.test('elixir: Unicode and hex escapes include their digits', () => {
+  const code = '"a\\u0301b\\xFFc" <> ~s(\\u{1F600}) <> :"\\x{ff}"';
+  assertLineFedParity('elixir', code);
+  const html = distinctHl(code);
+  for (const escape of ['\\u0301', '\\xFF', '\\u{1F600}', '\\x{ff}']) {
+    assert.equal(exact(html, escape), distinctColor('string.escape'), escape);
+  }
+  assert.deepEqual(tokenKinds('elixir', '"\\u12" <> "\\x"'), [
+    ['"', 'string'],
+    ['\\u', 'string.escape'],
+    ['12"', 'string'],
+    ['<>', 'operator'],
+    ['"', 'string'],
+    ['\\x', 'string.escape'],
+    ['"', 'string'],
+  ]);
+});

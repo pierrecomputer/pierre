@@ -111,6 +111,32 @@
         (global.set $ptr (i32.add (global.get $ptr) (i32.const 2)))))
     (i32.or (i32.or (local.get $q) (local.get $flags)) (i32.shl (local.get $hl) (i32.const 16))))
 
+  ;; Extend a two-byte escape only when its digits match. Leave the
+  ;; closing quote and the following expression to the literal scanner.
+  (func $exEscapeEnd (param $p i32) (result i32)
+    (local $c i32)
+    (local $start i32)
+    (local $e i32)
+    (local.set $c (call $templateByte (i32.add (local.get $p) (i32.const 1))))
+    (if (i32.eqz (byteset.get "ux" (local.get $c)))
+      (then (return (call $lexEscapeEnd (local.get $p)))))
+    (local.set $start (i32.add (local.get $p) (i32.const 2)))
+    (if (i32.eq (call $templateByte (local.get $start)) (i32.const "{"))
+      (then
+        (local.set $p (i32.add (local.get $start) (i32.const 1)))
+        (local.set $e (call $scanHexRun (local.get $p) (i32.const 6)))
+        (if
+          (i32.and
+            (i32.gt_u (local.get $e) (local.get $p))
+            (i32.eq (call $templateByte (local.get $e)) (i32.const "}")))
+          (then (return (i32.add (local.get $e) (i32.const 1)))))
+        (return (local.get $start))))
+    (if (i32.eq (local.get $c) (i32.const "x"))
+      (then (return (call $scanHexRun (local.get $start) (i32.const 2)))))
+    (local.set $e (call $scanHexRun (local.get $start) (i32.const 4)))
+    (select (local.get $e) (local.get $start)
+      (i32.eq (i32.sub (local.get $e) (local.get $start)) (i32.const 4))))
+
   ;; Scan the body until the closing delimiter (1), interpolation (2)
   ;; or the current input boundary (0). A paired sigil such as ~s(...)
   ;; ends at the first unescaped closer. Extra openers are plain text.
@@ -162,7 +188,7 @@
                 (i32.add (local.get $e) (i32.eq (call $templateByte (local.get $e)) (local.get $close))))
               (br $scan)))
           (call $emitTok (local.get $hl) (local.get $seg) (global.get $ptr))
-          (local.set $e (call $lexEscapeEnd (global.get $ptr)))
+          (local.set $e (call $exEscapeEnd (global.get $ptr)))
           (call $emitTok (enum.get $Token.string.escape) (global.get $ptr) (local.get $e))
           (global.set $ptr (local.get $e))
           (local.set $seg (local.get $e))
