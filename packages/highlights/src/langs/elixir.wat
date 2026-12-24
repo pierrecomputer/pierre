@@ -2,6 +2,7 @@
   (import "../emitter.wat")
   (import "@pierre/wat-tools/lexer-state.wat")
   (memory-region $mem.elixirWords 176)
+  (memory-region $mem.elixirBuiltins 24)
 
   (import "@pierre/wat-tools/common.wat")
 
@@ -20,12 +21,24 @@
     (group $Token.boolean "true" "false")
     (group $Token.constant.builtin "nil"))
 
+  ;; Skip the common prefix so the table can distinguish __DIR__ from
+  ;; __ENV__ and __CALLER__ from __MODULE__.
+  (keyword-table $exBuiltins $mem.elixirBuiltins $mem.elixirBuiltins+24
+    (group "DIR__" "ENV__" "CALLER__" "MODULE__" "STACKTRACE__"))
+
   ;; The table hashes receive and reraise like require, and defguardp
   ;; like defmacrop. Compare those words directly when the lookup misses.
   (func $exWordHl (param $lhs i32) (param $rhs i32) (result i32)
     (local $hl i32)
     (local $n i32)
     (local $word i64)
+    (if (i32.eq (i32.load16_u (local.get $lhs)) (i32.const "__"))
+      (then
+        (return
+          (select
+            (enum.get $Token.variable.special)
+            (i32.const -1)
+            (keyword-table.get $exBuiltins (i32.add (local.get $lhs) (i32.const 2)) (local.get $rhs))))))
     (local.set $hl (keyword-table.value $exWords (local.get $lhs) (local.get $rhs)))
     (if (i32.ne (local.get $hl) (i32.const -1))
       (then (return (local.get $hl))))
@@ -45,13 +58,6 @@
             (i64.eq (i64.load (local.get $lhs)) (i64.const "defguard"))
             (i32.eq (i32.load8_u offset=8 (local.get $lhs)) (i32.const "p")))
           (then (return (i32.or (enum.get $Token.keyword.declaration) (i32.const 256)))))))
-    (if
-      (i32.and
-        (i32.ge_u (local.get $n) (i32.const 5))
-        (i32.and
-          (i32.eq (i32.load16_u (local.get $lhs)) (i32.const "__"))
-          (i32.eq (i32.load16_u (i32.sub (local.get $rhs) (i32.const 2))) (i32.const "__"))))
-      (then (return (enum.get $Token.variable.special))))
     (i32.const -1))
 
   (func $exCloser (param $open i32) (result i32)

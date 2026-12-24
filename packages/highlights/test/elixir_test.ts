@@ -303,7 +303,7 @@ void t.test('elixir: module directives, attributes, and every def form', () => {
   );
   assert.equal(
     exactColor(html, '__using__'),
-    distinctColorOf('variable.special')
+    distinctColorOf('function.definition')
   );
   for (const fn of ['is_pos', 'helper', 'f']) {
     assert.equal(
@@ -597,3 +597,28 @@ void t.test('elixir: guards, special forms and ordinary Kernel calls', () => {
     ['()', 'punctuation.bracket'],
   ]);
 });
+
+void t.test(
+  'elixir: double underscores do not make a callback a built-in',
+  () => {
+    const code =
+      'def __before_compile__(env), do: __helper__(env)\n' +
+      '{__MODULE__, __DIR__, __ENV__, __CALLER__, __STACKTRACE__}';
+    const html = distinctHl(code);
+    assert.equal(
+      exact(html, '__before_compile__'),
+      distinctColor('function.definition')
+    );
+    assert.equal(exact(html, '__helper__'), distinctColor('function'));
+    for (const word of [
+      '__MODULE__',
+      '__DIR__',
+      '__ENV__',
+      '__CALLER__',
+      '__STACKTRACE__',
+    ]) {
+      assert.equal(exact(html, word), distinctColor('variable.special'), word);
+    }
+    assertLineFedParity('elixir', code);
+  }
+);
