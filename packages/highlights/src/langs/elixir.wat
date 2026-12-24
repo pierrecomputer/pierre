@@ -17,7 +17,7 @@
       "if" "for" "case" "cond" "with" "raise" "throw" "unless"
       "quote" "unquote" "unquote_splicing" "super" "try")
     (group $Token.keyword.declaration+768
-      "def" "defp" "defmacro" "defmacrop" "defguard" "defdelegate")
+      "def" "defp" "defn" "defnp" "defmacro" "defmacrop" "defguard" "defdelegate")
     (group $Token.keyword.declaration+512
       "defmodule" "defprotocol" "defimpl" "defstruct" "defexception" "defoverridable" "defcallback")
     (group $Token.keyword.import+512 "use" "alias" "import" "require")

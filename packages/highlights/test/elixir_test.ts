@@ -1223,3 +1223,26 @@ void t.test('elixir: kernel names and directives can also be variables', () => {
     ['x', 'variable'],
   ]);
 });
+
+void t.test(
+  'elixir: Nx definitions use the same colors as def and defp',
+  () => {
+    const html = distinctHl(
+      'defn add(x, y), do: x + y\ndefnp square(x), do: x * x'
+    );
+    for (const name of ['defn', 'defnp']) {
+      assert.equal(
+        exactColor(html, name),
+        distinctColorOf('keyword.declaration'),
+        name
+      );
+    }
+    for (const name of ['add', 'square']) {
+      assert.equal(
+        exactColor(html, name),
+        distinctColorOf('function.definition'),
+        name
+      );
+    }
+  }
+);
