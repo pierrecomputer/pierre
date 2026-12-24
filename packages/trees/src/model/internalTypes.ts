@@ -48,6 +48,10 @@ export interface FileTreeViewProps extends Omit<
   // before passing the pixel value down here.
   initialViewportHeight?: number;
   instanceId?: string;
+  // Server rendering only. Gets the focused folder's guide CSS so
+  // preloadFileTree can put it in the shadow root's markup. In the browser it's
+  // applied from a layout effect instead.
+  onServerGuideStyleText?: (css: string) => void;
   renamingEnabled?: boolean;
   renderRowDecoration?: FileTreeRowDecorationRenderer;
   searchBlurBehavior?: FileTreeSearchBlurBehavior;

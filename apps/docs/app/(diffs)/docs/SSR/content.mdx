@@ -56,6 +56,26 @@ const preloaded = await preloadFile({
 <File {...preloaded} />;
 ```
 
+### Content Security Policy
+
+Pre-rendered HTML keeps its CSS in `<style>` elements inside the shadow root. If
+your page's Content Security Policy allows styles by nonce instead of
+`'unsafe-inline'`, pass the request's nonce to the preload function and every
+`<style>` it renders gets it:
+
+```tsx
+const preloaded = await preloadFile({
+  file,
+  options: { theme: 'pierre-dark' },
+  nonce,
+});
+```
+
+All the preload functions take `nonce`. It isn't included in the result, so you
+can spread the result into a component the same as before. You don't need a
+nonce on the client: components add their theme CSS, `unsafeCSS`, and the find
+panel's CSS as adopted stylesheets, which `style-src` doesn't apply to.
+
 ### Preloaders
 
 We provide several preload functions to handle different input formats. Choose

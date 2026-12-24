@@ -10,6 +10,12 @@ it unchanged to React's `preloadedData` or to the serializer.
 
 <DocsCodeExample {...SSR_API_EXAMPLE} />
 
+If your page's Content Security Policy allows styles by nonce instead of
+`'unsafe-inline'`, pass the request's nonce as the second argument:
+`preloadFileTree(options, { nonce })`. Every `<style>` in the payload's markup
+gets it. After hydration, the tree adds its CSS as adopted stylesheets, which
+`style-src` doesn't apply to.
+
 #### `serializeFileTreeSsrPayload(...)`
 
 `serializeFileTreeSsrPayload(payload, mode?)` returns a string containing the

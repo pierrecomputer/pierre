@@ -22,6 +22,7 @@ import { getTokenOptions } from '../utils/getTokenOptions';
 import { upsertHostThemeStyle } from '../utils/hostTheme';
 import { getMeasuredScrollbarGutter } from '../utils/scrollbarGutter';
 import { setPreNodeProperties } from '../utils/setWrapperNodeProps';
+import type { ShadowStyle } from '../utils/shadowStyle';
 
 export interface FileStreamOptions extends BaseCodeOptions {
   lang?: SupportedLanguages;
@@ -49,7 +50,7 @@ export class FileStream {
   private code: HTMLElement | undefined;
   private gutterElement: HTMLElement | undefined;
   private contentElement: HTMLElement | undefined;
-  private themeCSSStyle: HTMLStyleElement | undefined;
+  private themeCSSStyle: ShadowStyle | undefined;
   private appliedThemeCSS: AppliedThemeStyleCache | undefined;
   private currentRowCount = 0;
 
@@ -370,7 +371,7 @@ export class FileStream {
       typeof currentTheme === 'string' ? currentTheme : { ...currentTheme };
     const scrollbarGutter = getMeasuredScrollbarGutter(shadowRoot);
     if (
-      this.themeCSSStyle?.parentNode === shadowRoot &&
+      this.themeCSSStyle?.isIn(shadowRoot) === true &&
       this.appliedThemeCSS?.themeStyles === themeStyles &&
       this.appliedThemeCSS.themeType === effectiveThemeType &&
       this.appliedThemeCSS.scrollbarGutter === scrollbarGutter
@@ -380,7 +381,7 @@ export class FileStream {
     }
     this.themeCSSStyle = upsertHostThemeStyle({
       shadowRoot,
-      currentNode: this.themeCSSStyle,
+      current: this.themeCSSStyle,
       themeCSS: wrapThemeCSS(themeStyles, effectiveThemeType, scrollbarGutter),
     });
     this.appliedThemeCSS =
