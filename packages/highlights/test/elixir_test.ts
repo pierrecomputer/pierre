@@ -674,3 +674,19 @@ void t.test('elixir: a space or tab can be a character literal', () => {
     ['next', 'variable'],
   ]);
 });
+
+void t.test('elixir: quoted atoms stay open across lines', () => {
+  const code = ':"first\n#{value} last" + :\'a\nb\'\nnext';
+  assertLineFedParity('elixir', code);
+  assert.deepEqual(tokenKinds('elixir', code), [
+    [':"first', 'string.special.symbol'],
+    ['#{', 'punctuation.special'],
+    ['value', 'variable'],
+    ['}', 'punctuation.special'],
+    ['last"', 'string.special.symbol'],
+    ['+', 'operator'],
+    [":'a", 'string.special.symbol'],
+    ["b'", 'string.special.symbol'],
+    ['next', 'variable'],
+  ]);
+});

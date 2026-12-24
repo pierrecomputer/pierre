@@ -78,13 +78,13 @@
   ;; depth zero, with $depth the nesting already open. $flags bit 0 enables
   ;; escapes and `#{}` interpolation, bit 1 marks a sigil that carries
   ;; modifier letters, bit 2 colors the body as a documentation comment,
-  ;; bit 4 keeps the body on one line, bit 5 colors it as a regex, bit 6
+  ;; bit 5 colors it as a regex, bit 6
   ;; lets a backslash escape only the delimiters (uppercase sigils such as
   ;; `~S"a\"b"`), and bit 7 colors it as a quoted atom. $nested is nonzero
   ;; inside an interpolation, where a nested literal keeps `#{` plain.
   ;; Returns the status in the low two bits - 1 past the closer, 2 past a
   ;; `#{` that opens an interpolation, emitted as punctuation.special, 0 at
-  ;; $end or at the line break of a one-line body - and the nesting depth
+  ;; $end - and the nesting depth
   ;; still open in the bits above.
   (func $exLiteralBody
     (param $lit i32)
@@ -125,16 +125,13 @@
       (loop $scan
         (if (i32.ge_u (global.get $ptr) (local.get $stop))
           (then
-            ;; the line-break stop is a flag test: bit 5 alone (a multi-line
-            ;; regex sigil) would otherwise stop at every line break without
-            ;; advancing
             (local.set $stop
               (call $scanFindSpecial
                 (global.get $ptr)
                 (global.get $end)
                 (local.get $close)
                 (i32.and (local.get $flags) (i32.const 65))
-                (i32.and (local.get $flags) (i32.const 16))))))
+                (i32.const 0)))))
         (if (i32.gt_u (global.get $ptr) (local.get $hash))
           (then
             (local.set $hash
@@ -192,8 +189,6 @@
             (local.set $depth (i32.add (local.get $depth) (i32.const 1)))
             (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
             (br $scan)))
-        (br_if $done
-          (i32.or (i32.eq (local.get $c) (i32.const 10)) (i32.eq (local.get $c) (i32.const 13))))
         (if (i32.eq (local.get $c) (i32.const 92))
           (then
             ;; an uppercase sigil keeps `\` literal, but it still hides a
@@ -317,20 +312,13 @@
                 (local.get $interp)))
             (local.set $depth (i32.shr_u (local.get $status) (i32.const 2)))
             (local.set $status (i32.and (local.get $status) (i32.const 3)))
+            (br_if $done (i32.eqz (local.get $status)))
             (if (i32.eq (local.get $status) (i32.const 2))
               (then
                 (local.set $iLit (local.get $lit))
                 (local.set $iDepth (local.get $depth))
-                (local.set $interp (i32.const 1))
-                (local.set $lit (i32.const 0)))
-              (else
-                ;; status 0 before $end is the line break of a one-line body;
-                ;; at $end (an escaped line break) the body goes on
-                (if
-                  (i32.or
-                    (i32.eq (local.get $status) (i32.const 1))
-                    (i32.lt_u (global.get $ptr) (global.get $end)))
-                  (then (local.set $lit (i32.const 0))))))
+                (local.set $interp (i32.const 1))))
+            (local.set $lit (i32.const 0))
             (br $next)))
 
         (local.set $gap (global.get $ptr))
@@ -442,8 +430,7 @@
             (br $next)))
 
         ;; atoms: `:name`, `:"quoted"`, `:'quoted'`, `:+`; `::` is a typespec
-        ;; operator. A quoted atom is a one-line literal body in the atom
-        ;; color, so it keeps escapes and `#{}` interpolation.
+        ;; operator. Quoted atoms use the same rules as strings.
         (if
           (i32.and (i32.eq (local.get $c) (i32.const ":")) (i32.ne (local.get $c2) (i32.const ":")))
           (then
@@ -454,7 +441,7 @@
                   (enum.get $Token.string.special.symbol)
                   (local.get $lhs)
                   (global.get $ptr))
-                (local.set $lit (i32.or (local.get $c2) (i32.const 0x910000)))
+                (local.set $lit (i32.or (local.get $c2) (i32.const 0x810000)))
                 (local.set $depth (i32.const 0))
                 (br $next)))
             (if (call $lexIsIdentStart (local.get $c2))
