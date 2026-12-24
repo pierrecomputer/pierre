@@ -8,7 +8,7 @@
 
   ;; The next name can follow a definition, alias or dot. The low
   ;; byte of a keyword entry is its token. The next byte is $ExAfter.
-  (enum $ExAfter "other" "def" "alias" "dot")
+  (enum $ExAfter "other" "def" "module" "dot" "moduleDot")
 
   (keyword-table $exWords $mem.elixirWords $mem.elixirWords+192
     (group $Token.keyword.control
@@ -65,6 +65,12 @@
 
   (func $exUpper (param $c i32) (result i32)
     (i32.le_u (i32.sub (local.get $c) (i32.const "A")) (i32.const 25)))
+
+  ;; Distinguish access and calls from the beginning of a range.
+  (func $exDotAt (param $p i32) (result i32)
+    (i32.and
+      (i32.eq (call $templateByte (local.get $p)) (i32.const "."))
+      (i32.ne (call $templateByte (i32.add (local.get $p) (i32.const 1))) (i32.const "."))))
 
   ;; A keyword key ends in a colon followed by space or a line break.
   ;; Also accept a trailing colon while the user is still typing.
@@ -420,10 +426,17 @@
               (then
                 (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
                 (call $exScanName)
-                (call $emitTok
-                  (enum.get $Token.string.special.symbol)
-                  (local.get $lhs)
-                  (global.get $ptr))
+                ;; An atom used as a receiver names an Erlang module.
+                (local.set $hl (enum.get $Token.string.special.symbol))
+                (local.set $p (call $lexSkipSpaceAt (global.get $ptr)))
+                (if (call $exDotAt (local.get $p))
+                  (then
+                    (local.set $p (call $lexSkipSpaceAt (i32.add (local.get $p) (i32.const 1))))
+                    (if (i32.eqz (call $exUpper (call $templateByte (local.get $p))))
+                      (then
+                        (local.set $after (enum.get $ExAfter.module))
+                        (local.set $hl (enum.get $Token.type))))))
+                (call $emitTok (local.get $hl) (local.get $lhs) (global.get $ptr))
                 (br $next)))
             (if
               (i32.or
@@ -507,16 +520,18 @@
                   (br $name)))
               (if (call $exUpper (local.get $c))
                 (then
-                  (local.set $after (enum.get $ExAfter.alias))
+                  (local.set $after (enum.get $ExAfter.module))
                   (local.set $hl (enum.get $Token.type))
                   (br $name)))
               (local.set $p (call $lexSkipSpaceAt (local.get $rhs)))
               (local.set $c2 (call $templateByte (local.get $p)))
-              (if (i32.eq (local.get $prev) (enum.get $ExAfter.dot))
+              (if (i32.ge_u (local.get $prev) (enum.get $ExAfter.dot))
                 (then
                   (local.set $hl
                     (select (enum.get $Token.function.method) (enum.get $Token.property)
-                      (i32.eq (local.get $c2) (i32.const "("))))
+                      (i32.or
+                        (i32.eq (local.get $prev) (enum.get $ExAfter.moduleDot))
+                        (i32.eq (local.get $c2) (i32.const "(")))))
                   (br $name)))
               (local.set $kind (call $exWordHl (local.get $lhs) (local.get $rhs)))
               (if (i32.ge_s (local.get $kind) (i32.const 0))
@@ -612,12 +627,13 @@
             ;; A dot between aliases belongs to the module name. A call
             ;; or field access uses the dot operator.
             (local.set $hl (enum.get $Token.operator))
-            (if (i32.eq (local.get $prev) (enum.get $ExAfter.alias))
+            (local.set $after (enum.get $ExAfter.dot))
+            (if (i32.eq (local.get $prev) (enum.get $ExAfter.module))
               (then
+                (local.set $after (enum.get $ExAfter.moduleDot))
                 (if (call $exUpper (call $templateByte (call $lexSkipSpaceAt (global.get $ptr))))
                   (then (local.set $hl (enum.get $Token.type))))))
             (call $emitTok (local.get $hl) (local.get $lhs) (global.get $ptr))
-            (local.set $after (enum.get $ExAfter.dot))
             (br $next)))
         ;; `%Struct{}` and `%{}`
         (if (i32.eq (local.get $c) (i32.const "%"))

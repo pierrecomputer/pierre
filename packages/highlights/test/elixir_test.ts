@@ -1003,3 +1003,30 @@ void t.test(
     ]);
   }
 );
+
+void t.test(
+  'elixir: only the first member of a module is an implicit call',
+  () => {
+    const code =
+      'DateTime.utc_now.day\n:erlang.abs(-1)\n:ok..:error\nmap.field\nIO.ANSI.\n# comment\nblack';
+    assertLineFedParity('elixir', code);
+    const html = distinctHl(code);
+    for (const name of ['DateTime', ':erlang', 'IO.ANSI']) {
+      assert.equal(exactColor(html, name), distinctColorOf('type'), name);
+    }
+    for (const name of ['utc_now', 'abs', 'black']) {
+      assert.equal(
+        exactColor(html, name),
+        distinctColorOf('function.method'),
+        name
+      );
+    }
+    for (const name of ['day', 'field']) {
+      assert.equal(exactColor(html, name), distinctColorOf('property'), name);
+    }
+    assert.equal(
+      exactColor(html, ':ok'),
+      distinctColorOf('string.special.symbol')
+    );
+  }
+);
