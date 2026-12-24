@@ -541,7 +541,16 @@
                   (br $name)))
               (if (i32.eq (local.get $prev) (enum.get $ExAfter.def))
                 (then
+                  ;; In def x + y or def x and y, x is the left operand.
+                  ;; The word operators and, in, not in and or start with a, i,
+                  ;; n or o. A guard starts with when and keeps the definition.
+                  (local.set $p (call $lexSkipSpaceAt (local.get $rhs)))
+                  (local.set $c2 (call $templateByte (local.get $p)))
                   (local.set $hl (enum.get $Token.function.definition))
+                  (if (byteset.get "!&*+-./:<=>^|~aino" (local.get $c2))
+                    (then
+                      (if (i32.eqz (call $exCall (local.get $lhs) (local.get $rhs)))
+                        (then (local.set $hl (enum.get $Token.variable))))))
                   (br $name)))
               (local.set $hl
                 (select (enum.get $Token.function) (enum.get $Token.variable)

@@ -1111,3 +1111,20 @@ void t.test('elixir: do belongs to the call before its arguments', () => {
     assert.equal(wordColor(html, name), distinctColorOf('variable'), name);
   }
 });
+
+void t.test('elixir: infix definitions keep both operands as variables', () => {
+  for (const op of ['+', '|>', 'and', 'or', 'in', '<<<', '..']) {
+    const code = 'defmacro left ' + op + ' right, do: nil';
+    const html = distinctHl(code);
+    for (const name of ['left', 'right']) {
+      assert.equal(exactColor(html, name), distinctColorOf('variable'), code);
+    }
+  }
+  for (const suffix of [' when true', ' -1', ' item', ' do', '()']) {
+    assert.equal(
+      exactColor(distinctHl('def foo' + suffix), 'foo'),
+      distinctColorOf('function.definition'),
+      suffix
+    );
+  }
+});
