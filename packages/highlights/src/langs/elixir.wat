@@ -89,6 +89,24 @@
       (then (return (i32.const ">"))))
     (local.get $open))
 
+  ;; Check for a keyword colon after the next unescaped quote on
+  ;; this line. Do this before emitting the opening quote so the key
+  ;; keeps its color across escapes and simple interpolations.
+  (func $exQuotedKey (param $p i32) (param $q i32) (result i32)
+    (local $back i32)
+    (loop $scan
+      (local.set $p (call $scanFind3 (local.get $p) (local.get $q) (i32.const 10) (i32.const 13)))
+      (if (i32.ne (call $templateByte (local.get $p)) (local.get $q))
+        (then (return (i32.const 0))))
+      ;; Only an odd number of backslashes escapes this quote.
+      (local.set $back (local.get $p))
+      (loop $slashes
+        (local.set $back (i32.sub (local.get $back) (i32.const 1)))
+        (br_if $slashes (i32.eq (i32.load8_u (local.get $back)) (i32.const 92))))
+      (local.set $p (i32.add (local.get $p) (i32.const 1)))
+      (br_if $scan (i32.and (i32.sub (local.get $p) (local.get $back)) (i32.const 1))))
+    (call $exKeyColon (local.get $p)))
+
   ;; The low byte holds the closer. Bits 8, 9 and 10 mark a sigil,
   ;; a raw sigil and a heredoc. The token type starts at bit 16.
   ;; Return zero without advancing if the tilde starts an operator.
@@ -141,7 +159,12 @@
           (i32.eq (call $templateByte (i32.add (global.get $ptr) (i32.const 1))) (local.get $q))))
       (then
         (local.set $flags (i32.or (local.get $flags) (i32.const 0x400)))
-        (global.set $ptr (i32.add (global.get $ptr) (i32.const 2)))))
+        (global.set $ptr (i32.add (global.get $ptr) (i32.const 2))))
+      (else
+        (if (i32.eqz (i32.or (local.get $flags) (local.get $doc)))
+          (then
+            (if (call $exQuotedKey (global.get $ptr) (local.get $q))
+              (then (local.set $hl (enum.get $Token.string.special.symbol))))))))
     (i32.or (i32.or (local.get $q) (local.get $flags)) (i32.shl (local.get $hl) (i32.const 16))))
 
   ;; Extend a two-byte escape only when its digits match. Leave the
@@ -220,6 +243,9 @@
                   (then
                     (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
                     (br $modifiers))))))
+          (if (i32.eq (local.get $hl) (enum.get $Token.string.special.symbol))
+            (then
+              (global.set $ptr (i32.add (global.get $ptr) (call $exKeyColon (global.get $ptr))))))
           (call $emitTok (local.get $hl) (local.get $seg) (global.get $ptr))
           (return (i32.const 1))))
       (if (i32.eq (local.get $c) (i32.const 92))

@@ -911,3 +911,41 @@ void t.test(
     ]);
   }
 );
+
+void t.test(
+  'elixir: quoted keyword keys can contain escapes and interpolation',
+  () => {
+    const code =
+      '["key \\"one\\"": 1, \'key #{two}\': "value"]\n<<"tag"::binary>>';
+    assertLineFedParity('elixir', code);
+    assertLineFedParity('elixir', '"line\\\nnext": 1');
+    assert.deepEqual(tokenKinds('elixir', '"key\\\\": 1'), [
+      ['"key', 'string.special.symbol'],
+      ['\\\\', 'string.escape'],
+      ['":', 'string.special.symbol'],
+      ['1', 'number'],
+    ]);
+    assert.deepEqual(tokenKinds('elixir', code), [
+      ['[', 'punctuation.bracket'],
+      ['"key', 'string.special.symbol'],
+      ['\\"', 'string.escape'],
+      ['one', 'string.special.symbol'],
+      ['\\"', 'string.escape'],
+      ['":', 'string.special.symbol'],
+      ['1', 'number'],
+      [',', 'punctuation.delimiter'],
+      ["'key", 'string.special.symbol'],
+      ['#{', 'punctuation.special'],
+      ['two', 'variable'],
+      ['}', 'punctuation.special'],
+      ["':", 'string.special.symbol'],
+      ['"value"', 'string'],
+      [']', 'punctuation.bracket'],
+      ['<<', 'punctuation.bracket'],
+      ['"tag"', 'string'],
+      ['::', 'operator'],
+      ['binary', 'variable'],
+      ['>>', 'punctuation.bracket'],
+    ]);
+  }
+);
