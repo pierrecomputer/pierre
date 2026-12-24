@@ -8,7 +8,9 @@
   (import "@pierre/wat-tools/common.wat")
 
   ;; Keep dot contexts last so $exName can check them together.
-  (enum $ExAfter "other" "def" "operand" "attribute" "module" "pipe" "dot" "moduleDot" "pipeDot")
+  (enum $ExAfter
+    "other" "def" "operand" "attribute" "module" "pipe" "capture"
+    "dot" "moduleDot" "pipeDot" "captureDot")
 
   ;; The low byte is the token. Bit 8 marks a definition. Bit 9
   ;; marks names that have keyword colors only in calls.
@@ -380,6 +382,7 @@
     (local $kind i32)
     (local $hl i32)
     (local $after i32)
+    (local $capture i32)
     (call $exScanName)
     (local.set $rhs (global.get $ptr))
     (block $name
@@ -449,12 +452,18 @@
       (local.set $hl
         (select (enum.get $Token.function) (enum.get $Token.variable)
           (call $exCall (local.get $lhs) (local.get $rhs)))))
-    ;; A pipe supplies an argument to the last name in a chain.
-    ;; Keep the receiver of mod.run or f.() in its original color.
+    ;; A pipe or capture can target the last name in a chain.
+    ;; A capture needs an arity, as in &mod.run/2.
+    (local.set $capture
+      (i32.or
+        (i32.eq (local.get $prev) (enum.get $ExAfter.capture))
+        (i32.eq (local.get $prev) (enum.get $ExAfter.captureDot))))
     (if
       (i32.or
-        (i32.eq (local.get $prev) (enum.get $ExAfter.pipe))
-        (i32.eq (local.get $prev) (enum.get $ExAfter.pipeDot)))
+        (local.get $capture)
+        (i32.or
+          (i32.eq (local.get $prev) (enum.get $ExAfter.pipe))
+          (i32.eq (local.get $prev) (enum.get $ExAfter.pipeDot))))
       (then
         (local.set $p (call $lexSkipSpaceAt (local.get $rhs)))
         (local.set $c2 (call $templateByte (local.get $p)))
@@ -462,8 +471,17 @@
           (i32.and
             (i32.ne (local.get $after) (enum.get $ExAfter.module))
             (call $exDotAt (local.get $p)))
-          (then (local.set $after (enum.get $ExAfter.pipe))))
-        (if (i32.eqz (byteset.get "[.+-*/^" (local.get $c2)))
+          (then
+            (local.set $after
+              (select (enum.get $ExAfter.capture) (enum.get $ExAfter.pipe) (local.get $capture)))))
+        (if
+          (select
+            (i32.and
+              (i32.eq (local.get $c2) (i32.const "/"))
+              (call $lexIsDigit
+                (call $templateByte (call $lexSkipSpaceAt (i32.add (local.get $p) (i32.const 1))))))
+            (i32.eqz (byteset.get "[.+-*/^" (local.get $c2)))
+            (local.get $capture))
           (then
             (if (i32.eq (local.get $hl) (enum.get $Token.variable))
               (then (local.set $hl (enum.get $Token.function))))
@@ -726,6 +744,8 @@
             (local.set $after
               (select (enum.get $ExAfter.pipeDot) (enum.get $ExAfter.dot)
                 (i32.eq (local.get $prev) (enum.get $ExAfter.pipe))))
+            (if (i32.eq (local.get $prev) (enum.get $ExAfter.capture))
+              (then (local.set $after (enum.get $ExAfter.captureDot))))
             (if (i32.eq (local.get $prev) (enum.get $ExAfter.module))
               (then
                 (local.set $after (enum.get $ExAfter.moduleDot))
@@ -755,6 +775,8 @@
                 (i32.and (i32.eq (local.get $c) (i32.const "|")) (i32.eq (local.get $c2) (i32.const ">")))
                 (i32.ne (local.get $prev) (enum.get $ExAfter.operand)))
               (then (local.set $after (enum.get $ExAfter.pipe))))
+            (if (i32.and (i32.eq (local.get $c) (i32.const "&")) (i32.ne (local.get $c2) (i32.const "&")))
+              (then (local.set $after (enum.get $ExAfter.capture))))
             ;; Three dots form an identifier, for example in [term(), ...].
             (local.set $hl
               (select (enum.get $Token.variable) (enum.get $Token.operator)

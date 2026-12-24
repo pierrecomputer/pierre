@@ -1313,3 +1313,20 @@ void t.test(
     ]);
   }
 );
+
+void t.test(
+  'elixir: function captures need both an ampersand and an arity',
+  () => {
+    const code =
+      '&run/1\n&mod.call/2\n& spaced / 1\n&\napply!/3\n&(x / 2)\nv/1\nx && y/1';
+    assertLineFedParity('elixir', code);
+    const html = distinctHl(code);
+    for (const name of ['run', 'spaced', 'apply!']) {
+      assert.equal(exactColor(html, name), distinctColorOf('function'), name);
+    }
+    assert.equal(exactColor(html, 'call'), distinctColorOf('function.method'));
+    for (const name of ['mod', 'x', 'v', 'y']) {
+      assert.equal(wordColor(html, name), distinctColorOf('variable'), name);
+    }
+  }
+);
