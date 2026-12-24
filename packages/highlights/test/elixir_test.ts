@@ -1297,3 +1297,19 @@ void t.test('elixir: a built-in can have a macro definition', () => {
     ['__ENV__', 'variable.special'],
   ]);
 });
+
+void t.test(
+  'elixir: an attribute name may follow whitespace but cannot be an alias',
+  () => {
+    const code = '@ enabled?\n@\nvalue\n@Upper\n@ doc "text"';
+    assertLineFedParity('elixir', code);
+    assert.deepEqual(tokenKinds('elixir', code), [
+      ['@ enabled?', 'attribute'],
+      ['@', 'attribute'],
+      ['value', 'attribute'],
+      ['@', 'operator'],
+      ['Upper', 'type'],
+      ['@ doc "text"', 'comment.doc'],
+    ]);
+  }
+);
