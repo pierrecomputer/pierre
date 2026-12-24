@@ -13,17 +13,25 @@ describe('getFiletypeFromFileName', () => {
     expect(getFiletypeFromFileName('src/nested/foo.py')).toBe('python');
     expect(getFiletypeFromFileName('src/app.component.ts')).toBe('angular-ts');
     expect(getFiletypeFromFileName('src/main.odin')).toBe('odin');
+    expect(getFiletypeFromFileName('src/main.blood')).toBe('blood');
+    expect(getFiletypeFromFileName('scripts/build.just')).toBe('just');
   });
 
   test('matches exact filenames at the top level', () => {
     expect(getFiletypeFromFileName('Dockerfile')).toBe('dockerfile');
     expect(getFiletypeFromFileName('Makefile')).toBe('makefile');
+    expect(getFiletypeFromFileName('justfile')).toBe('just');
+    expect(getFiletypeFromFileName('Justfile')).toBe('just');
+    expect(getFiletypeFromFileName('.justfile')).toBe('just');
     expect(getFiletypeFromFileName('CMakeLists.txt')).toBe('cmake');
   });
 
   test('matches exact filenames nested in a path', () => {
     expect(getFiletypeFromFileName('docker/Dockerfile')).toBe('dockerfile');
     expect(getFiletypeFromFileName('build/tools/Makefile')).toBe('makefile');
+    expect(getFiletypeFromFileName('build/tools/justfile')).toBe('just');
+    expect(getFiletypeFromFileName('build/tools/Justfile')).toBe('just');
+    expect(getFiletypeFromFileName('build/tools/.justfile')).toBe('just');
     expect(getFiletypeFromFileName('project/CMakeLists.txt')).toBe('cmake');
     expect(getFiletypeFromFileName('project\\win\\Dockerfile')).toBe(
       'dockerfile'
