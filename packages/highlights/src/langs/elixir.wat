@@ -182,11 +182,13 @@
           (return (i32.const 1))))
       (if (i32.eq (local.get $c) (i32.const 92))
         (then
+          ;; Only a backslash before the closer escapes a raw sigil byte.
           (if (local.get $raw)
             (then
-              (global.set $ptr
-                (i32.add (local.get $e) (i32.eq (call $templateByte (local.get $e)) (local.get $close))))
-              (br $scan)))
+              (if (i32.ne (call $templateByte (local.get $e)) (local.get $close))
+                (then
+                  (global.set $ptr (local.get $e))
+                  (br $scan)))))
           (call $emitTok (local.get $hl) (local.get $seg) (global.get $ptr))
           (local.set $e (call $exEscapeEnd (global.get $ptr)))
           (call $emitTok (enum.get $Token.string.escape) (global.get $ptr) (local.get $e))

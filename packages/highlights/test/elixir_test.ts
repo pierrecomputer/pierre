@@ -446,12 +446,16 @@ void t.test('elixir: uppercase sigils let a backslash hide a delimiter', () => {
   assert.deepEqual(tokenKinds('elixir', code), [
     ['x', 'variable'],
     ['=', 'operator'],
-    ['~S"a\\"b"', 'string'],
+    ['~S"a', 'string'],
+    ['\\"', 'string.escape'],
+    ['b"', 'string'],
     ['<>', 'operator'],
     ['y', 'variable'],
     ['z', 'variable'],
     ['=', 'operator'],
-    ['~R/a\\/b/i', 'string.regex'],
+    ['~R/a', 'string.regex'],
+    ['\\/', 'string.escape'],
+    ['b/i', 'string.regex'],
   ]);
 });
 
@@ -746,5 +750,14 @@ void t.test('elixir: Unicode and hex escapes include their digits', () => {
     ['"', 'string'],
     ['\\x', 'string.escape'],
     ['"', 'string'],
+  ]);
+});
+
+void t.test('elixir: raw sigils only escape closing delimiters', () => {
+  const code = '~S{a\\{\\n#{b\\}c}';
+  assert.deepEqual(tokenKinds('elixir', code), [
+    ['~S{a\\{\\n#{b', 'string'],
+    ['\\}', 'string.escape'],
+    ['c}', 'string'],
   ]);
 });
