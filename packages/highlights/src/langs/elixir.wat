@@ -363,8 +363,8 @@
     (i32.add (i32.const 1)
       (i32.and (i32.eq (local.get $c) (i32.const "=")) (i32.eq (local.get $c2) (i32.const "~")))))
 
-  ;; Unquoted atoms can name an operator or a syntax node such as
-  ;; :{}, :%{} or :<<>>. Consume just one name, even next to an operator.
+  ;; Return the byte length of one symbolic name in an atom or keyword key.
+  ;; In :++==:-- the first name ends before ==.
   (func $exSymbolSize (param $p i32) (param $c i32) (param $c2 i32) (result i32)
     (local $c3 i32)
     (local $word i32)
