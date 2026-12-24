@@ -622,3 +622,45 @@ void t.test(
     assertLineFedParity('elixir', code);
   }
 );
+
+void t.test(
+  'elixir: bitstrings keep adjacent operators and characters separate',
+  () => {
+    const code = 'x=<<?#, ?A..?Z, tail::binary>>\nfor <<c <- x>>, do: <<c>>';
+    assertLineFedParity('elixir', code);
+    assert.deepEqual(tokenKinds('elixir', 'x=<<?#,tail::binary>>'), [
+      ['x', 'variable'],
+      ['=', 'operator'],
+      ['<<', 'punctuation.bracket'],
+      ['?#', 'string.special'],
+      [',', 'punctuation.delimiter'],
+      ['tail', 'variable'],
+      ['::', 'operator'],
+      ['binary', 'variable'],
+      ['>>', 'punctuation.bracket'],
+    ]);
+    assert.deepEqual(tokenKinds('elixir', '?A..?Z'), [
+      ['?A', 'string.special'],
+      ['..', 'operator'],
+      ['?Z', 'string.special'],
+    ]);
+    assert.deepEqual(tokenKinds('elixir', 'x=:ok'), [
+      ['x', 'variable'],
+      ['=', 'operator'],
+      [':ok', 'string.special.symbol'],
+    ]);
+    for (const op of [
+      '<<<',
+      '>>>',
+      '<<~',
+      '~>>',
+      '<~>',
+      '<|>',
+      '<>',
+      '<-',
+      '=>',
+    ]) {
+      assert.deepEqual(tokenKinds('elixir', op), [[op, 'operator']]);
+    }
+  }
+);

@@ -236,6 +236,43 @@
     (call $emitTok (local.get $hl) (local.get $seg) (global.get $ptr))
     (i32.or (local.get $status) (i32.shl (local.get $depth) (i32.const 2))))
 
+  ;; Elixir uses << and >> for bitstrings. The three-byte shifts and
+  ;; arrows must stay together so a suffix cannot open a bitstring.
+  (func $exBitstring (param $c i32) (param $next i32) (param $last i32) (result i32)
+    (i32.and
+      (i32.and (byteset.get "<>" (local.get $c)) (i32.eq (local.get $c) (local.get $next)))
+      (i32.and
+        (i32.ne (local.get $last) (local.get $c))
+        (i32.or (i32.eq (local.get $c) (i32.const ">")) (i32.ne (local.get $last) (i32.const "~"))))))
+
+  ;; Return the longest operator starting here. The caller handles
+  ;; bitstring delimiters before this lookup.
+  (func $exOperatorSize (param $c i32) (param $c2 i32) (param $c3 i32) (result i32)
+    (if (i32.eq (local.get $c) (local.get $c2))
+      (then
+        (if (i32.and (i32.eq (local.get $c2) (local.get $c3)) (byteset.get "&+-.<=>^|~" (local.get $c)))
+          (then (return (i32.const 3))))
+        (if (i32.and (i32.eq (local.get $c) (i32.const "<")) (i32.eq (local.get $c3) (i32.const "~")))
+          (then (return (i32.const 3))))
+        (return (i32.add (i32.const 1) (byteset.get "&*+-./:=\5c|" (local.get $c))))))
+    (if (i32.eq (local.get $c2) (i32.const ">"))
+      (then
+        (if (i32.eq (local.get $c) (i32.const "~"))
+          (then (return (i32.add (i32.const 2) (i32.eq (local.get $c3) (i32.const ">"))))))
+        (return (i32.add (i32.const 1) (byteset.get "-<=|" (local.get $c))))))
+    (if (i32.eq (local.get $c2) (i32.const "="))
+      (then
+        (if (i32.eq (local.get $c) (i32.const "!"))
+          (then (return (i32.add (i32.const 2) (i32.eq (local.get $c3) (i32.const "="))))))
+        (return (i32.add (i32.const 1) (byteset.get "<>" (local.get $c))))))
+    (if (i32.eq (local.get $c) (i32.const "<"))
+      (then
+        (if (i32.and (byteset.get "|~" (local.get $c2)) (i32.eq (local.get $c3) (i32.const ">")))
+          (then (return (i32.const 3))))
+        (return (i32.add (i32.const 1) (byteset.get "-~" (local.get $c2))))))
+    (i32.add (i32.const 1)
+      (i32.and (i32.eq (local.get $c) (i32.const "=")) (i32.eq (local.get $c2) (i32.const "~")))))
+
   (func $exIsOp (param $c i32) (result i32)
     (byteset.get "!&*+-/<=>?\5c^|~" (local.get $c)))
 
@@ -597,6 +634,11 @@
             (call $emitTok (enum.get $Token.number) (local.get $lhs) (global.get $ptr))
             (br $next)))
 
+        (if (call $exBitstring (local.get $c) (local.get $c2) (local.get $c3))
+          (then
+            (global.set $ptr (i32.add (local.get $lhs) (i32.const 2)))
+            (call $emitTok (enum.get $Token.punctuation.bracket) (local.get $lhs) (global.get $ptr))
+            (br $next)))
         (if (byteset.get "()[]{}" (local.get $c))
           (then
             (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
@@ -654,15 +696,13 @@
             (call $emitTok (enum.get $Token.variable.special) (local.get $lhs) (global.get $ptr))
             (br $next)))
 
-        ;; an operator run: the $exIsOp bytes plus `.` and `:`
-        (if (byteset.get "!&*+-./:<=>?\5c^|~" (local.get $c))
+        ;; Consume one operator at a time. A run can include the start
+        ;; of a bitstring, atom, character or sigil, as in x=<<?#>>.
+        (if (byteset.get "!&*+-./:<=>?@\5c^|~" (local.get $c))
           (then
-            (block $opDone
-              (loop $op
-                (local.set $c3 (call $templateByte (global.get $ptr)))
-                (br_if $opDone (i32.eqz (byteset.get "!&*+-./:<=>?\5c^|~" (local.get $c3))))
-                (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
-                (br $op)))
+            (global.set $ptr
+              (i32.add (local.get $lhs)
+                (call $exOperatorSize (local.get $c) (local.get $c2) (local.get $c3))))
             (call $emitTok (enum.get $Token.operator) (local.get $lhs) (global.get $ptr))
             (br $next)))
 
