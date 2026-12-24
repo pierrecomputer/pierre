@@ -820,6 +820,13 @@
         (then
           (local.set $skip (i32.eq (local.get $skip) (i32.const 1)))
           (br $back)))
+      ;; A clause body can start a new call on the same line as ->.
+      (if
+        (i32.and
+          (i32.eq (local.get $c) (i32.const ">"))
+          (i32.gt_u (local.get $p) (global.get $srcBase)))
+        (then
+          (return (i32.eq (i32.load8_u (i32.sub (local.get $p) (i32.const 1))) (i32.const "-")))))
       (if (byteset.get ".=" (local.get $c))
         (then
           (if (i32.eq (local.get $skip) (i32.const 1)) (then (return (i32.const 0))))

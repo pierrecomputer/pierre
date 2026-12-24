@@ -1091,6 +1091,9 @@ void t.test('elixir: do belongs to the call before its arguments', () => {
   const code = [
     'transaction do :ok end',
     'x = mod.run do :ok end',
+    'fn -> lock do :ok end end',
+    'case v do :ok -> mod.save do :ok end end',
+    'if size > limit do :ok end',
     'case map.field do _ -> :ok end',
     'if path = map.file do :ok end',
     'for key <- keys, into: result do key end',
@@ -1101,13 +1104,19 @@ void t.test('elixir: do belongs to the call before its arguments', () => {
   ].join('\n');
   assertLineFedParity('elixir', code);
   const html = distinctHl(code);
-  for (const name of ['transaction', 'work']) {
+  for (const name of ['transaction', 'lock', 'work']) {
     assert.equal(exactColor(html, name), distinctColorOf('function'), name);
   }
-  assert.equal(exactColor(html, 'run'), distinctColorOf('function.method'));
+  for (const name of ['run', 'save']) {
+    assert.equal(
+      exactColor(html, name),
+      distinctColorOf('function.method'),
+      name
+    );
+  }
   assert.equal(exactColor(html, 'field'), distinctColorOf('property'));
   assert.equal(exactColor(html, 'file'), distinctColorOf('property'));
-  for (const name of ['flag', 'right', 'items', 'value', 'result']) {
+  for (const name of ['flag', 'right', 'limit', 'items', 'value', 'result']) {
     assert.equal(wordColor(html, name), distinctColorOf('variable'), name);
   }
 });
