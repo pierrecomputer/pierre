@@ -278,9 +278,10 @@ void t.test('elixir: module directives, attributes, and every def form', () => {
   ]) {
     assert.equal(exactColor(html, type), distinctColorOf('type'), type);
   }
-  for (const attr of ['@moduledoc', '@behaviour', '@max', '@type']) {
+  for (const attr of ['@behaviour', '@max', '@type']) {
     assert.equal(exactColor(html, attr), distinctColorOf('attribute'), attr);
   }
+  assert.equal(colorOf(html, '@moduledoc'), distinctColorOf('comment.doc'));
   assert.equal(colorOf(html, 'Doc.'), distinctColorOf('comment.doc'));
   for (const sym of [
     'only:',
@@ -547,26 +548,27 @@ void t.test('elixir: quoted strings span lines and resume per line', () => {
   ]);
 });
 
-void t.test('elixir: `@doc false` and sigil docs clear the doc flag', () => {
-  const code = '@doc false\ndef a, do: "s"\n@doc ~S"""\nd\n"""\nb = "t"\n';
-  assertLineFedParity('elixir', code);
-  assert.deepEqual(tokenKinds('elixir', code), [
-    ['@doc', 'attribute'],
-    ['false', 'boolean'],
-    ['def', 'keyword.declaration'],
-    ['a', 'function.definition'],
-    [',', 'punctuation.delimiter'],
-    ['do:', 'string.special.symbol'],
-    ['"s"', 'string'],
-    ['@doc', 'attribute'],
-    ['~S"""', 'comment.doc'],
-    ['d', 'comment.doc'],
-    ['"""', 'comment.doc'],
-    ['b', 'variable'],
-    ['=', 'operator'],
-    ['"t"', 'string'],
-  ]);
-});
+void t.test(
+  'elixir: `@doc false` and sigil docs end before the next expression',
+  () => {
+    const code = '@doc false\ndef a, do: "s"\n@doc ~S"""\nd\n"""\nb = "t"\n';
+    assertLineFedParity('elixir', code);
+    assert.deepEqual(tokenKinds('elixir', code), [
+      ['@doc false', 'comment.doc'],
+      ['def', 'keyword.declaration'],
+      ['a', 'function.definition'],
+      [',', 'punctuation.delimiter'],
+      ['do:', 'string.special.symbol'],
+      ['"s"', 'string'],
+      ['@doc ~S"""', 'comment.doc'],
+      ['d', 'comment.doc'],
+      ['"""', 'comment.doc'],
+      ['b', 'variable'],
+      ['=', 'operator'],
+      ['"t"', 'string'],
+    ]);
+  }
+);
 
 void t.test('elixir: guards, special forms and ordinary Kernel calls', () => {
   const code = [
@@ -820,3 +822,35 @@ void t.test('elixir: atom names and attributes include their suffixes', () => {
     [']', 'punctuation.bracket'],
   ]);
 });
+
+void t.test(
+  'elixir: only literal values of documentation attributes are docs',
+  () => {
+    const code = [
+      '@typedoc "type"',
+      '@moduledoc true',
+      '@doc ~r/doc/',
+      '@mydoc "value"',
+      '@doc since: "1.0"',
+      '@doc false?()',
+      '@doc',
+      '"next"',
+    ].join('\n');
+    assertLineFedParity('elixir', code);
+    assert.deepEqual(tokenKinds('elixir', code), [
+      ['@typedoc "type"', 'comment.doc'],
+      ['@moduledoc true', 'comment.doc'],
+      ['@doc ~r/doc/', 'comment.doc'],
+      ['@mydoc', 'attribute'],
+      ['"value"', 'string'],
+      ['@doc', 'attribute'],
+      ['since:', 'string.special.symbol'],
+      ['"1.0"', 'string'],
+      ['@doc', 'attribute'],
+      ['false?', 'function'],
+      ['()', 'punctuation.bracket'],
+      ['@doc', 'attribute'],
+      ['"next"', 'string'],
+    ]);
+  }
+);

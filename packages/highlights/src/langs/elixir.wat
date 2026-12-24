@@ -1,14 +1,14 @@
 (module
   (import "../emitter.wat")
   (import "@pierre/wat-tools/lexer-state.wat")
-  (memory-region $mem.elixirWords 176)
+  (memory-region $mem.elixirWords 192)
   (memory-region $mem.elixirBuiltins 24)
 
   (import "@pierre/wat-tools/common.wat")
 
   ;; The low byte selects the token. The next byte marks a function
   ;; or module definition so the next name gets its definition color.
-  (keyword-table $exWords $mem.elixirWords $mem.elixirWords+176
+  (keyword-table $exWords $mem.elixirWords $mem.elixirWords+192
     (group $Token.keyword.control
       "do" "if" "fn" "end" "for" "case" "cond" "else" "with" "after" "catch" "raise" "throw"
       "unless" "rescue" "quote" "unquote" "unquote_splicing" "super" "try")
@@ -19,7 +19,8 @@
     (group $Token.keyword.import "use" "alias" "import" "require")
     (group $Token.keyword.operator "in" "or" "and" "not" "when")
     (group $Token.boolean "true" "false")
-    (group $Token.constant.builtin "nil"))
+    (group $Token.constant.builtin "nil")
+    (group $Token.comment.doc "@doc" "@typedoc" "@moduledoc"))
 
   ;; Skip the common prefix so the table can distinguish __DIR__ from
   ;; __ENV__ and __CALLER__ from __MODULE__.
@@ -290,8 +291,7 @@
   ;; $lit holds the open literal. During interpolation $iLit holds
   ;; the suspended literal and $interp counts braces. Save one outer
   ;; pair for nested interpolation. Deeper literals keep #{ as text.
-  ;; $decl selects a definition name. $member follows a dot and $docAttr
-  ;; marks an upcoming documentation string.
+  ;; $decl selects a definition name. $member follows a dot.
   (func $hlElixir
     (local $c i32)
     (local $c2 i32)
@@ -306,7 +306,6 @@
     (local $decl i32)
     (local $member i32)
     (local $wasMember i32)
-    (local $docAttr i32)
     (local $interp i32)
     (local $lit i32)
     (local $iLit i32)
@@ -349,8 +348,7 @@
 
         (if (byteset.get "~\22'" (local.get $c))
           (then
-            (local.set $lit (call $exOpenLiteral (local.get $lhs) (local.get $docAttr)))
-            (local.set $docAttr (i32.const 0))
+            (local.set $lit (call $exOpenLiteral (local.get $lhs) (i32.const 0)))
             (if (local.get $lit)
               (then
                 (call $emitTok (i32.shr_u (local.get $lit) (i32.const 16)) (local.get $lhs) (global.get $ptr))
@@ -394,33 +392,36 @@
                   (global.get $ptr))
                 (br $next)))))
 
-        ;; `@attr` module attributes; `@doc` and friends document the next string
-        (if
-          (i32.and (i32.eq (local.get $c) (i32.const "@")) (call $lexIsNameStart (local.get $c2)))
+        ;; A doc attribute and its literal share a color. An attribute
+        ;; read or a metadata key such as since: leaves later strings alone.
+        (if (i32.and (i32.eq (local.get $c) (i32.const "@")) (call $lexIsNameStart (local.get $c2)))
           (then
             (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
             (call $exScanName)
-            (local.set $docAttr
-              (i32.and
-                (i32.ge_u (i32.sub (global.get $ptr) (local.get $lhs)) (i32.const 4))
-                (i32.eq
-                  (i32.and
-                    (i32.load (i32.sub (global.get $ptr) (i32.const 3)))
-                    (i32.const 0xffffff))
-                  (i32.const "doc"))))
-            (if (local.get $docAttr)
-              (then
-                (local.set $c3 (call $templateByte (call $lexSkipSpaceAt (global.get $ptr))))
-                (if
-                  (i32.eqz
+            (local.set $rhs (global.get $ptr))
+            (block $attribute
+              (br_if $attribute
+                (i32.ne (keyword-table.value $exWords (local.get $lhs) (local.get $rhs)) (enum.get $Token.comment.doc)))
+              (local.set $p (call $lexSkipSpaceAt (local.get $rhs)))
+              (local.set $lit (call $exOpenLiteral (local.get $p) (i32.const 1)))
+              (if (i32.eqz (local.get $lit))
+                (then
+                  (local.set $c (call $templateByte (local.get $p)))
+                  (br_if $attribute (i32.eqz (byteset.get "tf" (local.get $c))))
+                  (global.set $ptr (local.get $p))
+                  (call $exScanName)
+                  (if
                     (i32.or
-                      (i32.or (i32.eq (local.get $c3) (i32.const 34)) (i32.eq (local.get $c3) (i32.const 39)))
-                      (i32.or
-                        (i32.eq (local.get $c3) (i32.const "~"))
-                        (i32.le_u (local.get $c3) (i32.const 13)))))
-                  (then (local.set $docAttr (i32.const 0))))))
-            (call $emitTok (enum.get $Token.attribute) (local.get $lhs) (global.get $ptr))
+                      (i32.ne (keyword-table.value $exWords (local.get $p) (global.get $ptr)) (enum.get $Token.boolean))
+                      (i32.eq (call $templateByte (global.get $ptr)) (i32.const ":")))
+                    (then
+                      (global.set $ptr (local.get $rhs))
+                      (br $attribute)))))
+              (call $emitTok (enum.get $Token.comment.doc) (local.get $lhs) (global.get $ptr))
+              (br $next))
+            (call $emitTok (enum.get $Token.attribute) (local.get $lhs) (local.get $rhs))
             (br $next)))
+
         ;; `?c` character codes: `?a`, `?é`, and escapes such as `?\n`. A
         ;; plain character must not run into a name (`?ab` is not one); an
         ;; escape is always one, but never takes a line break.
