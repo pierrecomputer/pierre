@@ -450,7 +450,7 @@
           (local.set $p (call $lexSkipSpaceAt (local.get $rhs)))
           (local.set $c2 (call $templateByte (local.get $p)))
           (local.set $hl (enum.get $Token.function.definition))
-          (if (byteset.get "!&*+-./:<=>^|~aino" (local.get $c2))
+          (if (byteset.get "!&*+-./:<=>\5c^|~aino" (local.get $c2))
             (then
               (if (i32.eqz (call $exCall (local.get $lhs) (local.get $rhs)))
                 (then

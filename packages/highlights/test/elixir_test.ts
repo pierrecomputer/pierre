@@ -1113,7 +1113,7 @@ void t.test('elixir: do belongs to the call before its arguments', () => {
 });
 
 void t.test('elixir: infix definitions keep both operands as variables', () => {
-  for (const op of ['+', '|>', 'and', 'or', 'in', '<<<', '..']) {
+  for (const op of ['+', '|>', 'and', 'or', 'in', '<<<', '..', '\\\\']) {
     const code = 'defmacro left ' + op + ' right, do: nil';
     const html = distinctHl(code);
     for (const name of ['left', 'right']) {
