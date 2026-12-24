@@ -805,3 +805,18 @@ void t.test('elixir: only indentation can precede a heredoc closer', () => {
     ]);
   }
 });
+
+void t.test('elixir: atom names and attributes include their suffixes', () => {
+  const code = '[@enabled?, @update!, :nonode@nohost, foo@bar: :ok]';
+  assert.deepEqual(tokenKinds('elixir', code), [
+    ['[', 'punctuation.bracket'],
+    ['@enabled?', 'attribute'],
+    [',', 'punctuation.delimiter'],
+    ['@update!', 'attribute'],
+    [',', 'punctuation.delimiter'],
+    [':nonode@nohost', 'string.special.symbol'],
+    [',', 'punctuation.delimiter'],
+    ['foo@bar: :ok', 'string.special.symbol'],
+    [']', 'punctuation.bracket'],
+  ]);
+});

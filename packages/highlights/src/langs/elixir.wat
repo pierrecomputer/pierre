@@ -60,6 +60,15 @@
           (then (return (i32.or (enum.get $Token.keyword.declaration) (i32.const 256)))))))
     (i32.const -1))
 
+  ;; Unquoted atoms and keyword keys can contain @. A name can end
+  ;; in one question mark or exclamation mark, including after @attr.
+  (func $exScanName
+    (local $c i32)
+    (call $scanIdentRun (i32.const "@"))
+    (local.set $c (call $templateByte (global.get $ptr)))
+    (if (byteset.get "?!" (local.get $c))
+      (then (global.set $ptr (i32.add (global.get $ptr) (i32.const 1))))))
+
   (func $exCloser (param $open i32) (result i32)
     (if (i32.eq (local.get $open) (i32.const "("))
       (then (return (i32.const ")"))))
@@ -362,13 +371,10 @@
                 (local.set $lit
                   (i32.or (local.get $c2) (i32.shl (enum.get $Token.string.special.symbol) (i32.const 16))))
                 (br $next)))
-            (if (call $lexIsIdentStart (local.get $c2))
+            (if (call $lexIsNameStart (local.get $c2))
               (then
                 (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
-                (call $lexScanIdent)
-                (local.set $c3 (call $templateByte (global.get $ptr)))
-                (if (i32.or (i32.eq (local.get $c3) (i32.const "?")) (i32.eq (local.get $c3) (i32.const "!")))
-                  (then (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))))
+                (call $exScanName)
                 (call $emitTok
                   (enum.get $Token.string.special.symbol)
                   (local.get $lhs)
@@ -390,10 +396,10 @@
 
         ;; `@attr` module attributes; `@doc` and friends document the next string
         (if
-          (i32.and (i32.eq (local.get $c) (i32.const "@")) (call $lexIsIdentStart (local.get $c2)))
+          (i32.and (i32.eq (local.get $c) (i32.const "@")) (call $lexIsNameStart (local.get $c2)))
           (then
             (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
-            (call $lexScanIdent)
+            (call $exScanName)
             (local.set $docAttr
               (i32.and
                 (i32.ge_u (i32.sub (global.get $ptr) (local.get $lhs)) (i32.const 4))
@@ -441,15 +447,10 @@
                 (call $emitTok (enum.get $Token.string.special) (local.get $lhs) (global.get $ptr))
                 (br $next)))))
 
-        (if (call $lexIsIdentStart (local.get $c))
+        (if (call $lexIsNameStart (local.get $c))
           (then
-            (call $lexScanIdent)
-            ;; $c3 holds the byte after the name
+            (call $exScanName)
             (local.set $c3 (call $templateByte (global.get $ptr)))
-            (if (i32.or (i32.eq (local.get $c3) (i32.const "?")) (i32.eq (local.get $c3) (i32.const "!")))
-              (then
-                (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
-                (local.set $c3 (call $templateByte (global.get $ptr)))))
             (local.set $rhs (global.get $ptr))
             (local.set $p (call $lexSkipSpaceAt (local.get $rhs)))
             ;; `key:` in a keyword list is an atom
@@ -521,12 +522,12 @@
                                     (i32.or
                                       (i32.and
                                         (i32.eq (local.get $c2) (i32.const ":"))
-                                        (call $lexIsIdentStart
+                                        (call $lexIsNameStart
                                           (call $templateByte (i32.add (local.get $p) (i32.const 1)))))
                                       (i32.or
                                         (i32.eq (local.get $c2) (i32.const "@"))
                                         (i32.and
-                                          (call $lexIsIdentStart (local.get $c2))
+                                          (call $lexIsNameStart (local.get $c2))
                                           (call $exArgWord (local.get $p))))))))
                               (then (local.set $hl (enum.get $Token.function)))
                               (else (local.set $hl (enum.get $Token.variable))))))))))))
