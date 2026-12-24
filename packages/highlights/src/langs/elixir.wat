@@ -61,6 +61,14 @@
           (then (return (i32.or (enum.get $Token.keyword.declaration) (i32.const 256)))))))
     (i32.const -1))
 
+  ;; A keyword key ends in a colon followed by space or a line break.
+  ;; Also accept a trailing colon while the user is still typing.
+  (func $exKeyColon (param $p i32) (result i32)
+    (if (i32.ne (call $templateByte (local.get $p)) (i32.const ":"))
+      (then (return (i32.const 0))))
+    (local.set $p (i32.add (local.get $p) (i32.const 1)))
+    (i32.or (i32.eq (local.get $p) (global.get $end)) (call $lexIsSpace (call $templateByte (local.get $p)))))
+
   ;; Unquoted atoms and keyword keys can contain @. A name can end
   ;; in one question mark or exclamation mark, including after @attr.
   (func $exScanName
@@ -467,13 +475,7 @@
             (local.set $c3 (call $templateByte (global.get $ptr)))
             (local.set $rhs (global.get $ptr))
             (local.set $p (call $lexSkipSpaceAt (local.get $rhs)))
-            ;; `key:` in a keyword list is an atom
-            (if
-              (i32.and
-                (i32.eq (local.get $c3) (i32.const ":"))
-                (i32.and
-                  (i32.ne (call $templateByte (i32.add (local.get $rhs) (i32.const 1))) (i32.const ":"))
-                  (i32.eqz (local.get $wasMember))))
+            (if (i32.and (i32.eqz (local.get $wasMember)) (call $exKeyColon (local.get $rhs)))
               (then
                 (global.set $ptr (i32.add (local.get $rhs) (i32.const 1)))
                 (call $emitTok
@@ -557,6 +559,19 @@
             (call $emitTok (enum.get $Token.number) (local.get $lhs) (global.get $ptr))
             (br $next)))
 
+        ;; A symbolic key such as +: or <<>>: takes precedence over
+        ;; the operator or brackets at the start of the key.
+        (local.set $rhs (i32.const 0))
+        (if (byteset.get "!%&*+-./:<=>?@\5c^|~{" (local.get $c))
+          (then
+            (local.set $rhs
+              (i32.add (local.get $lhs) (call $exSymbolSize (local.get $lhs) (local.get $c) (local.get $c2))))
+            (if (call $exKeyColon (local.get $rhs))
+              (then
+                (global.set $ptr (i32.add (local.get $rhs) (i32.const 1)))
+                (call $emitTok (enum.get $Token.string.special.symbol) (local.get $lhs) (global.get $ptr))
+                (br $next)))))
+
         (if (call $exBitstring (local.get $c) (local.get $c2) (local.get $c3))
           (then
             (global.set $ptr (i32.add (local.get $lhs) (i32.const 2)))
@@ -622,13 +637,9 @@
             (call $emitTok (enum.get $Token.variable.special) (local.get $lhs) (global.get $ptr))
             (br $next)))
 
-        ;; Consume one operator at a time. A run can include the start
-        ;; of a bitstring, atom, character or sigil, as in x=<<?#>>.
-        (if (byteset.get "!&*+-./:<=>?@\5c^|~" (local.get $c))
+        (if (local.get $rhs)
           (then
-            (global.set $ptr
-              (i32.add (local.get $lhs)
-                (call $exOperatorSize (local.get $c) (local.get $c2) (local.get $c3))))
+            (global.set $ptr (local.get $rhs))
             (call $emitTok (enum.get $Token.operator) (local.get $lhs) (global.get $ptr))
             (br $next)))
 

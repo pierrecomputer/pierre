@@ -883,3 +883,31 @@ void t.test(
     ]);
   }
 );
+
+void t.test(
+  'elixir: symbolic keyword keys take precedence over brackets and operators',
+  () => {
+    for (const key of [
+      '+:',
+      '/:',
+      '~~~:',
+      '...:',
+      '<<>>:',
+      '%{}:',
+      '%:',
+      '{}:',
+      '..//:',
+      '@:',
+    ]) {
+      assert.deepEqual(tokenKinds('elixir', key + ' 2'), [
+        [key, 'string.special.symbol'],
+        ['2', 'number'],
+      ]);
+    }
+    assert.deepEqual(tokenKinds('elixir', 'x==:ok'), [
+      ['x', 'variable'],
+      ['==', 'operator'],
+      [':ok', 'string.special.symbol'],
+    ]);
+  }
+);
