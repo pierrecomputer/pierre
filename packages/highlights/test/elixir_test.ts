@@ -424,7 +424,7 @@ void t.test(
     ]) {
       assert.equal(wordColor(html, op), distinctColorOf('operator'), op);
     }
-    for (const v of ['&1', '&2', '__ENV__', 'self']) {
+    for (const v of ['&1', '&2', '__ENV__']) {
       assert.equal(exactColor(html, v), distinctColorOf('variable.special'), v);
     }
     assert.equal(exactColor(html, 'field'), distinctColorOf('property'));
@@ -561,5 +561,39 @@ void t.test('elixir: `@doc false` and sigil docs clear the doc flag', () => {
     ['b', 'variable'],
     ['=', 'operator'],
     ['"t"', 'string'],
+  ]);
+});
+
+void t.test('elixir: guards, special forms and ordinary Kernel calls', () => {
+  const code = [
+    'defguardp valid?(x) when is_number(x)',
+    'reraise error, __STACKTRACE__',
+    'unquote_splicing(args)',
+    'super(value)',
+    'then(value, fun)',
+    'defguarded(x)',
+    'receive do end',
+    'require Logger',
+    'defmacrop local(), do: :ok',
+  ].join('\n');
+  const html = distinctHl(code);
+  for (const word of ['defguardp', 'defmacrop']) {
+    assert.equal(exact(html, word), distinctColor('keyword.declaration'));
+  }
+  for (const word of ['valid?', 'local']) {
+    assert.equal(exact(html, word), distinctColor('function.definition'));
+  }
+  for (const word of ['receive', 'reraise', 'super', 'unquote_splicing']) {
+    assert.equal(wordColor(html, word), distinctColor('keyword.control'));
+  }
+  assert.equal(exact(html, 'require'), distinctColor('keyword.import'));
+  for (const word of ['then', 'defguarded']) {
+    assert.equal(exact(html, word), distinctColor('function'));
+  }
+  assert.deepEqual(tokenKinds('elixir', 'self = self()'), [
+    ['self', 'variable'],
+    ['=', 'operator'],
+    ['self', 'function'],
+    ['()', 'punctuation.bracket'],
   ]);
 });

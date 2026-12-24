@@ -1,73 +1,58 @@
 (module
   (import "../emitter.wat")
   (import "@pierre/wat-tools/lexer-state.wat")
-  (memory-region $mem.elixirWords 160)
+  (memory-region $mem.elixirWords 176)
 
   (import "@pierre/wat-tools/common.wat")
 
-  ;; Group order is the dispatch order in $exWordHl below. The `__MODULE__`
-  ;; family is a prefix check there. `receive` is matched directly: it shares
-  ;; its hash features with `require`, as `defguardp` does with `defmacrop`
-  ;; and `reraise` with both, and those two rare words stay out.
-  (keyword-table $exWords $mem.elixirWords $mem.elixirWords+160
-    (group ;; 1: control
-      "do" "if" "fn" "end" "for" "case" "cond" "else" "then" "with" "after" "catch" "raise" "throw"
-      "unless" "rescue" "quote" "unquote" "try")
-    (group ;; 2: definitions, next name is a function
+  ;; The low byte selects the token. The next byte marks a function
+  ;; or module definition so the next name gets its definition color.
+  (keyword-table $exWords $mem.elixirWords $mem.elixirWords+176
+    (group $Token.keyword.control
+      "do" "if" "fn" "end" "for" "case" "cond" "else" "with" "after" "catch" "raise" "throw"
+      "unless" "rescue" "quote" "unquote" "unquote_splicing" "super" "try")
+    (group $Token.keyword.declaration+256
       "def" "defp" "defmacro" "defmacrop" "defguard" "defdelegate")
-    (group ;; 3: definitions, next name is a module
-      "defmodule" "defprotocol" "defimpl")
-    (group ;; 4: other definitions
-      "defstruct" "defexception" "defoverridable" "defcallback")
-    (group "use" "alias" "import" "require") ;; 5: import
-    (group "in" "or" "and" "not" "when")      ;; 6: word operators
-    (group "true" "false")                    ;; 7: booleans
-    (group "nil")                             ;; 8: built-in constant
-    (group "self" "super"))                   ;; 9: special variables
+    (group $Token.keyword.declaration+512 "defmodule" "defprotocol" "defimpl")
+    (group $Token.keyword.declaration "defstruct" "defexception" "defoverridable" "defcallback")
+    (group $Token.keyword.import "use" "alias" "import" "require")
+    (group $Token.keyword.operator "in" "or" "and" "not" "when")
+    (group $Token.boolean "true" "false")
+    (group $Token.constant.builtin "nil"))
 
-  ;; The token for a bare word, or -1 for an ordinary identifier. Bit 8 marks
-  ;; a definition whose next name is a function, bit 9 one whose next name
-  ;; is a module.
+  ;; The table hashes receive and reraise like require, and defguardp
+  ;; like defmacrop. Compare those words directly when the lookup misses.
   (func $exWordHl (param $lhs i32) (param $rhs i32) (result i32)
-    (local $g i32)
+    (local $hl i32)
     (local $n i32)
-    (local.set $g (keyword-table.get $exWords (local.get $lhs) (local.get $rhs)))
-    (if (i32.eqz (local.get $g))
+    (local $word i64)
+    (local.set $hl (keyword-table.value $exWords (local.get $lhs) (local.get $rhs)))
+    (if (i32.ne (local.get $hl) (i32.const -1))
+      (then (return (local.get $hl))))
+    (local.set $n (i32.sub (local.get $rhs) (local.get $lhs)))
+    (if (i32.eq (local.get $n) (i32.const 7))
       (then
-        (local.set $n (i32.sub (local.get $rhs) (local.get $lhs)))
+        (local.set $word (i64.and (i64.load (local.get $lhs)) (i64.const 0x00ffffffffffffff)))
+        (if
+          (i32.or
+            (i64.eq (local.get $word) (i64.const "receive"))
+            (i64.eq (local.get $word) (i64.const "reraise")))
+          (then (return (enum.get $Token.keyword.control))))))
+    (if (i32.eq (local.get $n) (i32.const 9))
+      (then
         (if
           (i32.and
-            (i32.ge_u (local.get $n) (i32.const 5))
-            (i32.and
-              (i32.eq (i32.load16_u (local.get $lhs)) (i32.const "__"))
-              (i32.eq (i32.load16_u (i32.sub (local.get $rhs) (i32.const 2))) (i32.const "__"))))
-          (then (return (enum.get $Token.variable.special))))
-        ;; the wide load stays inside the input slack
-        (if
-          (i32.and
-            (i32.eq (local.get $n) (i32.const 7))
-            (i64.eq
-              (i64.and (i64.load (local.get $lhs)) (i64.const 0x00ffffffffffffff))
-              (i64.const "receive")))
-          (then (return (enum.get $Token.keyword.control))))
-        (return (i32.const -1))))
-    (if (i32.eq (local.get $g) (i32.const 1))
-      (then (return (enum.get $Token.keyword.control))))
-    (if (i32.eq (local.get $g) (i32.const 2))
-      (then (return (i32.or (enum.get $Token.keyword.declaration) (i32.const 256)))))
-    (if (i32.eq (local.get $g) (i32.const 3))
-      (then (return (i32.or (enum.get $Token.keyword.declaration) (i32.const 512)))))
-    (if (i32.eq (local.get $g) (i32.const 4))
-      (then (return (enum.get $Token.keyword.declaration))))
-    (if (i32.eq (local.get $g) (i32.const 5))
-      (then (return (enum.get $Token.keyword.import))))
-    (if (i32.eq (local.get $g) (i32.const 6))
-      (then (return (enum.get $Token.keyword.operator))))
-    (if (i32.eq (local.get $g) (i32.const 7))
-      (then (return (enum.get $Token.boolean))))
-    (if (i32.eq (local.get $g) (i32.const 8))
-      (then (return (enum.get $Token.constant.builtin))))
-    (enum.get $Token.variable.special))
+            (i64.eq (i64.load (local.get $lhs)) (i64.const "defguard"))
+            (i32.eq (i32.load8_u offset=8 (local.get $lhs)) (i32.const "p")))
+          (then (return (i32.or (enum.get $Token.keyword.declaration) (i32.const 256)))))))
+    (if
+      (i32.and
+        (i32.ge_u (local.get $n) (i32.const 5))
+        (i32.and
+          (i32.eq (i32.load16_u (local.get $lhs)) (i32.const "__"))
+          (i32.eq (i32.load16_u (i32.sub (local.get $rhs) (i32.const 2))) (i32.const "__"))))
+      (then (return (enum.get $Token.variable.special))))
+    (i32.const -1))
 
   (func $exCloser (param $open i32) (result i32)
     (if (i32.eq (local.get $open) (i32.const "("))
