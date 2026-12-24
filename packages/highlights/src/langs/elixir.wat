@@ -9,7 +9,7 @@
   ;; The next name can follow a definition, alias or dot. The low
   ;; byte of a keyword entry is its token. Bit 8 marks a definition.
   ;; Bit 9 distinguishes control macros from reserved words.
-  (enum $ExAfter "other" "def" "module" "dot" "moduleDot")
+  (enum $ExAfter "other" "def" "operand" "module" "pipe" "dot" "moduleDot" "pipeDot")
 
   (keyword-table $exWords $mem.elixirWords $mem.elixirWords+192
     (group $Token.keyword.control "do" "fn" "end" "else" "after" "catch" "rescue")
@@ -550,11 +550,33 @@
                   (if (byteset.get "!&*+-./:<=>^|~aino" (local.get $c2))
                     (then
                       (if (i32.eqz (call $exCall (local.get $lhs) (local.get $rhs)))
-                        (then (local.set $hl (enum.get $Token.variable))))))
+                        (then
+                          (local.set $after (enum.get $ExAfter.operand))
+                          (local.set $hl (enum.get $Token.variable))))))
                   (br $name)))
               (local.set $hl
                 (select (enum.get $Token.function) (enum.get $Token.variable)
                   (call $exCall (local.get $lhs) (local.get $rhs)))))
+            ;; A pipe supplies an argument to the last name in a chain.
+            ;; Keep the receiver of mod.run or f.() in its original color.
+            (if
+              (i32.or
+                (i32.eq (local.get $prev) (enum.get $ExAfter.pipe))
+                (i32.eq (local.get $prev) (enum.get $ExAfter.pipeDot)))
+              (then
+                (local.set $p (call $lexSkipSpaceAt (local.get $rhs)))
+                (local.set $c2 (call $templateByte (local.get $p)))
+                (if
+                  (i32.and
+                    (i32.ne (local.get $after) (enum.get $ExAfter.module))
+                    (call $exDotAt (local.get $p)))
+                  (then (local.set $after (enum.get $ExAfter.pipe))))
+                (if (i32.eqz (byteset.get "[.+-*/^" (local.get $c2)))
+                  (then
+                    (if (i32.eq (local.get $hl) (enum.get $Token.variable))
+                      (then (local.set $hl (enum.get $Token.function))))
+                    (if (i32.eq (local.get $hl) (enum.get $Token.property))
+                      (then (local.set $hl (enum.get $Token.function.method))))))))
             (call $emitTok (local.get $hl) (local.get $lhs) (global.get $ptr))
             (br $next)))
 
@@ -625,7 +647,9 @@
             ;; A dot between aliases belongs to the module name. A call
             ;; or field access uses the dot operator.
             (local.set $hl (enum.get $Token.operator))
-            (local.set $after (enum.get $ExAfter.dot))
+            (local.set $after
+              (select (enum.get $ExAfter.pipeDot) (enum.get $ExAfter.dot)
+                (i32.eq (local.get $prev) (enum.get $ExAfter.pipe))))
             (if (i32.eq (local.get $prev) (enum.get $ExAfter.module))
               (then
                 (local.set $after (enum.get $ExAfter.moduleDot))
@@ -650,6 +674,11 @@
         (if (local.get $rhs)
           (then
             (global.set $ptr (local.get $rhs))
+            (if
+              (i32.and
+                (i32.and (i32.eq (local.get $c) (i32.const "|")) (i32.eq (local.get $c2) (i32.const ">")))
+                (i32.ne (local.get $prev) (enum.get $ExAfter.operand)))
+              (then (local.set $after (enum.get $ExAfter.pipe))))
             ;; Three dots form an identifier, for example in [term(), ...].
             (local.set $hl
               (select (enum.get $Token.variable) (enum.get $Token.operator)

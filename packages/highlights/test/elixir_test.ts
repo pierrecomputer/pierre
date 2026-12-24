@@ -1128,3 +1128,40 @@ void t.test('elixir: infix definitions keep both operands as variables', () => {
     );
   }
 });
+
+void t.test('elixir: a pipe supplies the argument to the final name', () => {
+  const code = [
+    'x |> trim |> mod.run',
+    'x |> # next',
+    '  settings.adapter.go',
+    'x |> f.()',
+    'x |> list[key]',
+    'x |> item + 1',
+    'x |> case do :ok -> true end',
+    'x <|> other',
+    'def left |> right, do: nil',
+  ].join('\n');
+  assertLineFedParity('elixir', code);
+  const html = distinctHl(code);
+  assert.equal(exactColor(html, 'trim'), distinctColorOf('function'));
+  for (const name of ['run', 'go']) {
+    assert.equal(
+      exactColor(html, name),
+      distinctColorOf('function.method'),
+      name
+    );
+  }
+  assert.equal(exactColor(html, 'adapter'), distinctColorOf('property'));
+  assert.equal(wordColor(html, 'case'), distinctColorOf('keyword.control'));
+  for (const name of [
+    'mod',
+    'settings',
+    'f',
+    'list',
+    'item',
+    'other',
+    'right',
+  ]) {
+    assert.equal(wordColor(html, name), distinctColorOf('variable'), name);
+  }
+});
