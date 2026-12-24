@@ -182,10 +182,13 @@
         (then
           (if (i32.and (local.get $lit) (i32.const 0x400))
             (then
+              ;; A heredoc ends only at the first nonblank byte of a line.
               (if
                 (i32.or
-                  (i32.ne (call $templateByte (local.get $e)) (local.get $close))
-                  (i32.ne (call $templateByte (i32.add (local.get $e) (i32.const 1))) (local.get $close)))
+                  (call $lexLineByteBefore (global.get $ptr))
+                  (i32.or
+                    (i32.ne (call $templateByte (local.get $e)) (local.get $close))
+                    (i32.ne (call $templateByte (i32.add (local.get $e) (i32.const 1))) (local.get $close))))
                 (then
                   (global.set $ptr (local.get $e))
                   (br $scan)))
@@ -203,6 +206,14 @@
           (return (i32.const 1))))
       (if (i32.eq (local.get $c) (i32.const 92))
         (then
+          ;; Keep a heredoc line continuation with its text.
+          (if (i32.and (local.get $lit) (i32.const 0x400))
+            (then
+              (local.set $c (call $templateByte (local.get $e)))
+              (if (byteset.get "\0a\0d" (local.get $c))
+                (then
+                  (global.set $ptr (local.get $e))
+                  (br $scan)))))
           ;; Only a backslash before the closer escapes a raw sigil byte.
           (if (local.get $raw)
             (then

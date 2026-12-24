@@ -791,3 +791,17 @@ void t.test(
     ]);
   }
 );
+
+void t.test('elixir: only indentation can precede a heredoc closer', () => {
+  for (const prefix of ['', '~s', '~S']) {
+    const code = prefix + '"""\na """ b\\\nstill text\n  """\nnext';
+    assertLineFedParity('elixir', code);
+    assert.deepEqual(tokenKinds('elixir', code), [
+      [prefix + '"""', 'string'],
+      ['a """ b\\', 'string'],
+      ['still text', 'string'],
+      ['"""', 'string'],
+      ['next', 'variable'],
+    ]);
+  }
+});
