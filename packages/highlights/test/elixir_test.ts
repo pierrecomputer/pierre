@@ -1086,3 +1086,28 @@ void t.test(
     assertLineFedParity('elixir', 'run\n[1]\nmod.run fn x -> x end\n');
   }
 );
+
+void t.test('elixir: do belongs to the call before its arguments', () => {
+  const code = [
+    'transaction do :ok end',
+    'x = mod.run do :ok end',
+    'case map.field do _ -> :ok end',
+    'if path = map.file do :ok end',
+    'for key <- keys, into: result do key end',
+    'if flag do :ok end',
+    'if left == right do :ok end',
+    'for x <- items do x end',
+    'work value do :ok end',
+  ].join('\n');
+  assertLineFedParity('elixir', code);
+  const html = distinctHl(code);
+  for (const name of ['transaction', 'work']) {
+    assert.equal(exactColor(html, name), distinctColorOf('function'), name);
+  }
+  assert.equal(exactColor(html, 'run'), distinctColorOf('function.method'));
+  assert.equal(exactColor(html, 'field'), distinctColorOf('property'));
+  assert.equal(exactColor(html, 'file'), distinctColorOf('property'));
+  for (const name of ['flag', 'right', 'items', 'value', 'result']) {
+    assert.equal(wordColor(html, name), distinctColorOf('variable'), name);
+  }
+});

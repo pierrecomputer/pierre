@@ -530,7 +530,7 @@
                     (select (enum.get $Token.function.method) (enum.get $Token.property)
                       (i32.or
                         (i32.eq (local.get $prev) (enum.get $ExAfter.moduleDot))
-                        (call $exCall (local.get $rhs)))))
+                        (call $exCall (local.get $lhs) (local.get $rhs)))))
                   (br $name)))
               (local.set $kind (call $exWordHl (local.get $lhs) (local.get $rhs)))
               (if (i32.ge_s (local.get $kind) (i32.const 0))
@@ -545,7 +545,7 @@
                   (br $name)))
               (local.set $hl
                 (select (enum.get $Token.function) (enum.get $Token.variable)
-                  (call $exCall (local.get $rhs)))))
+                  (call $exCall (local.get $lhs) (local.get $rhs)))))
             (call $emitTok (local.get $hl) (local.get $lhs) (global.get $ptr))
             (br $next)))
 
@@ -654,9 +654,37 @@
         (call $emitTok (enum.get $Token.none) (local.get $lhs) (global.get $ptr))
         (br $next))))
 
+  ;; A bare do belongs to the call at the start of the expression.
+  ;; Look past a simple receiver in mod.fun do or case map.key do.
+  (func $exBlockHead (param $p i32) (result i32)
+    (local $c i32)
+    ;; After a dot or assignment, skip spaces (1) and one name (2).
+    (local $skip i32)
+    (loop $back
+      (if (i32.le_u (local.get $p) (global.get $srcBase))
+        (then (return (i32.const 1))))
+      (local.set $p (i32.sub (local.get $p) (i32.const 1)))
+      (local.set $c (i32.load8_u (local.get $p)))
+      (if (byteset.get " \09" (local.get $c))
+        (then
+          (local.set $skip (i32.eq (local.get $skip) (i32.const 1)))
+          (br $back)))
+      (if (byteset.get ".=" (local.get $c))
+        (then
+          (if (i32.eq (local.get $skip) (i32.const 1)) (then (return (i32.const 0))))
+          (local.set $skip (i32.const 1))
+          (br $back)))
+      (if (local.get $skip)
+        (then
+          (if (i32.or (call $lexIsIdentContinue (local.get $c)) (byteset.get "!?@" (local.get $c)))
+            (then
+              (local.set $skip (i32.const 2))
+              (br $back))))))
+    (byteset.get "\0a\0d([{;" (local.get $c)))
+
   ;; Block keywords and word operators usually end an argument.
   ;; A key, an anonymous function or unary not starts a new one.
-  (func $exArgWord (param $p i32) (result i32)
+  (func $exArgWord (param $lhs i32) (param $p i32) (result i32)
     (local $e i32)
     (local $c i32)
     (local $kind i32)
@@ -671,7 +699,10 @@
       (then (return (i32.const 1))))
     (local.set $kind (keyword-table.value $exWords (local.get $p) (local.get $e)))
     (if (i32.eq (local.get $kind) (enum.get $Token.keyword.control))
-      (then (return (i32.eq (i32.load16_u (local.get $p)) (i32.const "fn")))))
+      (then
+        (if (i32.eq (i32.load16_u (local.get $p)) (i32.const "do"))
+          (then (return (call $exBlockHead (local.get $lhs)))))
+        (return (i32.eq (i32.load16_u (local.get $p)) (i32.const "fn")))))
     (if (i32.ne (local.get $kind) (enum.get $Token.keyword.operator))
       (then (return (i32.const 1))))
     (if (i32.ne (i32.load16_u (local.get $p)) (i32.const "no"))
@@ -685,7 +716,7 @@
 
   ;; Parentheses can touch the name. Other arguments need a space,
   ;; so map[key] is access and map [key] is a call with a list.
-  (func $exCall (param $p i32) (result i32)
+  (func $exCall (param $lhs i32) (param $p i32) (result i32)
     (local $c i32)
     (local $c2 i32)
     (local $c3 i32)
@@ -695,7 +726,7 @@
     (local.set $p (call $lexSkipSpaceAt (local.get $p)))
     (local.set $c (call $templateByte (local.get $p)))
     (if (call $lexIsNameStart (local.get $c))
-      (then (return (call $exArgWord (local.get $p)))))
+      (then (return (call $exArgWord (local.get $lhs) (local.get $p)))))
     (if (byteset.get "0123456789\22'([{%@?" (local.get $c))
       (then (return (i32.const 1))))
     (local.set $c2 (call $templateByte (i32.add (local.get $p) (i32.const 1))))
