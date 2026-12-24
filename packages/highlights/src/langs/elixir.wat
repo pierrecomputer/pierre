@@ -102,23 +102,41 @@
       (then (return (i32.const ">"))))
     (local.get $open))
 
-  ;; Check for a keyword colon after the next unescaped quote on
-  ;; this line. Do this before emitting the opening quote so the key
-  ;; keeps its color across escapes and simple interpolations.
+  ;; Check the closing quote before emitting a keyword key. Skip a
+  ;; simple interpolation so quotes in its expression do not end the key.
+  ;; Stop at a nested interpolation to keep the lookahead short.
   (func $exQuotedKey (param $p i32) (param $q i32) (result i32)
+    (local $start i32)
     (local $back i32)
+    (local $c i32)
+    (local $inside i32)
+    (local.set $start (local.get $p))
     (loop $scan
-      (local.set $p (call $scanFind3 (local.get $p) (local.get $q) (i32.const 10) (i32.const 13)))
-      (if (i32.ne (call $templateByte (local.get $p)) (local.get $q))
+      (local.set $p
+        (call $scanFind3 (local.get $p) (select (i32.const "}") (local.get $q) (local.get $inside))
+          (i32.const "#") (i32.const 10)))
+      (local.set $c (call $templateByte (local.get $p)))
+      (if (i32.or (i32.eqz (local.get $c)) (i32.eq (local.get $c) (i32.const 10)))
         (then (return (i32.const 0))))
-      ;; Only an odd number of backslashes escapes this quote.
+      ;; Only an odd number of backslashes escapes this byte.
       (local.set $back (local.get $p))
       (loop $slashes
         (local.set $back (i32.sub (local.get $back) (i32.const 1)))
         (br_if $slashes (i32.eq (i32.load8_u (local.get $back)) (i32.const 92))))
       (local.set $p (i32.add (local.get $p) (i32.const 1)))
-      (br_if $scan (i32.and (i32.sub (local.get $p) (local.get $back)) (i32.const 1))))
-    (call $exKeyColon (local.get $p)))
+      (br_if $scan (i32.and (i32.sub (local.get $p) (local.get $back)) (i32.const 1)))
+      (if (i32.eq (local.get $c) (i32.const "#"))
+        (then
+          (br_if $scan (i32.ne (call $templateByte (local.get $p)) (i32.const "{")))
+          (if (local.get $inside) (then (return (i32.const 0))))
+          (local.set $inside (i32.const 1))
+          (br $scan)))
+      (if (local.get $inside)
+        (then
+          (local.set $inside (i32.const 0))
+          (br $scan))))
+    (if (i32.eqz (call $exKeyColon (local.get $p))) (then (return (i32.const 0))))
+    (i32.eqz (call $lexGapHasBreak (local.get $start) (local.get $p))))
 
   ;; The low byte holds the closer. Bits 8, 9 and 10 mark a sigil,
   ;; a raw sigil and a heredoc. The token type starts at bit 16.

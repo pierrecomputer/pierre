@@ -1246,3 +1246,21 @@ void t.test(
     }
   }
 );
+
+void t.test(
+  'elixir: quotes inside an interpolated key belong to the expression',
+  () => {
+    const code = '["key #{inspect "value"}": 1]';
+    assertLineFedParity('elixir', code);
+    const html = distinctHl(code);
+    assert.equal(
+      exactColor(html, '"key'),
+      distinctColorOf('string.special.symbol')
+    );
+    assert.equal(exactColor(html, '"value"'), distinctColorOf('string'));
+    assert.equal(
+      exactColor(html, '":'),
+      distinctColorOf('string.special.symbol')
+    );
+  }
+);
