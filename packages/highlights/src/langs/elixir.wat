@@ -114,7 +114,7 @@
   ;; Scan the body until the closing delimiter (1), interpolation (2)
   ;; or the current input boundary (0). A paired sigil such as ~s(...)
   ;; ends at the first unescaped closer. Extra openers are plain text.
-  (func $exLiteralBody (param $lit i32) (param $nested i32) (result i32)
+  (func $exLiteralBody (param $lit i32) (param $full i32) (result i32)
     (local $seg i32)
     (local $close i32)
     (local $raw i32)
@@ -127,7 +127,7 @@
     (local.set $raw (i32.and (local.get $lit) (i32.const 0x200)))
     (local.set $hl (i32.shr_u (local.get $lit) (i32.const 16)))
     (local.set $hash
-      (select (local.get $close) (i32.const "#") (i32.or (local.get $raw) (local.get $nested))))
+      (select (local.get $close) (i32.const "#") (i32.or (local.get $raw) (local.get $full))))
     (loop $scan
       (global.set $ptr
         (call $scanFind3 (global.get $ptr) (local.get $close) (i32.const 92) (local.get $hash)))
@@ -219,8 +219,9 @@
     (byteset.get "!&*+-/<=>?\5c^|~" (local.get $c)))
 
   ;; $lit holds the open literal. During interpolation $iLit holds
-  ;; the suspended literal and $interp counts braces. $decl selects
-  ;; the next definition name. $member follows a dot and $docAttr
+  ;; the suspended literal and $interp counts braces. Save one outer
+  ;; pair for nested interpolation. Deeper literals keep #{ as text.
+  ;; $decl selects a definition name. $member follows a dot and $docAttr
   ;; marks an upcoming documentation string.
   (func $hlElixir
     (local $c i32)
@@ -240,15 +241,19 @@
     (local $interp i32)
     (local $lit i32)
     (local $iLit i32)
+    (local $outerLit i32)
+    (local $outerBraces i32)
     (call $lexEmitLeadingContinuation)
     (block $done
       (loop $next
         (if (local.get $lit)
           (then
-            (local.set $status (call $exLiteralBody (local.get $lit) (local.get $interp)))
+            (local.set $status (call $exLiteralBody (local.get $lit) (local.get $outerLit)))
             (br_if $done (i32.eqz (local.get $status)))
             (if (i32.eq (local.get $status) (i32.const 2))
               (then
+                (local.set $outerLit (local.get $iLit))
+                (local.set $outerBraces (local.get $interp))
                 (local.set $iLit (local.get $lit))
                 (local.set $interp (i32.const 1))))
             (local.set $lit (i32.const 0))
@@ -500,7 +505,10 @@
                           (local.get $lhs)
                           (global.get $ptr))
                         (local.set $lit (local.get $iLit))
-                        (local.set $iLit (i32.const 0))
+                        (local.set $iLit (local.get $outerLit))
+                        (local.set $interp (local.get $outerBraces))
+                        (local.set $outerLit (i32.const 0))
+                        (local.set $outerBraces (i32.const 0))
                         (local.set $decl (i32.const 0))
                         (br $next)))))))
             (call $emitTok (enum.get $Token.punctuation.bracket) (local.get $lhs) (global.get $ptr))

@@ -706,3 +706,27 @@ void t.test(
     }
   }
 );
+
+void t.test(
+  'elixir: nested interpolation restores the outer literal and braces',
+  () => {
+    const code = '"outer #{{:key, ~s{inner #{\nvalue\n}}}} end"\nnext';
+    assertLineFedParity('elixir', code);
+    assert.deepEqual(tokenKinds('elixir', code), [
+      ['"outer', 'string'],
+      ['#{', 'punctuation.special'],
+      ['{', 'punctuation.bracket'],
+      [':key', 'string.special.symbol'],
+      [',', 'punctuation.delimiter'],
+      ['~s{inner', 'string'],
+      ['#{', 'punctuation.special'],
+      ['value', 'variable'],
+      ['}', 'punctuation.special'],
+      ['}', 'string'],
+      ['}', 'punctuation.bracket'],
+      ['}', 'punctuation.special'],
+      ['end"', 'string'],
+      ['next', 'variable'],
+    ]);
+  }
+);
