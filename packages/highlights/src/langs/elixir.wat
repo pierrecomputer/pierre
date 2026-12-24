@@ -488,7 +488,14 @@
               (i32.eq (local.get $c2) (i32.const "/"))
               (call $lexIsDigit
                 (call $templateByte (call $lexSkipSpaceAt (i32.add (local.get $p) (i32.const 1))))))
-            (i32.eqz (byteset.get "[.+-*/^" (local.get $c2)))
+            ;; Operators with higher precedence than |> take the name as
+            ;; an operand. Only in and not in can still start with i or n
+            ;; here. $exCall already recognized ordinary word arguments.
+            (i32.and
+              (i32.eqz (byteset.get "[.+-*/^in" (local.get $c2)))
+              (i32.or
+                (i32.ne (local.get $c2) (i32.const "<"))
+                (i32.ne (call $templateByte (i32.add (local.get $p) (i32.const 1))) (i32.const ">"))))
             (local.get $capture))
           (then
             (if (i32.eq (local.get $hl) (enum.get $Token.variable))

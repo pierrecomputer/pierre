@@ -1166,6 +1166,24 @@ void t.test('elixir: a pipe supplies the argument to the final name', () => {
   }
 });
 
+void t.test('elixir: pipe targets respect operator precedence', () => {
+  for (const suffix of ['<> str', 'in list', 'not in list', '++ list', '..5']) {
+    const html = distinctHl(
+      'x |> value ' + suffix + '\nx |> map.key ' + suffix
+    );
+    assert.equal(
+      exactColor(html, 'value'),
+      distinctColorOf('variable'),
+      suffix
+    );
+    assert.equal(exactColor(html, 'key'), distinctColorOf('property'), suffix);
+  }
+  for (const suffix of ['< 1', '<= 1', '== 1', 'input', 'next', 'not ready']) {
+    const html = distinctHl('x |> call ' + suffix);
+    assert.equal(exactColor(html, 'call'), distinctColorOf('function'), suffix);
+  }
+});
+
 void t.test('elixir: unused variables share the comment color', () => {
   const code = [
     'def _helper(_, _arg), do: __OTHER__',
