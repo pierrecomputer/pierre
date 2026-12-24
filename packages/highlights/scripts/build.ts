@@ -182,6 +182,13 @@ export function transformLexer(
         // Modules without Glimmer drop its checks from the ECMAScript machine.
         if (!has('glimmer-js', 'glimmer-ts'))
           text = text.replaceAll('(call $ecmaHasGlimmer)', '(i32.const 0)');
+        // Standalone Rust-family modules drop unused variant tables and helpers.
+        if (name === '$hlRust') {
+          if (!has('cairo'))
+            text = text.replaceAll('(global.get $rustCairo)', '(i32.const 0)');
+          if (!has('rattle'))
+            text = text.replaceAll('(global.get $rustRattle)', '(i32.const 0)');
+        }
         if (
           name === '$streamChunk' ||
           name === '$ecmaStreamLang' ||
@@ -254,9 +261,12 @@ export function transformLexer(
         text.includes('$externalEmbedding') ||
         (text.includes('(i32.const 0)') &&
           name !== undefined &&
-          ['$streamChunk', '$ecmaStreamLang', '$streamResumeLang'].includes(
-            name
-          ))
+          [
+            '$streamChunk',
+            '$ecmaStreamLang',
+            '$streamResumeLang',
+            '$hlRust',
+          ].includes(name))
       )
         text = foldLexerForms(
           text.replaceAll('(global.get $externalEmbedding)', '(i32.const 1)')

@@ -3,6 +3,7 @@
   (import "@pierre/wat-tools/lexer-state.wat")
   (memory-region $mem.rustWords 224)
   (memory-region $mem.cairoWords 40)
+  (memory-region $mem.rattleWords 40)
 
   (import "@pierre/wat-tools/common.wat")
 
@@ -11,14 +12,327 @@
   ;; then drops it from the Rust copy, so Rust keeps its speed.
   (global $rustCairo i32 (i32.const 0))
 
+  ;; 1 only in $hlRattle, the build's copy of $hlRust for Rattle.
+  (global $rustRattle i32 (i32.const 0))
+
   ;; Cairo words that Rust lacks
   (keyword-table $cairoWords $mem.cairoWords $mem.cairoWords+40
     (group $Token.type.builtin
       "felt252" "u128" "u256" "i128" "bytes31" "ContractAddress" "ClassHash" "ByteArray")
     (group $Token.keyword "nopanic" "of"))
 
+  ;; Hard Rattle keywords (`keyword.rt`) and 128-bit integer builtins.
+  ;; Bit 10 (+1024) arms embedded AnTT `{ ... }` mode for contract/ghost headers.
+  ;; Contextual words (`asm`, `pin`, `finally`, `always`, `canceled`, `spec`,
+  ;; `total_if`, `panics_only_if`) are checked in context by `$rattleContextualWord`.
+  (keyword-table $rattleWords $mem.rattleWords $mem.rattleWords+40
+    (group $Token.type.builtin "i128" "u128")
+    (group $Token.keyword.control "do")
+    (group $Token.keyword "final")
+    (group $Token.keyword+1024 "requires" "ensures" "ghost"))
+
   (func $rustByte (param $p i32) (result i32)
     (select (i32.load8_u (local.get $p)) (i32.const 0) (i32.lt_u (local.get $p) (global.get $end))))
+
+  ;; Decode a valid UTF-8 codepoint at `$p` within `[$ptr,$end)`, or return 0
+  ;; on malformed/truncated UTF-8 so invalid bytes never manufacture symbols.
+  (func $rattleCodepoint (param $p i32) (result i32)
+    (local $c i32)
+    (local $b1 i32)
+    (local $b2 i32)
+    (local $b3 i32)
+    (local.set $c (call $rustByte (local.get $p)))
+    (if (i32.lt_u (local.get $c) (i32.const 0x80)) (then (return (local.get $c))))
+    (if (i32.lt_u (local.get $c) (i32.const 0xc2)) (then (return (i32.const 0))))
+    (if (i32.lt_u (local.get $c) (i32.const 0xe0))
+      (then
+        (if (i32.gt_u (i32.add (local.get $p) (i32.const 2)) (global.get $end))
+          (then (return (i32.const 0))))
+        (local.set $b1 (i32.load8_u (i32.add (local.get $p) (i32.const 1))))
+        (if (i32.ne (i32.and (local.get $b1) (i32.const 0xc0)) (i32.const 0x80))
+          (then (return (i32.const 0))))
+        (return
+          (i32.or
+            (i32.shl (i32.and (local.get $c) (i32.const 31)) (i32.const 6))
+            (i32.and (local.get $b1) (i32.const 63))))))
+    (if (i32.lt_u (local.get $c) (i32.const 0xf0))
+      (then
+        (if (i32.gt_u (i32.add (local.get $p) (i32.const 3)) (global.get $end))
+          (then (return (i32.const 0))))
+        (local.set $b1 (i32.load8_u (i32.add (local.get $p) (i32.const 1))))
+        (local.set $b2 (i32.load8_u (i32.add (local.get $p) (i32.const 2))))
+        (if
+          (i32.or
+            (i32.ne (i32.and (local.get $b1) (i32.const 0xc0)) (i32.const 0x80))
+            (i32.ne (i32.and (local.get $b2) (i32.const 0xc0)) (i32.const 0x80)))
+          (then (return (i32.const 0))))
+        (return
+          (i32.or
+            (i32.or
+              (i32.shl (i32.and (local.get $c) (i32.const 15)) (i32.const 12))
+              (i32.shl (i32.and (local.get $b1) (i32.const 63)) (i32.const 6)))
+            (i32.and (local.get $b2) (i32.const 63))))))
+    (if
+      (i32.or
+        (i32.gt_u (local.get $c) (i32.const 0xf4))
+        (i32.gt_u (i32.add (local.get $p) (i32.const 4)) (global.get $end)))
+      (then (return (i32.const 0))))
+    (local.set $b1 (i32.load8_u (i32.add (local.get $p) (i32.const 1))))
+    (local.set $b2 (i32.load8_u (i32.add (local.get $p) (i32.const 2))))
+    (local.set $b3 (i32.load8_u (i32.add (local.get $p) (i32.const 3))))
+    (if
+      (i32.or
+        (i32.ne (i32.and (local.get $b1) (i32.const 0xc0)) (i32.const 0x80))
+        (i32.or
+          (i32.ne (i32.and (local.get $b2) (i32.const 0xc0)) (i32.const 0x80))
+          (i32.ne (i32.and (local.get $b3) (i32.const 0xc0)) (i32.const 0x80))))
+      (then (return (i32.const 0))))
+    (i32.or
+      (i32.or
+        (i32.shl (i32.and (local.get $c) (i32.const 7)) (i32.const 18))
+        (i32.shl (i32.and (local.get $b1) (i32.const 63)) (i32.const 12)))
+      (i32.or
+        (i32.shl (i32.and (local.get $b2) (i32.const 63)) (i32.const 6))
+        (i32.and (local.get $b3) (i32.const 63)))))
+
+  ;; True when bytes at `$p` are UTF-8 `ℤ` (`0xe2 0x84 0xa4`), used for signed
+  ;; AnTT operators `<ℤ`, `≤ℤ`, `+ℤ`, `-ℤ`, `*ℤ`.
+  (func $rattleHasIntZ (param $p i32) (result i32)
+    (if (i32.gt_u (i32.add (local.get $p) (i32.const 3)) (global.get $end))
+      (then (return (i32.const 0))))
+    (i32.and
+      (i32.eq (i32.load8_u (local.get $p)) (i32.const 0xe2))
+      (i32.and
+        (i32.eq (i32.load8_u (i32.add (local.get $p) (i32.const 1))) (i32.const 0x84))
+        (i32.eq (i32.load8_u (i32.add (local.get $p) (i32.const 2))) (i32.const 0xa4)))))
+
+  ;; True when `b'...'` at `$p` is a closed AnTT byte literal (`antt_text.rt:220-247`),
+  ;; distinguishing `b'}'` and `b'\"'` from primed identifiers like `b'`.
+  (func $rattleAnttByteLit (param $p i32) (result i32)
+    (local $b2 i32)
+    (local $b3 i32)
+    (local.set $b2 (call $rustByte (i32.add (local.get $p) (i32.const 2))))
+    (local.set $b3 (call $rustByte (i32.add (local.get $p) (i32.const 3))))
+    (if
+      (i32.and
+        (i32.ge_u (local.get $b2) (i32.const 0x20))
+        (i32.and
+          (i32.le_u (local.get $b2) (i32.const 0x7e))
+          (i32.and
+            (i32.ne (local.get $b2) (i32.const 39))
+            (i32.and (i32.ne (local.get $b2) (i32.const 92)) (i32.eq (local.get $b3) (i32.const 39))))))
+      (then (return (i32.const 1))))
+    (i32.and
+      (i32.eq (local.get $b2) (i32.const 92))
+      (i32.and
+        (byteset.get "\\\"'nrt0" (local.get $b3))
+        (i32.eq (call $rustByte (i32.add (local.get $p) (i32.const 4))) (i32.const 39)))))
+
+  ;; Match Rattle contextual keywords outside declarations, member paths, and AnTT blocks.
+  ;; Returns `-1` when the word is an ordinary identifier; bit 10 (+1024) arms AnTT `{`.
+  (func $rattleContextualWord (param $lhs i32) (param $rhs i32) (param $p i32) (param $pc i32) (result i32)
+    (local $len i32)
+    (local.set $len (i32.sub (local.get $rhs) (local.get $lhs)))
+    ;; `asm fn` (`parser/items.rt:222`)
+    (if
+      (i32.and
+        (i32.eq (local.get $len) (i32.const 3))
+        (i32.eq (i32.and (i32.load (local.get $lhs)) (i32.const 0xffffff)) (i32.const "asm")))
+      (then
+        (if
+          (i32.and
+            (i32.le_u (i32.add (local.get $p) (i32.const 2)) (global.get $end))
+            (i32.and
+              (i32.eq (i32.load16_u (local.get $p)) (i32.const "fn"))
+              (i32.eqz (call $lexIsIdentContinue (call $rustByte (i32.add (local.get $p) (i32.const 2)))))))
+          (then (return (enum.get $Token.keyword))))
+        (return (i32.const -1))))
+    ;; `pin mut` / `pin const` / `pin field` (`parser/types.rt:340`); never `pin(...)`, `pin!(...)`, `let pin =`
+    (if
+      (i32.and
+        (i32.eq (local.get $len) (i32.const 3))
+        (i32.eq (i32.and (i32.load (local.get $lhs)) (i32.const 0xffffff)) (i32.const "pin")))
+      (then
+        (if
+          (i32.or
+            (i32.le_u (i32.sub (i32.or (local.get $pc) (i32.const 32)) (i32.const "a")) (i32.const 25))
+            (i32.eq (local.get $pc) (i32.const "_")))
+          (then (return (enum.get $Token.keyword))))
+        (return (i32.const -1))))
+    ;; `always io { ... }` (`parser/types.rt:664`)
+    (if
+      (i32.and
+        (i32.eq (local.get $len) (i32.const 6))
+        (i64.eq (i64.and (i64.load (local.get $lhs)) (i64.const 0xffffffffffff)) (i64.const "always")))
+      (then
+        (if
+          (i32.and
+            (i32.le_u (i32.add (local.get $p) (i32.const 2)) (global.get $end))
+            (i32.and
+              (i32.eq (i32.load16_u (local.get $p)) (i32.const "io"))
+              (i32.eqz (call $lexIsIdentContinue (call $rustByte (i32.add (local.get $p) (i32.const 2)))))))
+          (then (return (i32.add (enum.get $Token.keyword) (i32.const 1024)))))
+        (return (i32.const -1))))
+    ;; Remaining contextual keywords require a following `{` block.
+    (if (i32.ne (local.get $pc) (i32.const "{")) (then (return (i32.const -1))))
+    ;; `do { ... } finally { ... }` (`parser/blocks.rt:242`)
+    (if
+      (i32.and
+        (i32.eq (local.get $len) (i32.const 7))
+        (i64.eq (i64.and (i64.load (local.get $lhs)) (i64.const 0xffffffffffffff)) (i64.const "finally")))
+      (then (return (enum.get $Token.keyword.control))))
+    ;; `spec { ... }`, `canceled { ... }`, `total_if { ... }`, `panics_only_if { ... }`
+    (if
+      (i32.or
+        (i32.and
+          (i32.eq (local.get $len) (i32.const 4))
+          (i32.eq (i32.load (local.get $lhs)) (i32.const "spec")))
+        (i32.or
+          (i32.and
+            (i32.eq (local.get $len) (i32.const 8))
+            (i32.or
+              (i64.eq (i64.load (local.get $lhs)) (i64.const "canceled"))
+              (i64.eq (i64.load (local.get $lhs)) (i64.const "total_if"))))
+          (i32.and
+            (i32.eq (local.get $len) (i32.const 14))
+            (i32.and
+              (i64.eq (i64.load (local.get $lhs)) (i64.const "panics_o"))
+              (i64.eq
+                (i64.and (i64.load offset=8 (local.get $lhs)) (i64.const 0xffffffffffff))
+                (i64.const "nly_if"))))))
+      (then (return (i32.add (enum.get $Token.keyword) (i32.const 1024)))))
+    (i32.const -1))
+
+  ;; Classify Unicode symbols that appear in Rattle's embedded AnTT contracts.
+  (func $rattleUnicodeKind (param $cp i32) (result i32)
+    ;; ℕ, ℤ: mathematical integer types
+    (if (i32.or (i32.eq (local.get $cp) (i32.const 0x2115)) (i32.eq (local.get $cp) (i32.const 0x2124)))
+      (then (return (enum.get $Token.type.builtin))))
+    ;; ⊤, ⊥: truth/falsity propositions
+    (if (i32.or (i32.eq (local.get $cp) (i32.const 0x22a4)) (i32.eq (local.get $cp) (i32.const 0x22a5)))
+      (then (return (enum.get $Token.constant))))
+    ;; λ, ∀, ∃: binders/quantifiers
+    (if
+      (i32.or
+        (i32.eq (local.get $cp) (i32.const 0x03bb))
+        (i32.or (i32.eq (local.get $cp) (i32.const 0x2200)) (i32.eq (local.get $cp) (i32.const 0x2203))))
+      (then (return (enum.get $Token.keyword.operator))))
+    ;; « », ⟨ ⟩, ⦃ ⦄: escaped-name and implicit/tuple brackets
+    (if
+      (i32.or
+        (i32.or (i32.eq (local.get $cp) (i32.const 0x00ab)) (i32.eq (local.get $cp) (i32.const 0x00bb)))
+        (i32.or
+          (i32.or (i32.eq (local.get $cp) (i32.const 0x27e8)) (i32.eq (local.get $cp) (i32.const 0x27e9)))
+          (i32.or (i32.eq (local.get $cp) (i32.const 0x2983)) (i32.eq (local.get $cp) (i32.const 0x2984)))))
+      (then (return (enum.get $Token.punctuation.bracket))))
+    ;; ¬ × ← → ↔ ↦ ∈ ∉ ∙ ∧ ∨ ∩ ∪ ∷ ≡ ≢ ≤ ≥ ⊆ ⊎ ◌ ⨾: AnTT contract operators
+    (if
+      (i32.or
+        (i32.or (i32.eq (local.get $cp) (i32.const 0x00ac)) (i32.eq (local.get $cp) (i32.const 0x00d7)))
+        (i32.or
+          (i32.or (i32.eq (local.get $cp) (i32.const 0x2190)) (i32.eq (local.get $cp) (i32.const 0x2192)))
+          (i32.or
+            (i32.or (i32.eq (local.get $cp) (i32.const 0x2194)) (i32.eq (local.get $cp) (i32.const 0x21a6)))
+            (i32.or
+              (i32.or (i32.eq (local.get $cp) (i32.const 0x2208)) (i32.eq (local.get $cp) (i32.const 0x2209)))
+              (i32.or
+                (i32.or (i32.eq (local.get $cp) (i32.const 0x2219)) (i32.eq (local.get $cp) (i32.const 0x2237)))
+                (i32.or
+                  (i32.or (i32.eq (local.get $cp) (i32.const 0x2227)) (i32.eq (local.get $cp) (i32.const 0x2228)))
+                  (i32.or
+                    (i32.or (i32.eq (local.get $cp) (i32.const 0x2229)) (i32.eq (local.get $cp) (i32.const 0x222a)))
+                    (i32.or
+                      (i32.or (i32.eq (local.get $cp) (i32.const 0x2261)) (i32.eq (local.get $cp) (i32.const 0x2262)))
+                      (i32.or
+                        (i32.or (i32.eq (local.get $cp) (i32.const 0x2264)) (i32.eq (local.get $cp) (i32.const 0x2265)))
+                        (i32.or
+                          (i32.or (i32.eq (local.get $cp) (i32.const 0x2286)) (i32.eq (local.get $cp) (i32.const 0x228e)))
+                          (i32.or (i32.eq (local.get $cp) (i32.const 0x25cc)) (i32.eq (local.get $cp) (i32.const 0x2a3e)))))))))))))
+      (then (return (enum.get $Token.operator))))
+    (enum.get $Token.none))
+
+  ;; Scan a Rattle identifier, stopping before Unicode contract symbols (`≡`, `→`, `»`, ...).
+  ;; Inside embedded AnTT blocks (`$inAntt != 0`), also allow trailing `'` and `?` (`x'`, `get_elem?`).
+  (func $rattleScanIdent (param $inAntt i32)
+    (local $c i32)
+    (block $done
+      (loop $scan
+        (br_if $done (i32.ge_u (global.get $ptr) (global.get $end)))
+        (local.set $c (i32.load8_u (global.get $ptr)))
+        (if (i32.ge_u (local.get $c) (i32.const 0x80))
+          (then
+            (br_if $done
+              (i32.ne
+                (call $rattleUnicodeKind (call $rattleCodepoint (global.get $ptr)))
+                (enum.get $Token.none)))
+            (global.set $ptr
+              (call $utf8SpanEnd (i32.add (global.get $ptr) (i32.const 1)) (global.get $end)))
+            (br $scan)))
+        (if
+          (i32.and
+            (local.get $inAntt)
+            (i32.or (i32.eq (local.get $c) (i32.const 39)) (i32.eq (local.get $c) (i32.const "?"))))
+          (then
+            (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
+            (br $scan)))
+        (br_if $done (i32.eqz (call $lexIsIdentContinue (local.get $c))))
+        (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
+        (br $scan))))
+
+  ;; Scan a Rattle numeric literal following `rattle/compiler/syntax/src/scan.rt:141-185`:
+  ;; digits, optional trailing `.` (`1.`) or `.digits`, optional signed exponent `e±`
+  ;; BEFORE any suffix (so `1usize+len` and `5isize-2` do not swallow `+`/`-`),
+  ;; then ASCII word suffix only (stopping before non-ASCII symbols like `0≤n`).
+  (func $rattleScanNumber
+    (local $c i32)
+    (local $next i32)
+    (block $decDone
+      (loop $dec
+        (br_if $decDone (i32.ge_u (global.get $ptr) (global.get $end)))
+        (local.set $c (i32.load8_u (global.get $ptr)))
+        (br_if $decDone (i32.eqz (i32.or (call $lexIsDigit (local.get $c)) (i32.eq (local.get $c) (i32.const "_")))))
+        (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
+        (br $dec)))
+    (if (i32.eq (call $rustByte (global.get $ptr)) (i32.const "."))
+      (then
+        (local.set $next (call $rustByte (i32.add (global.get $ptr) (i32.const 1))))
+        (if (call $lexIsDigit (local.get $next))
+          (then
+            (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
+            (block $fracDone
+              (loop $frac
+                (br_if $fracDone (i32.ge_u (global.get $ptr) (global.get $end)))
+                (local.set $c (i32.load8_u (global.get $ptr)))
+                (br_if $fracDone
+                  (i32.eqz (i32.or (call $lexIsDigit (local.get $c)) (i32.eq (local.get $c) (i32.const "_")))))
+                (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
+                (br $frac))))
+          (else
+            ;; `1.` is a float literal, while `1..2` is a range and `1.max(2)` is a method call.
+            (if
+              (i32.and
+                (i32.ne (local.get $next) (i32.const "."))
+                (i32.eqz (call $lexIsIdentContinue (local.get $next))))
+              (then
+                (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
+                (return)))))))
+    ;; Signed exponent immediately after decimal digits/fraction (never after a suffix like `usize`).
+    (local.set $c (call $rustByte (global.get $ptr)))
+    (local.set $next (call $rustByte (i32.add (global.get $ptr) (i32.const 1))))
+    (if
+      (i32.and
+        (i32.eq (i32.or (local.get $c) (i32.const 32)) (i32.const "e"))
+        (i32.or (i32.eq (local.get $next) (i32.const "+")) (i32.eq (local.get $next) (i32.const "-"))))
+      (then (global.set $ptr (i32.add (global.get $ptr) (i32.const 2)))))
+    ;; Trailing ASCII word characters: hex/bin/oct digits, unsigned exponents, and type suffixes.
+    (block $tailDone
+      (loop $tail
+        (br_if $tailDone (i32.ge_u (global.get $ptr) (global.get $end)))
+        (local.set $c (i32.load8_u (global.get $ptr)))
+        (br_if $tailDone
+          (i32.or (i32.ge_u (local.get $c) (i32.const 0x80)) (i32.eqz (call $lexIsIdentContinue (local.get $c)))))
+        (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
+        (br $tail))))
 
   ;; `where` is absent on purpose: the table hash sees only the first two
   ;; bytes, the last byte, and the length, which are identical for `while`,
@@ -169,6 +483,8 @@
     (local $member i32)
     (local $attr i32)
     (local $rawOpen i32)
+    (local $anttArm i32)
+    (local $anttDepth i32)
     (call $lexEmitLeadingContinuation)
     (block $done
       (loop $next
@@ -202,6 +518,21 @@
         (local.set $c (i32.load8_u (global.get $ptr)))
         (local.set $c2 (call $rustByte (i32.add (global.get $ptr) (i32.const 1))))
         (local.set $c3 (call $rustByte (i32.add (global.get $ptr) (i32.const 2))))
+
+        ;; Embedded AnTT comments (`{- ... -}` and `-- ...`) inside contract/ghost blocks.
+        (if (i32.and (global.get $rustRattle) (i32.ne (local.get $anttDepth) (i32.const 0)))
+          (then
+            (if (i32.and (i32.eq (local.get $c) (i32.const "{")) (i32.eq (local.get $c2) (i32.const "-")))
+              (then
+                (call $lexNestedBlockComment
+                  (i32.const "{-")
+                  (i32.const "-}")
+                  (enum.get $Token.comment))
+                (br $next)))
+            (if (i32.and (i32.eq (local.get $c) (i32.const "-")) (i32.eq (local.get $c2) (i32.const "-")))
+              (then
+                (call $lexLineComment (i32.const 2) (enum.get $Token.comment))
+                (br $next)))))
 
         ;; `//` and nesting `/*` comments; `///`, `//!`, `/**`, and `/*!` are
         ;; doc comments, but `////`, `/***`, and `/**/` are not
@@ -257,7 +588,13 @@
             (i32.or (i32.eq (local.get $c) (i32.const "b")) (i32.eq (local.get $c) (i32.const "c")))
             (i32.or
               (i32.eq (local.get $c2) (i32.const 34))
-              (i32.eq (local.get $c2) (i32.const 39))))
+              (i32.and
+                (i32.eq (local.get $c2) (i32.const 39))
+                (i32.or
+                  (i32.eqz (i32.and (global.get $rustRattle) (i32.ne (local.get $anttDepth) (i32.const 0))))
+                  (i32.and
+                    (i32.eq (local.get $c) (i32.const "b"))
+                    (call $rattleAnttByteLit (local.get $lhs)))))))
           (then
             (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
             (call $emitTok (enum.get $Token.string) (local.get $lhs) (global.get $ptr))
@@ -268,7 +605,10 @@
           (then
             (local.set $p (i32.const 34))
             (br $str)))
-        (if (i32.eq (local.get $c) (i32.const 39))
+        (if
+          (i32.and
+            (i32.eq (local.get $c) (i32.const 39))
+            (i32.eqz (i32.and (global.get $rustRattle) (i32.ne (local.get $anttDepth) (i32.const 0)))))
           (then
             ;; Cairo has no lifetimes: `'bad value'` is a short string
             (if (global.get $rustCairo)
@@ -278,8 +618,17 @@
             (local.set $p (i32.add (global.get $ptr) (i32.const 1)))
             (block $lifeDone
               (loop $life
-                (br_if $lifeDone
-                  (i32.eqz (call $lexIsIdentContinue (call $rustByte (local.get $p)))))
+                (local.set $pc (call $rustByte (local.get $p)))
+                (if (i32.and (global.get $rustRattle) (i32.ge_u (local.get $pc) (i32.const 0x80)))
+                  (then
+                    (br_if $lifeDone
+                      (i32.ne
+                        (call $rattleUnicodeKind (call $rattleCodepoint (local.get $p)))
+                        (enum.get $Token.none)))
+                    (local.set $p
+                      (call $utf8SpanEnd (i32.add (local.get $p) (i32.const 1)) (global.get $end)))
+                    (br $life)))
+                (br_if $lifeDone (i32.eqz (call $lexIsIdentContinue (local.get $pc))))
                 (local.set $p (i32.add (local.get $p) (i32.const 1)))
                 (br $life)))
             (if
@@ -321,13 +670,49 @@
             (local.set $attr (i32.const 1))
             (br $next)))
 
+        (if (i32.and (global.get $rustRattle) (i32.ge_u (local.get $c) (i32.const 0x80)))
+          (then
+            (local.set $kind (call $rattleCodepoint (local.get $lhs)))
+            (if (i32.eq (local.get $kind) (i32.const 0x00ab))
+              (then
+                ;; AnTT escaped identifier `«use»` / `«data»` stays a single variable token.
+                (global.set $ptr
+                  (call $utf8SpanEnd (i32.add (local.get $lhs) (i32.const 1)) (global.get $end)))
+                (block $escDone
+                  (loop $esc
+                    (br_if $escDone (i32.ge_u (global.get $ptr) (global.get $end)))
+                    (local.set $pc (i32.load8_u (global.get $ptr)))
+                    (br_if $escDone
+                      (i32.or (i32.eq (local.get $pc) (i32.const 10)) (i32.eq (local.get $pc) (i32.const 13))))
+                    (local.set $kind (call $rattleCodepoint (global.get $ptr)))
+                    (global.set $ptr
+                      (call $utf8SpanEnd (i32.add (global.get $ptr) (i32.const 1)) (global.get $end)))
+                    (br_if $escDone (i32.eq (local.get $kind) (i32.const 0x00bb)))
+                    (br $esc)))
+                (local.set $hl (enum.get $Token.variable))
+                (br $tok)))
+            (local.set $hl (call $rattleUnicodeKind (local.get $kind)))
+            (if (i32.ne (local.get $hl) (enum.get $Token.none))
+              (then
+                (global.set $ptr
+                  (call $utf8SpanEnd (i32.add (local.get $lhs) (i32.const 1)) (global.get $end)))
+                ;; Signed AnTT comparison `≤ℤ`
+                (if
+                  (i32.and
+                    (i32.eq (local.get $kind) (i32.const 0x2264))
+                    (call $rattleHasIntZ (global.get $ptr)))
+                  (then (global.set $ptr (i32.add (global.get $ptr) (i32.const 3)))))
+                (br $tok)))))
+
         (if (call $lexIsIdentStart (local.get $c))
           (then
             ;; a pending fn head outside its type parameters expects only the
             ;; opening paren; any other identifier here is stale context
             (if (i32.and (global.get $sigFnPend) (i32.eqz (global.get $sigFnAngle)))
               (then (global.set $sigFnPend (i32.const 0))))
-            (call $lexScanIdent)
+            (if (global.get $rustRattle)
+              (then (call $rattleScanIdent (local.get $anttDepth)))
+              (else (call $lexScanIdent)))
             (local.set $rhs (global.get $ptr))
             (if (local.get $attr)
               (then
@@ -351,6 +736,24 @@
                           (then
                             (local.set $kind
                               (keyword-table.value $cairoWords (local.get $lhs) (local.get $rhs)))))
+                        (if (global.get $rustRattle)
+                          (then
+                            (local.set $kind
+                              (keyword-table.value $rattleWords (local.get $lhs) (local.get $rhs)))
+                            (if
+                              (i32.and
+                                (i32.eq (local.get $kind) (i32.const -1))
+                                (i32.and
+                                  (i32.eqz (local.get $anttDepth))
+                                  (i32.and (i32.eqz (local.get $expect)) (i32.eqz (local.get $member)))))
+                              (then
+                                (local.set $p (call $lexSkipSpaceAt (local.get $rhs)))
+                                (local.set $kind
+                                  (call $rattleContextualWord
+                                    (local.get $lhs)
+                                    (local.get $rhs)
+                                    (local.get $p)
+                                    (call $rustByte (local.get $p))))))))
                         ;; the one word the table cannot hold; the wide load
                         ;; stays inside the input slack, as in the table's
                         ;; own compare
@@ -366,8 +769,12 @@
                 (if (i32.ge_s (local.get $kind) (i32.const 0))
                   (then
                     (local.set $hl (i32.and (local.get $kind) (i32.const 255)))
-                    (if (i32.shr_u (local.get $kind) (i32.const 8))
-                      (then (local.set $expect (i32.shr_u (local.get $kind) (i32.const 8))))))
+                    (if (i32.and (global.get $rustRattle) (i32.ne (i32.and (local.get $kind) (i32.const 1024)) (i32.const 0)))
+                      (then
+                        (if (i32.eqz (local.get $anttDepth))
+                          (then (local.set $anttArm (i32.const 1))))))
+                    (if (i32.and (i32.shr_u (local.get $kind) (i32.const 8)) (i32.const 3))
+                      (then (local.set $expect (i32.and (i32.shr_u (local.get $kind) (i32.const 8)) (i32.const 3))))))
                   (else
                     (local.set $p (call $lexSkipSpaceAt (local.get $rhs)))
                     (local.set $pc (call $rustByte (local.get $p)))
@@ -393,7 +800,20 @@
                             (i32.ne
                               (call $rustByte (i32.add (local.get $p) (i32.const 1)))
                               (i32.const "=")))
-                          (then (local.set $hl (enum.get $Token.function)))
+                          (then
+                            (local.set $hl (enum.get $Token.function))
+                            ;; `prove! { ... }` opens an embedded AnTT block in Rattle
+                            (if
+                              (i32.and
+                                (global.get $rustRattle)
+                                (i32.and
+                                  (i32.eqz (local.get $anttDepth))
+                                  (i32.and
+                                    (i32.eq (i32.sub (local.get $rhs) (local.get $lhs)) (i32.const 5))
+                                    (i64.eq
+                                      (i64.and (i64.load (local.get $lhs)) (i64.const 0xffffffffff))
+                                      (i64.const "prove")))))
+                              (then (local.set $anttArm (i32.const 1)))))
                           (else
                             ;; a call after `.` is a method; after `::` it is
                             ;; a path to a plain function
@@ -487,15 +907,21 @@
                                     (enum.get $Token.function)
                                     (i32.eq (local.get $member) (i32.const 1))))))))))))))
             (call $emitTok (local.get $hl) (local.get $lhs) (local.get $rhs))
-            ;; only a `mut` binding modifier keeps the next name in position
+            ;; only a `mut` (or Rattle `pin`) binding modifier keeps the next name in position
             (global.set $sigPattern
               (i32.and
                 (global.get $sigPattern)
                 (i32.and
                   (i32.eq (i32.sub (local.get $rhs) (local.get $lhs)) (i32.const 3))
-                  (i32.eq
-                    (i32.and (i32.load (local.get $lhs)) (i32.const 0xffffff))
-                    (i32.const "mut")))))
+                  (i32.or
+                    (i32.eq
+                      (i32.and (i32.load (local.get $lhs)) (i32.const 0xffffff))
+                      (i32.const "mut"))
+                    (i32.and
+                      (global.get $rustRattle)
+                      (i32.eq
+                        (i32.and (i32.load (local.get $lhs)) (i32.const 0xffffff))
+                        (i32.const "pin")))))))
             (local.set $member (i32.const 0))
             (br $next)))
 
@@ -513,7 +939,10 @@
                   (loop $index
                     (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
                     (br_if $index (call $lexIsDigit (call $rustByte (global.get $ptr)))))))
-              (else (call $lexScanNumber)))
+              (else
+                (if (global.get $rustRattle)
+                  (then (call $rattleScanNumber))
+                  (else (call $lexScanNumber)))))
             (local.set $hl (enum.get $Token.number))
             (br $tok)))
 
@@ -557,6 +986,16 @@
                               (then
                                 (global.set $sigObscure
                                   (i32.sub (global.get $sigObscure) (i32.const 1)))))))))))))
+            (if (global.get $rustRattle)
+              (then
+                (if (i32.eq (local.get $c) (i32.const "{"))
+                  (then
+                    (if (i32.or (local.get $anttDepth) (local.get $anttArm))
+                      (then
+                        (local.set $anttDepth (i32.add (local.get $anttDepth) (i32.const 1)))
+                        (local.set $anttArm (i32.const 0))))))
+                (if (i32.and (i32.eq (local.get $c) (i32.const "}")) (local.get $anttDepth))
+                  (then (local.set $anttDepth (i32.sub (local.get $anttDepth) (i32.const 1)))))))
             (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
             (call $emitTok (enum.get $Token.punctuation.bracket) (local.get $lhs) (global.get $ptr))
             (if (i32.eqz (local.get $attr))
@@ -569,6 +1008,8 @@
             ;; a comma returns to parameter position; a top-level `;` proves
             ;; the marked list was not a parameter list after all
             (global.set $sigPattern (i32.eq (local.get $c) (i32.const ",")))
+            (if (i32.and (global.get $rustRattle) (i32.eq (local.get $c) (i32.const ";")))
+              (then (local.set $anttArm (i32.const 0))))
             (if
               (i32.and
                 (i32.eq (local.get $c) (i32.const ";"))
@@ -611,7 +1052,12 @@
                 (i32.eq (local.get $c2) (i32.const ".")))
               (local.get $lhs)
               (global.get $ptr))
-            (local.set $member (i32.ne (local.get $c2) (i32.const ".")))
+            (local.set $member
+              (i32.and
+                (i32.ne (local.get $c2) (i32.const "."))
+                (i32.or
+                  (i32.eqz (i32.and (global.get $rustRattle) (i32.ne (local.get $anttDepth) (i32.const 0))))
+                  (call $lexIsIdentStart (local.get $c2)))))
             (local.set $expect (i32.const 0))
             (global.set $sigPattern (i32.const 0))
             (br $next)))
@@ -639,7 +1085,16 @@
                       (i32.eq (local.get $c) (i32.const "<"))
                       (i32.eq (local.get $c) (i32.const ">")))
                     (i32.eq (call $rustByte (global.get $ptr)) (i32.const "=")))
-                  (then (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))))))
+                  (then (global.set $ptr (i32.add (global.get $ptr) (i32.const 1))))))
+              (else
+                ;; Signed AnTT integer operators: `<ℤ`, `+ℤ`, `-ℤ`, `*ℤ`
+                (if
+                  (i32.and
+                    (global.get $rustRattle)
+                    (i32.and
+                      (byteset.get "<+-*" (local.get $c))
+                      (call $rattleHasIntZ (global.get $ptr))))
+                  (then (global.set $ptr (i32.add (global.get $ptr) (i32.const 3)))))))
             ;; a pending fn head rides `<`/`>` type-parameter operators
             (if (global.get $sigFnPend)
               (then (call $sigAngleOps (local.get $lhs) (global.get $ptr))))
@@ -661,4 +1116,5 @@
         (br $next))))
 
   (func-variant $hlCairo $hlRust (global $rustCairo 1))
+  (func-variant $hlRattle $hlRust (global $rustRattle 1))
 )

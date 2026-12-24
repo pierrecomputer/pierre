@@ -316,6 +316,7 @@
     (language "qml" $hlQml)
     (language "r" $hlR "rscript")
     (language "raku" $hlRaku "perl6")
+    (language "rattle" $hlRattle "rt")
     (language "razor" $hlRazor "cshtml")
     (language "reg" $hlReg)
     (language "regexp" $hlRegexp "regex")

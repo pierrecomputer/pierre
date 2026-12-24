@@ -150,6 +150,7 @@ const additions = [
   ['org', ['org']],
   ['pkl', ['pkl']],
   ['raku', ['raku', 'perl6']],
+  ['rattle', ['rattle', 'rt']],
   ['regexp', ['regexp', 'regex']],
   ['sdbl', ['sdbl', '1c-query']],
   ['smalltalk', ['smalltalk', 'st']],
@@ -206,5 +207,38 @@ test('CUDA words do not change ordinary C++ highlighting', () => {
   expect(tokenKinds('cpp', '__global__ int value;')).toContainEqual([
     '__global__',
     'variable',
+  ]);
+});
+
+test('Rattle words do not change ordinary Rust or Cairo highlighting', () => {
+  expect(
+    tokenKinds('rust', 'let requires = ensures + ghost + spec + pin;')
+  ).toEqual([
+    ['let', 'keyword.declaration'],
+    ['requires', 'variable'],
+    ['=', 'operator'],
+    ['ensures', 'variable'],
+    ['+', 'operator'],
+    ['ghost', 'variable'],
+    ['+', 'operator'],
+    ['spec', 'variable'],
+    ['+', 'operator'],
+    ['pin', 'variable'],
+    [';', 'punctuation.delimiter'],
+  ]);
+  expect(
+    tokenKinds('cairo', 'let requires = ensures + ghost + spec + pin;')
+  ).toEqual([
+    ['let', 'keyword.declaration'],
+    ['requires', 'variable'],
+    ['=', 'operator'],
+    ['ensures', 'variable'],
+    ['+', 'operator'],
+    ['ghost', 'variable'],
+    ['+', 'operator'],
+    ['spec', 'variable'],
+    ['+', 'operator'],
+    ['pin', 'variable'],
+    [';', 'punctuation.delimiter'],
   ]);
 });
