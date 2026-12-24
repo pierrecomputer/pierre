@@ -122,7 +122,7 @@ void t.test('elixir: strings, heredocs, sigils, charlists, and numbers', () => {
   assert.equal(within(html, '\\n'), distinctColor('string.escape'));
   assert.equal(within(html, 'multi '), distinctColor('string'));
   assert.equal(exact(html, '~r/ab+/i'), distinctColor('string.regex'));
-  assert.equal(exact(html, '~w(a b)a'), distinctColor('string'));
+  assert.equal(exact(html, '~w(a b)a'), distinctColor('string.special'));
   assert.equal(exact(html, "'chars'"), distinctColor('string'));
   assert.equal(exact(html, '?a'), distinctColor('string.special'));
   assert.equal(exact(html, '1_000'), distinctColor('number'));
@@ -340,9 +340,11 @@ void t.test(
       exactColor(html, '#{'),
       distinctColorOf('punctuation.special')
     );
-    for (const s of ['~s(sigil', '~w[a b]a']) {
-      assert.equal(colorOf(html, s), distinctColorOf('string'), s);
-    }
+    assert.equal(colorOf(html, '~s(sigil'), distinctColorOf('string'));
+    assert.equal(
+      exactColor(html, '~w[a b]a'),
+      distinctColorOf('string.special')
+    );
     assert.equal(exactColor(html, '~r/re/i'), distinctColorOf('string.regex'));
     for (const sym of [':atom', ':"quoted atom"']) {
       assert.equal(
@@ -762,15 +764,30 @@ void t.test('elixir: raw sigils only escape closing delimiters', () => {
   ]);
 });
 
-void t.test('elixir: raw sigil names and modifiers can include digits', () => {
-  for (const sigil of ['~I18N"hello #{name}"', '~RX/abc/u8']) {
-    assert.deepEqual(tokenKinds('elixir', sigil), [[sigil, 'string']]);
+void t.test(
+  'elixir: sigil names select the body color and interpolation rules',
+  () => {
+    for (const sigil of [
+      '~I18N"hello #{name}"',
+      '~RX/abc/u8',
+      '~D[2026-01-02]',
+      '~W(a b)a',
+    ]) {
+      assert.deepEqual(tokenKinds('elixir', sigil), [
+        [sigil, 'string.special'],
+      ]);
+    }
+    const code = '~w|one #{two}|a\n~MAT"""\n#{literal}\n"""';
+    assertLineFedParity('elixir', code);
+    assert.deepEqual(tokenKinds('elixir', code), [
+      ['~w|one', 'string.special'],
+      ['#{', 'punctuation.special'],
+      ['two', 'variable'],
+      ['}', 'punctuation.special'],
+      ['|a', 'string.special'],
+      ['~MAT"""', 'string.special'],
+      ['#{literal}', 'string.special'],
+      ['"""', 'string.special'],
+    ]);
   }
-  const code = '~MAT"""\n#{literal}\n"""';
-  assertLineFedParity('elixir', code);
-  assert.deepEqual(tokenKinds('elixir', code), [
-    ['~MAT"""', 'string'],
-    ['#{literal}', 'string'],
-    ['"""', 'string'],
-  ]);
-});
+);

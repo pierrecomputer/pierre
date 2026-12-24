@@ -103,8 +103,13 @@
             (local.set $q (call $templateByte (local.get $p)))))
         (if (i32.eqz (byteset.get "\22'([{<|/" (local.get $q)))
           (then (return (i32.const 0))))
-        (if (i32.and (i32.eqz (local.get $doc)) (byteset.get "rR" (local.get $name)))
-          (then (local.set $hl (enum.get $Token.string.regex))))
+        (if (i32.eqz (local.get $doc))
+          (then
+            (local.set $hl
+              (select
+                (enum.get $Token.string.regex)
+                (select (enum.get $Token.string) (enum.get $Token.string.special) (byteset.get "sS" (local.get $name)))
+                (byteset.get "rR" (local.get $name))))))
         (local.set $q (call $exCloser (local.get $q))))
       (else
         (if (i32.eqz (byteset.get "\22'" (local.get $q)))
