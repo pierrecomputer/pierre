@@ -1047,3 +1047,112 @@ void t.test('markdown: `<!-->` and `<!--->` are complete comments', () => {
     assert.deepEqual(tokenKinds('markdown', code).at(-1), ['<!x', null]);
   }
 });
+
+void t.test(
+  'markdown: indented fenced blocks close behind matching indentation',
+  () => {
+    const nestedList =
+      '1. Outer item\n' +
+      '   - Nested item:\n' +
+      '     ```text\n' +
+      '     key = value\n' +
+      '     ```\n' +
+      '   - Next *item*\n';
+    assert.equal(
+      flat('markdown', nestedList),
+      [
+        '"1. ":punctuation.list_marker "Outer item":none',
+        '"   ":none "- ":punctuation.list_marker "Nested item:":none',
+        '"     ":none "```text":punctuation.delimiter',
+        '"     key = value":text.literal',
+        '"     ```":punctuation.delimiter',
+        '"   ":punctuation.delimiter "- ":punctuation.list_marker "Next ":none "*item*":emphasis',
+        '',
+      ].join('\n')
+    );
+
+    // A deeper literal fence (opener indent + 4) stays inside the body, while
+    // closers up to opener indent + 3 (including tab-expanded columns) close it.
+    const nestedLiteral =
+      '1. Outer\n' +
+      '   - Inner:\n' +
+      '     ```text\n' +
+      '         ```\n' +
+      '     ```\n' +
+      '   - *after*\n';
+    assert.equal(
+      flat('markdown', nestedLiteral),
+      [
+        '"1. ":punctuation.list_marker "Outer":none',
+        '"   ":none "- ":punctuation.list_marker "Inner:":none',
+        '"     ":none "```text":punctuation.delimiter',
+        '"         ```":text.literal',
+        '"     ```":punctuation.delimiter',
+        '"   ":punctuation.delimiter "- ":punctuation.list_marker "*after*":emphasis',
+        '',
+      ].join('\n')
+    );
+
+    // Less-indented body lines inside a standalone indented fence stay in the
+    // body rather than prematurely terminating the block.
+    const looserBody =
+      '- Item\n' +
+      '    ```js\n' +
+      '  const a = 1;\n' +
+      '  ```\n' +
+      'after *em*\n';
+    const looserLines = assertLineFedMatchesWhole('markdown', looserBody);
+    assert.equal(streamColorOf(looserLines, 2, 'const'), KEYWORD);
+    assert.equal(streamColorOf(looserLines, 3, '```'), DELIMITER);
+    assert.deepEqual(tokenTexts(looserLines, 4), ['after ', '*em*']);
+
+    // Tilde fences close behind tab-indented closers within the allowed columns.
+    const tildeTab =
+      '1. Item\n' +
+      '   - Subitem:\n' +
+      '     ~~~js\n' +
+      '     const x = 1;\n' +
+      '\t ~~~\n' +
+      '   - *done*\n';
+    const tildeLines = assertLineFedMatchesWhole('markdown', tildeTab);
+    assert.equal(streamColorOf(tildeLines, 3, 'const'), KEYWORD);
+    assert.equal(streamColorOf(tildeLines, 4, '~~~'), DELIMITER);
+    assert.deepEqual(tokenTexts(tildeLines, 5), ['   ', '- ', '*done*']);
+
+    // Quoted indented fences and nested markdown fences keep stream parity.
+    for (const code of [
+      '> 1. Outer\n>    - Inner:\n>      ```text\n>      line\n>      ```\n>    - *after*\n',
+      '> >      ```text\n> >      line\n> >      ```\n> >    - *after*\n',
+      '>>     ```text\n>>     line\n>>     ```\n>>   - *after*\n',
+      '     ````md\n     ```js\n     const x = 1;\n     ```\n     ````\n   - *after*\n',
+    ]) {
+      const lines = assertLineFedMatchesWhole('markdown', code);
+      assert.ok(
+        tokenTexts(lines, lines.length - 2).includes('*after*'),
+        JSON.stringify(code)
+      );
+    }
+
+    // Same-line list markers indented 4+ spaces include leading spaces in their
+    // strict container indent.
+    const deepListOpener =
+      '10. Outer\n' +
+      '    - ```js\n' +
+      '      const a = 1;\n' +
+      '      ```\n' +
+      '    - *after*\n';
+    const deepListLines = assertLineFedMatchesWhole('markdown', deepListOpener);
+    assert.equal(streamColorOf(deepListLines, 2, 'const'), KEYWORD);
+    assert.equal(streamColorOf(deepListLines, 3, '```'), DELIMITER);
+    assert.deepEqual(tokenTexts(deepListLines, 4), ['    ', '- ', '*after*']);
+
+    // An indented top-level fence (0..3 spaces) still ignores a 4-space closer.
+    const threeSpace =
+      '   ```text\n   line 1\n    ```\n   line 2\n   ```\nafter *em*\n';
+    const threeSpaceLines = assertLineFedMatchesWhole('markdown', threeSpace);
+    assert.equal(streamColorOf(threeSpaceLines, 2, '```'), LITERAL);
+    assert.equal(streamColorOf(threeSpaceLines, 3, 'line 2'), LITERAL);
+    assert.equal(streamColorOf(threeSpaceLines, 4, '```'), DELIMITER);
+    assert.deepEqual(tokenTexts(threeSpaceLines, 5), ['after ', '*em*']);
+  }
+);

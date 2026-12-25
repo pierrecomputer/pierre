@@ -140,6 +140,18 @@ void t.test('mdx: fences behind list markers and block quotes close', () => {
     );
     assertLineFedMatchesWhole(code);
   }
+  // Standalone 4+ space indented fences and deeply indented same-line list
+  // fences agree with the markdown lexer on both whole-buffer and line-fed runs.
+  for (const code of [
+    '1. Outer\n   - Inner:\n     ```js\n     const el = <Card>{x}</Card>;\n     ```\n   - Next {after}\n',
+    '10. Outer\n    - ```js\n      const el = <Card>{x}</Card>;\n      ```\n    - Next {after}\n',
+    '> >      ```js\n> >      const el = <Card>{x}</Card>;\n> >      ```\n> >    - Next {after}\n',
+  ]) {
+    const out = checkInvariants(mdx.hl, code);
+    assert.equal(colorOf(out, 'const'), KEYWORD, code);
+    assert.equal(colorOf(out, 'after'), VARIABLE, code);
+    assertLineFedMatchesWhole(code);
+  }
 });
 
 void t.test('mdx: a stray `<word` does not open a JSX region', () => {
