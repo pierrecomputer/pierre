@@ -583,6 +583,32 @@ output id string = stg.id`,
 @endsection`,
   ],
   [
+    'blood',
+    'Blood',
+    `/// Structured concurrency and zero-alloc contracts
+namespace demo
+
+@budget(max_heap_allocs: 0)
+pub struct Point {
+  x: f64,
+  y: f64,
+}
+
+pub fn norm(p: view Point) -> f64 {
+  p.x * p.x + p.y * p.y
+}
+
+pub fn main() {
+  let origin = Point(0.0f64, 1.5f64)
+  let msg = "norm = \${norm(origin)} ($$)"
+  let raw = r#"no escapes \\n here"#
+  scope {
+    fork { print(msg) }
+    all { print(raw) }
+  }
+}`,
+  ],
+  [
     'bsl',
     '1C (BSL)',
     `#Область ПрограммныйИнтерфейс

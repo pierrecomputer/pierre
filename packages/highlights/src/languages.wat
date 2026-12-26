@@ -174,6 +174,7 @@
   (import "./langs/templ.wat")
   (import "./langs/vb.wat")
   (import "./langs/wikitext.wat")
+  (import "./langs/blood.wat")
 
   ;; Plain text and its aliases stay at ID 0; sort the remaining canonical names.
   (language-table
@@ -197,6 +198,7 @@
     (language "bibtex" $hlBibtex "bib")
     (language "bicep" $hlBicep)
     (language "blade" $hlBlade "edge")
+    (language "blood" $hlBlood)
     (language "bsl" $hlBsl "1c")
     (language "c" $hlC "h")
     (language "c3" $hlC3)
