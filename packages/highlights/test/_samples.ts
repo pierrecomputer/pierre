@@ -9065,6 +9065,7 @@ export const tokenizerSamples: [Lang, string][] = [
   ['vhdl', samples.vhdl.code],
   ['viml', samples.viml.code],
   ['blade', samples.blade.code],
+  ['blood', samples.blood.code],
   ['razor', samples.razor.code],
   ['ini', samples.ini.code],
   ['lean', samples.lean.code],

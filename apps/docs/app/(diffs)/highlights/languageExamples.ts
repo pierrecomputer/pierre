@@ -594,7 +594,7 @@ pub struct Point {
   y: f64,
 }
 
-pub fn norm(view p: Point) -> f64 {
+pub fn norm(p: view Point) -> f64 {
   p.x * p.x + p.y * p.y
 }
 

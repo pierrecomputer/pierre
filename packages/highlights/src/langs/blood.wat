@@ -94,42 +94,16 @@
         (br $scan)))
     (i32.const 0))
 
-  ;; Scan a `"` or `"""` string body from $ptr with unemitted bytes starting at $seg.
-  ;; Supports backslash escapes, `$$`, `$name`, and `${expr}` interpolation.
-  ;; Returns 1 past closing quote, 2 past `${`, 3 on trailing escaped newline at $end,
-  ;; or 0 at $end / raw line break of a single-line string.
-  (func $bloodStringBody (param $triple i32) (param $interp i32) (param $seg i32) (result i32)
+  ;; Scan a `"` or `"""` string body in a single SIMD pass via $scanFind3.
+  ;; Both ordinary and block strings in Blood span literal line breaks and
+  ;; support backslash escapes, `$$`, `$name`, and `${expr}` interpolation.
+  ;; Returns 1 past closing quote, 2 past `${`, or 0 at $end.
+  (func $bloodStringBody (param $triple i32) (param $seg i32) (result i32)
     (local $c i32)
-    (local $stop i32)
-    (local $dollar i32)
-    (local $status i32)
-    (local.set $stop (global.get $ptr))
     (block $done
       (loop $scan
-        (if (i32.ge_u (global.get $ptr) (local.get $stop))
-          (then
-            (local.set $stop
-              (call $scanFindSpecial
-                (global.get $ptr)
-                (global.get $end)
-                (i32.const 34)
-                (i32.const 1)
-                (i32.eqz (local.get $triple))))
-            (local.set $dollar (i32.const 0))))
-        (if (i32.gt_u (global.get $ptr) (local.get $dollar))
-          (then
-            (local.set $dollar
-              (call $scanFindSpecial
-                (global.get $ptr)
-                (local.get $stop)
-                (i32.const "$")
-                (i32.const 0)
-                (i32.const 0)))))
         (global.set $ptr
-          (select
-            (local.get $dollar)
-            (local.get $stop)
-            (i32.lt_u (local.get $dollar) (local.get $stop))))
+          (call $scanFind3 (global.get $ptr) (i32.const 34) (i32.const 92) (i32.const "$")))
         (br_if $done (i32.ge_u (global.get $ptr) (global.get $end)))
         (local.set $c (i32.load8_u (global.get $ptr)))
         (if (i32.eq (local.get $c) (i32.const 34))
@@ -149,27 +123,55 @@
                   (i32.add
                     (global.get $ptr)
                     (select (i32.const 3) (i32.const 1) (local.get $triple))))
-                (local.set $status (i32.const 1))
-                (br $done)))
+                (call $emitTok (enum.get $Token.string) (local.get $seg) (global.get $ptr))
+                (return (i32.const 1))))
             (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
             (br $scan)))
-        (br_if $done
-          (i32.or (i32.eq (local.get $c) (i32.const 10)) (i32.eq (local.get $c) (i32.const 13))))
         (if (i32.eq (local.get $c) (i32.const 92))
           (then
-            (if (call $stringEscapeAt (local.get $seg))
-              (then (local.set $status (i32.const 3))))
+            (drop (call $stringEscapeAt (local.get $seg)))
             (local.set $seg (global.get $ptr))
             (br $scan)))
-        (local.set $seg (call $stringDollarAt (local.get $seg) (i32.const 1) (local.get $interp)))
+        (local.set $seg (call $stringDollarAt (local.get $seg) (i32.const 1) (i32.const 0)))
         (br_if $scan (i32.ge_s (local.get $seg) (i32.const 0)))
         (return (i32.const 2))))
     (call $emitTok (enum.get $Token.string) (local.get $seg) (global.get $ptr))
-    (local.get $status))
+    (i32.const 0))
+
+  ;; Update $sigAngle for `<` and `>` inside an active parameter list, ignoring
+  ;; `->` and `=>` arrows.
+  (func $bloodSigAngles (param $p i32) (param $e i32)
+    (local $c i32)
+    (local $prev i32)
+    (block $done
+      (loop $l
+        (br_if $done (i32.ge_u (local.get $p) (local.get $e)))
+        (local.set $c (i32.load8_u (local.get $p)))
+        (if (i32.eq (local.get $c) (i32.const "<"))
+          (then (global.set $sigAngle (i32.add (global.get $sigAngle) (i32.const 1))))
+          (else
+            (if
+              (i32.and
+                (i32.eq (local.get $c) (i32.const ">"))
+                (i32.and
+                  (i32.ne (local.get $prev) (i32.const "-"))
+                  (i32.ne (local.get $prev) (i32.const "="))))
+              (then (call $sigAngleDrop (i32.const 1))))))
+        (local.set $prev (local.get $c))
+        (local.set $p (i32.add (local.get $p) (i32.const 1)))
+        (br $l))))
 
   (func $bloodIsOp (param $c i32) (result i32)
     (byteset.get "!%&*+-/<=>?^|~" (local.get $c)))
 
+  ;; Checkpointed state:
+  ;; - $expect: 1=fn decl, 2=type decl, 3=namespace decl
+  ;; - $member: 1 after `.`
+  ;; - $rawOpen: raw string hash count + 1
+  ;; - $strKind: 1=`"`, 2=`"""`, with $seg holding unemitted start (0 across chunks)
+  ;; - $interp / $interpKind: active `${...}` brace depth and enclosing string kind
+  ;; - $interpStack: up to 4 outer interpolation frames packed 8 bits each:
+  ;;     (kind << 6) | min(braceDepth, 63)
   (func $hlBlood
     (local $c i32)
     (local $c2 i32)
@@ -188,6 +190,7 @@
     (local $seg i32)
     (local $interp i32)
     (local $interpKind i32)
+    (local $interpStack i32)
     (local $status i32)
     (call $lexEmitLeadingContinuation)
     (block $done
@@ -210,21 +213,27 @@
             (local.set $status
               (call $bloodStringBody
                 (i32.eq (local.get $strKind) (i32.const 2))
-                (local.get $interp)
                 (select (local.get $seg) (global.get $ptr) (local.get $seg))))
             (local.set $seg (i32.const 0))
             (if (i32.eq (local.get $status) (i32.const 2))
               (then
+                ;; push outer interpolation frame if already nested inside `${...}`
+                (if (local.get $interp)
+                  (then
+                    (local.set $interpStack
+                      (i32.or
+                        (i32.shl (local.get $interpStack) (i32.const 8))
+                        (i32.or
+                          (i32.shl (local.get $interpKind) (i32.const 6))
+                          (select
+                            (i32.const 63)
+                            (local.get $interp)
+                            (i32.gt_u (local.get $interp) (i32.const 63))))))))
                 (local.set $interpKind (local.get $strKind))
                 (local.set $interp (i32.const 1))
                 (local.set $strKind (i32.const 0)))
               (else
-                (if
-                  (i32.or
-                    (i32.eq (local.get $status) (i32.const 1))
-                    (i32.and
-                      (i32.eq (local.get $strKind) (i32.const 1))
-                      (i32.ne (local.get $status) (i32.const 3))))
+                (if (i32.eq (local.get $status) (i32.const 1))
                   (then (local.set $strKind (i32.const 0))))))
             (br_if $done (i32.ge_u (global.get $ptr) (global.get $end)))
             (br $next)))
@@ -375,10 +384,17 @@
             (global.set $sigPattern (i32.const 0))
             (br $next)))
 
-        ;; numbers
+        ;; numbers: integer-only tuple index in member context (`t.0.0`), else full number
         (if (call $lexIsDigit (local.get $c))
           (then
-            (call $lexScanNumber)
+            (if (local.get $member)
+              (then
+                (block $idxDone
+                  (loop $idx
+                    (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
+                    (br_if $idxDone (i32.ge_u (global.get $ptr) (global.get $end)))
+                    (br_if $idx (call $lexIsDigit (i32.load8_u (global.get $ptr)))))))
+              (else (call $lexScanNumber)))
             (local.set $hl (enum.get $Token.number))
             (br $opTok)))
 
@@ -442,19 +458,35 @@
               (else
                 (if (local.get $expect)
                   (then
-                    (local.set $hl
-                      (select
-                        (enum.get $Token.function.definition)
-                        (select
-                          (enum.get $Token.type)
-                          (enum.get $Token.namespace)
-                          (i32.eq (local.get $expect) (i32.const 2)))
-                        (i32.eq (local.get $expect) (i32.const 1))))
-                    (if (i32.eq (local.get $expect) (i32.const 1))
+                    ;; companion fn qualifier (`fn Line.total`) and dotted namespace (`namespace shop.cart`)
+                    ;; keep $expect across the dot until the final segment
+                    (if
+                      (i32.and
+                        (i32.eq (call $templateByte (local.get $p)) (i32.const "."))
+                        (i32.or (i32.eq (local.get $expect) (i32.const 1)) (i32.eq (local.get $expect) (i32.const 3))))
                       (then
-                        (global.set $sigFnPend (i32.const 1))
-                        (global.set $sigFnAngle (i32.const 0))))
-                    (local.set $expect (i32.const 0)))
+                        (local.set $hl
+                          (select
+                            (enum.get $Token.namespace)
+                            (select
+                              (enum.get $Token.type)
+                              (enum.get $Token.namespace)
+                              (i32.le_u (i32.sub (local.get $c) (i32.const "A")) (i32.const 25)))
+                            (i32.eq (local.get $expect) (i32.const 3)))))
+                      (else
+                        (local.set $hl
+                          (select
+                            (enum.get $Token.function.definition)
+                            (select
+                              (enum.get $Token.type)
+                              (enum.get $Token.namespace)
+                              (i32.eq (local.get $expect) (i32.const 2)))
+                            (i32.eq (local.get $expect) (i32.const 1))))
+                        (if (i32.eq (local.get $expect) (i32.const 1))
+                          (then
+                            (global.set $sigFnPend (i32.const 1))
+                            (global.set $sigFnAngle (i32.const 0))))
+                        (local.set $expect (i32.const 0)))))
                   (else
                     (if (local.get $member)
                       (then
@@ -508,7 +540,14 @@
                     (if (i32.eqz (local.get $interp))
                       (then
                         (local.set $strKind (local.get $interpKind))
-                        (local.set $interpKind (i32.const 0))
+                        ;; pop outer interpolation frame if present
+                        (if (local.get $interpStack)
+                          (then
+                            (local.set $interpKind
+                              (i32.and (i32.shr_u (local.get $interpStack) (i32.const 6)) (i32.const 3)))
+                            (local.set $interp (i32.and (local.get $interpStack) (i32.const 63)))
+                            (local.set $interpStack (i32.shr_u (local.get $interpStack) (i32.const 8))))
+                          (else (local.set $interpKind (i32.const 0))))
                         (local.set $seg (global.get $ptr))
                         (local.set $hl (enum.get $Token.punctuation.special))
                         (br $tok)))))))
@@ -542,7 +581,7 @@
             (local.set $hl (enum.get $Token.punctuation.bracket))
             (br $tok)))
 
-        ;; `..`, `..=`, `...` range operators vs `.` member access
+        ;; `..`, `..=`, `...` range operators vs `.` member access / dotted decl path
         (if (i32.eq (local.get $c) (i32.const "."))
           (then
             (if (i32.eq (local.get $c2) (i32.const "."))
@@ -558,8 +597,11 @@
                 (br $opTok)))
             (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
             (call $emitTok (enum.get $Token.punctuation.delimiter) (local.get $lhs) (global.get $ptr))
-            (local.set $member (i32.const 1))
-            (local.set $expect (i32.const 0))
+            (if (i32.or (i32.eq (local.get $expect) (i32.const 1)) (i32.eq (local.get $expect) (i32.const 3)))
+              (then (local.set $member (i32.const 0)))
+              (else
+                (local.set $member (i32.const 1))
+                (local.set $expect (i32.const 0))))
             (global.set $sigPattern (i32.const 0))
             (br $next)))
 
@@ -573,7 +615,10 @@
                   (i32.const 2)
                   (i32.const 1)
                   (i32.and (i32.eq (local.get $c) (i32.const ":")) (i32.eq (local.get $c2) (i32.const ":"))))))
-            (global.set $sigPattern (i32.eq (local.get $c) (i32.const ",")))
+            (global.set $sigPattern
+              (i32.and
+                (i32.eq (local.get $c) (i32.const ","))
+                (i32.and (i32.eqz (global.get $sigObscure)) (i32.eqz (global.get $sigAngle)))))
             (if
               (i32.and
                 (i32.eq (local.get $c) (i32.const ";"))
@@ -599,6 +644,8 @@
                 (br $op)))
             (if (global.get $sigFnPend)
               (then (call $sigAngleOps (local.get $lhs) (global.get $ptr))))
+            (if (call $sigActive)
+              (then (call $bloodSigAngles (local.get $lhs) (global.get $ptr))))
             (local.set $hl (enum.get $Token.operator))
             (br $opTok)))
 

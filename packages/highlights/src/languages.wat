@@ -20,7 +20,6 @@
   (import "./langs/bibtex.wat")
   (import "./langs/bicep.wat")
   (import "./langs/blade.wat")
-  (import "./langs/blood.wat")
   (import "./langs/c.wat")
   (import "./langs/c3.wat")
   (import "./langs/clojure.wat")
@@ -175,6 +174,7 @@
   (import "./langs/templ.wat")
   (import "./langs/vb.wat")
   (import "./langs/wikitext.wat")
+  (import "./langs/blood.wat")
 
   ;; Plain text and its aliases stay at ID 0; sort the remaining canonical names.
   (language-table

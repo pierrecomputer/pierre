@@ -6,14 +6,16 @@ test('blood: comments, shebang, attributes, and declarations', () => {
   expect(
     tokenKinds(
       'blood',
-      '#!/usr/bin/env blood\n/// doc\n// line\nnamespace demo\n@budget(max_heap_allocs: 0)\n@#pin\npub fn add(mut a: u64, view b: Self) -> bool {\n  let x = 1 /* not comment */\n  return self.ok(a, b, x)\n}'
+      '#!/usr/bin/env blood\n/// doc\n// line\nnamespace shop.cart\n@budget(max_heap_allocs: 0)\n@#pin\npub fn add(mut a: u64, b: view Self) -> bool {\n  let x = 1 /* not comment */\n  return self.ok(a, b, x.field)\n}'
     )
   ).toEqual([
     ['#!/usr/bin/env blood', 'comment'],
     ['/// doc', 'comment.doc'],
     ['// line', 'comment'],
     ['namespace', 'keyword.declaration'],
-    ['demo', 'namespace'],
+    ['shop', 'namespace'],
+    ['.', 'punctuation.delimiter'],
+    ['cart', 'namespace'],
     ['@budget', 'attribute'],
     ['(', 'punctuation.bracket'],
     ['max_heap_allocs', 'variable'],
@@ -30,9 +32,9 @@ test('blood: comments, shebang, attributes, and declarations', () => {
     [':', 'punctuation.delimiter'],
     ['u64', 'type.builtin'],
     [',', 'punctuation.delimiter'],
-    ['view', 'keyword'],
     ['b', 'variable.parameter'],
     [':', 'punctuation.delimiter'],
+    ['view', 'keyword'],
     ['Self', 'type.builtin'],
     [')', 'punctuation.bracket'],
     ['->', 'operator'],
@@ -55,7 +57,76 @@ test('blood: comments, shebang, attributes, and declarations', () => {
     ['b', 'variable'],
     [',', 'punctuation.delimiter'],
     ['x', 'variable'],
+    ['.', 'punctuation.delimiter'],
+    ['field', 'property'],
     [')', 'punctuation.bracket'],
+    ['}', 'punctuation.bracket'],
+  ]);
+});
+
+test('blood: companion functions, generic signature commas, and tuple indexes', () => {
+  expect(
+    tokenKinds(
+      'blood',
+      'pub fn Line.total(l: Line) -> u64 { l.total() + l.qty * 3 }\nfn f(x: Map<Key, Value>, y: Value) { let z = t.0.0 + t. 0.1 + 0.5 }'
+    )
+  ).toEqual([
+    ['pub', 'keyword'],
+    ['fn', 'keyword.declaration'],
+    ['Line', 'type'],
+    ['.', 'punctuation.delimiter'],
+    ['total', 'function.definition'],
+    ['(', 'punctuation.bracket'],
+    ['l', 'variable.parameter'],
+    [':', 'punctuation.delimiter'],
+    ['Line', 'type'],
+    [')', 'punctuation.bracket'],
+    ['->', 'operator'],
+    ['u64', 'type.builtin'],
+    ['{', 'punctuation.bracket'],
+    ['l', 'variable'],
+    ['.', 'punctuation.delimiter'],
+    ['total', 'function.method'],
+    ['()', 'punctuation.bracket'],
+    ['+', 'operator'],
+    ['l', 'variable'],
+    ['.', 'punctuation.delimiter'],
+    ['qty', 'property'],
+    ['*', 'operator'],
+    ['3', 'number'],
+    ['}', 'punctuation.bracket'],
+    ['fn', 'keyword.declaration'],
+    ['f', 'function.definition'],
+    ['(', 'punctuation.bracket'],
+    ['x', 'variable.parameter'],
+    [':', 'punctuation.delimiter'],
+    ['Map', 'type'],
+    ['<', 'operator'],
+    ['Key', 'type'],
+    [',', 'punctuation.delimiter'],
+    ['Value', 'type'],
+    ['>', 'operator'],
+    [',', 'punctuation.delimiter'],
+    ['y', 'variable.parameter'],
+    [':', 'punctuation.delimiter'],
+    ['Value', 'type'],
+    [') {', 'punctuation.bracket'],
+    ['let', 'keyword.declaration'],
+    ['z', 'variable'],
+    ['=', 'operator'],
+    ['t', 'variable'],
+    ['.', 'punctuation.delimiter'],
+    ['0', 'number'],
+    ['.', 'punctuation.delimiter'],
+    ['0', 'number'],
+    ['+', 'operator'],
+    ['t', 'variable'],
+    ['.', 'punctuation.delimiter'],
+    ['0', 'number'],
+    ['.', 'punctuation.delimiter'],
+    ['1', 'number'],
+    ['+', 'operator'],
+    ['0.5', 'number'],
     ['}', 'punctuation.bracket'],
   ]);
 });
@@ -137,7 +208,7 @@ test('blood: contextual keywords, prelude types, and where/while pair', () => {
   ]);
 });
 
-test('blood: strings, escapes, interpolation, and quote holes', () => {
+test('blood: strings, escapes, nested/repeated interpolation, and quote holes', () => {
   expect(
     tokenKinds(
       'blood',
@@ -189,6 +260,7 @@ test('blood: strings, escapes, interpolation, and quote holes', () => {
     ['expr', 'variable'],
     ['} }', 'punctuation.bracket'],
   ]);
+  // nested braces inside one interpolation
   expect(tokenKinds('blood', 'let n = "v=${if ok { 1 } else { 2 }}!"')).toEqual(
     [
       ['let', 'keyword.declaration'],
@@ -209,9 +281,46 @@ test('blood: strings, escapes, interpolation, and quote holes', () => {
       ['!"', 'string'],
     ]
   );
+  // nested interpolated strings inside `${...}`
+  expect(tokenKinds('blood', 'let s = "nested: ${"a ${b}"}"')).toEqual([
+    ['let', 'keyword.declaration'],
+    ['s', 'variable'],
+    ['=', 'operator'],
+    ['"nested:', 'string'],
+    ['${', 'punctuation.special'],
+    ['"a', 'string'],
+    ['${', 'punctuation.special'],
+    ['b', 'variable'],
+    ['}', 'punctuation.special'],
+    ['"', 'string'],
+    ['}', 'punctuation.special'],
+    ['"', 'string'],
+  ]);
+  // repeated adjacent braced interpolations stay linear and accurate
+  const repeated = `let s = "${'${x}'.repeat(1000)}"`;
+  const repeatedTokens = tokenKinds('blood', repeated);
+  expect(repeatedTokens.filter(([, kind]) => kind === 'variable').length).toBe(
+    1001
+  );
 });
 
-test('blood: raw identifiers, variants, numbers, and multiline streaming', () => {
+test('blood: multiline ordinary strings (LF/CRLF), raw ids, variants, and streaming', () => {
+  for (const eol of ['\n', '\r\n']) {
+    const code = `let s = "first${eol}second"; let x = 1`;
+    expect(tokenKinds('blood', code)).toEqual([
+      ['let', 'keyword.declaration'],
+      ['s', 'variable'],
+      ['=', 'operator'],
+      ['"first', 'string'],
+      ['second"', 'string'],
+      [';', 'punctuation.delimiter'],
+      ['let', 'keyword.declaration'],
+      ['x', 'variable'],
+      ['=', 'operator'],
+      ['1', 'number'],
+    ]);
+    assertLineFedParity('blood', code + eol);
+  }
   expect(
     tokenKinds(
       'blood',
@@ -253,7 +362,8 @@ test('blood: raw identifiers, variants, numbers, and multiline streaming', () =>
   for (const code of [
     'let r = r#"\n  line 1\n  line 2\n"#\nlet x = 1\n',
     'let b = """\n  hello $name\n  value: ${\n    a + 1\n  }\n"""\nlet y = true\n',
-    'fn make(\n  mut first: str,\n  second: i64,\n) -> bool {\n  first == ""\n}\n',
+    'let n = "outer ${\n  "inner ${x}"\n}"\nlet z = 1\n',
+    'fn make(\n  mut first: str,\n  second: Map<Key, Value>,\n) -> bool {\n  first == ""\n}\n',
   ]) {
     assertLineFedParity('blood', code);
   }
