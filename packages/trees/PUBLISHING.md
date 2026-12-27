@@ -101,12 +101,14 @@ In each:
 3. Typecheck the consumer against its own `tsconfig`.
 4. Run a production build.
 5. Render a simple tree in a real browser.
-6. Exercise all six entry points. Prepare paths in a worker or server using
+6. Exercise all seven entry points. Prepare paths in a worker or server using
    `@pierre/trees/input`. Hydrate a preview with `@pierre/trees/ssr` and
    `@pierre/trees/react`, and mount a vanilla tree using `@pierre/trees` and
    `@pierre/trees/web-components`. Stream more paths, dispose of an active
    loader and refresh a folder with `replaceChildren()`. Check selection of
-   `@pierre/trees/wasm` and JavaScript fallback with Wasm blocked.
+   `@pierre/trees/wasm` and JavaScript fallback with Wasm blocked. Verify a
+   compact load using `@pierre/trees/worker` on an isolated page and without a
+   worker on a regular page.
 
 **Release-age note.** pnpm enforces the workspace `minimumReleaseAge` from
 `pnpm-workspace.yaml`. Exact pre-existing packages needed during migration may
@@ -184,9 +186,9 @@ prerelease number while on a beta track.
 - [ ] `CI= moonx trees:publish --ignore-ci-checks -- --dry-run --tag=latest`
       reviewed (both internal path-store dependencies and release-only scripts
       should disappear from `package.json`)
-- [ ] React 18.3.1 consumer smoke test passed (all six entry points, neither
+- [ ] React 18.3.1 consumer smoke test passed (all seven entry points, neither
       internal path-store package in `node_modules`)
-- [ ] React 19 consumer smoke test passed (all six entry points, neither
+- [ ] React 19 consumer smoke test passed (all seven entry points, neither
       internal path-store package in `node_modules`)
 - [ ] stable version published with `--tag=latest --release-branch=main`
 - [ ] npm version and `latest` dist-tag verified

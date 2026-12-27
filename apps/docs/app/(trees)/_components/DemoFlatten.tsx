@@ -93,9 +93,9 @@ export function DemoFlatten({ preloadedData }: DemoFlattenProps) {
         title="Flatten empty directories"
         description={
           <>
-            Enable the <code>flattenEmptyDirectories</code> boolean option in
-            the tree options. It collapses single-child folder chains into one
-            row. The result is a more compact tree.{' '}
+            Trees combines single-child folder chains into one row by default.
+            Set <code>flattenEmptyDirectories</code> to <code>false</code> to
+            show each folder separately.{' '}
             <Link
               href={`${PRODUCTS.trees.docsPath}#shared-concepts-tree-shape-options`}
               className="inline-link"
@@ -116,7 +116,7 @@ export function DemoFlatten({ preloadedData }: DemoFlattenProps) {
         </ButtonGroupItem>
         <ButtonGroupItem value="hierarchical">
           <IconFileTreeFill className="size-4" />
-          Default
+          Separate
         </ButtonGroupItem>
       </ButtonGroup>
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
@@ -128,7 +128,7 @@ export function DemoFlatten({ preloadedData }: DemoFlattenProps) {
           }
         >
           <TreeExampleHeading icon={<IconFileTreeFill />}>
-            Default expanded
+            Separate directories
           </TreeExampleHeading>
           <FlattenDemoTree
             flattenEmptyDirectories={false}

@@ -12,6 +12,7 @@ interface NavLinkProps {
   children: ReactNode;
   icon?: ReactNode;
   external?: boolean;
+  prefetch?: boolean;
   active?: boolean;
   className?: string;
 }
@@ -21,6 +22,7 @@ const NavLink = ({
   children,
   icon,
   external = false,
+  prefetch = true,
   active,
   className,
 }: NavLinkProps) => {
@@ -60,7 +62,7 @@ const NavLink = ({
   }
 
   return (
-    <Link href={href} className={baseClasses} prefetch>
+    <Link href={href} className={baseClasses} prefetch={prefetch}>
       {icon != null && (
         <span className="flex h-4 w-4 items-center justify-center">{icon}</span>
       )}

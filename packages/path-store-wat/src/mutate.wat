@@ -17,6 +17,22 @@
   (import "env" "deferChildOrder" (func $deferChildOrder (param i32 i32) (result i32)))
 
   (global $hostSort (mut i32) (i32.const 0))
+  (global $unlistedRank (mut i32) (i32.const 0))
+
+  (global $emptyRank (mut i32) (i32.const 0))
+
+  ;; Pinned segments start at ID 1 in priority order. Convert to zero-based
+  ;; ranks, leaving a gap for the empty name (always ID 0) if it was pinned.
+  (func $rootRank (param $node i32) (result i32)
+    (local $name i32)
+    (local.set $name (call $nameOf (local.get $node)))
+    (if (i32.ge_u (local.get $name) (global.get $unlistedRank))
+      (then (return (global.get $unlistedRank))))
+    (if (i32.eqz (local.get $name)) (then (return (global.get $emptyRank))))
+    (i32.sub (local.get $name) (i32.le_u (local.get $name) (global.get $emptyRank))))
+
+  (func $compareRootPriority (param $a i32) (param $b i32) (result i32)
+    (i32.sub (call $rootRank (local.get $a)) (call $rootRank (local.get $b))))
 
 
   ;; sort-key compare of two segments, deferring non-ASCII names to the host
@@ -27,9 +43,15 @@
     (call $natCompare (call $segPtr (local.get $sa)) (call $segLength (local.get $sa))
                       (call $segPtr (local.get $sb)) (call $segLength (local.get $sb))))
 
-  ;; compareSiblingNodes: directories first, natural order, raw bytes, id
+  ;; Root priority precedes custom sort or the default directory/name order.
   (func $compareSiblings (param $a i32) (param $b i32) (result i32)
     (local $r i32) (local $sa i32) (local $sb i32)
+    (if (global.get $unlistedRank)
+      (then
+        (if (i32.eqz (call $parentOf (local.get $a)))
+          (then
+            (local.set $r (call $compareRootPriority (local.get $a) (local.get $b)))
+            (if (local.get $r) (then (return (local.get $r))))))))
     (if (global.get $hostSort) (then (return (call $hostCompareNodes (local.get $a) (local.get $b)))))
     (if (i32.ne (call $isDir (local.get $a)) (call $isDir (local.get $b)))
       (then (return (select (i32.const -1) (i32.const 1) (call $isDir (local.get $a))))))
@@ -442,6 +464,12 @@
       (local.set $a (i32.add (local.get $a) (i32.const 1)))
       (br_if $each (i32.le_u (local.get $a) (i32.const $A.dChunk)))))
 
+  ;; Re-intern an old segment in the new table during stable cleanup.
+  (func $copySegment (param $name i32) (param $oldBytes i32) (param $oldOff i32) (param $oldLen i32) (result i32)
+    (call $internBytes
+      (i32.add (local.get $oldBytes) (i32.load (i32.add (local.get $oldOff) (i32.shl (local.get $name) (i32.const 2)))))
+      (i32.and (i32.load (i32.add (local.get $oldLen) (i32.shl (local.get $name) (i32.const 2)))) (i32.const $SEG.lenMask))))
+
   ;; rebuild the segment table from live names, keeping node ids
   (func $compactSegments
     (local $oldBytes i32) (local $oldOff i32) (local $oldLen i32) (local $i i32) (local $n i32) (local $name i32) (local $d i32)
@@ -449,6 +477,14 @@
     (local.set $oldOff (call $base (i32.const $A.segOff)))
     (local.set $oldLen (call $base (i32.const $A.segLen)))
     (call $segInit (global.get $activeNodeCount))
+    ;; Keep the pinned prefix intact, including names with no live nodes.
+    (local.set $name (i32.const 1))
+    (block $pinnedDone
+      (loop $pinned
+        (br_if $pinnedDone (i32.ge_u (local.get $name) (global.get $unlistedRank)))
+        (drop (call $copySegment (local.get $name) (local.get $oldBytes) (local.get $oldOff) (local.get $oldLen)))
+        (local.set $name (i32.add (local.get $name) (i32.const 1)))
+        (br $pinned)))
     (local.set $n (call $nodeCount))
     (local.set $i (i32.const 1))
     (block $done
@@ -461,9 +497,7 @@
             (call $clearFlag (local.get $i) (i32.const $F.shadowed))
             (local.set $name (call $nameOf (local.get $i)))
             (call $set (i32.const $A.name) (local.get $i)
-              (call $internBytes
-                (i32.add (local.get $oldBytes) (i32.load (i32.add (local.get $oldOff) (i32.shl (local.get $name) (i32.const 2)))))
-                (i32.and (i32.load (i32.add (local.get $oldLen) (i32.shl (local.get $name) (i32.const 2)))) (i32.const $SEG.lenMask))))))
+              (call $copySegment (local.get $name) (local.get $oldBytes) (local.get $oldOff) (local.get $oldLen)))))
         (local.set $i (i32.add (local.get $i) (i32.const 1)))
         (br $each)))
     ;; the child hash keys on name ids

@@ -1,6 +1,6 @@
 {
   "name": "@pierre/trees",
-  "version": "1.3.0",
+  "version": "1.5.0",
   "description": "Virtualized file trees for React and vanilla JavaScript with SSR, streaming and on-demand folder loading.",
   "homepage": "https://trees.software",
   "license": "apache-2.0",
@@ -66,6 +66,10 @@
     "./ssr": {
       "types": "./dist/ssr/index.d.ts",
       "import": "./dist/ssr/index.js"
+    },
+    "./worker": {
+      "types": "./dist/worker.d.ts",
+      "import": "./dist/worker.js"
     },
     "./wasm": {
       "types": "./dist/wasm.d.ts",

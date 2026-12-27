@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.5.0
+
+### Experimental loading and search
+
+- Use `loadCompactPaths()` to keep a small Wasm preview interactive while Trees
+  builds a complete index from a compact snapshot. On cross-origin isolated
+  pages, use `compactWorker` from `@pierre/trees/worker` to build the index in a
+  dedicated worker. Without isolation, Trees builds on the main thread. See the
+  [worker guide](https://trees.software/docs#load-a-tree-in-a-worker-experimental)
+  for React and vanilla examples.
+- When replacing a custom preview, use `restoreSelection()` to restore selected
+  paths and the Shift-click anchor. Pass `preview` to `render()` to preserve the
+  scroll position and mount the focused row.
+- Use `findFirstFile()` on a Wasm tree to find the first matching file, even
+  inside collapsed folders, without changing the current filter.
+
+## 1.4.0
+
+- Pin top-level files or folders with `rootOrder: ['src', 'README.md']`.
+  Unlisted roots and descendants keep their usual order. Pinned names stay in
+  place as paths arrive or reset.
+- Git status updates do less work on long paths and files in the same directory.
+  Existing calls to `setGitStatus()` and `applyGitStatusPatch()` benefit
+  automatically.
+
 ## 1.3.0
 
 ### Row customization and sorting

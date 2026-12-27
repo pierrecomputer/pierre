@@ -78,6 +78,7 @@ const TREES_SECTIONS = [
   'Guides/CustomizeIcons',
   'Guides/ShowGitStatusAndRowAnnotations',
   'Guides/HandleLargeTreesEfficiently',
+  'Guides/WorkerLoading',
   'Guides/SSR',
   'Reference/SharedConcepts',
   'Reference/ReactAPI',
@@ -136,11 +137,11 @@ const SECTION_DESCRIPTIONS: Record<string, Record<string, string>> = {
     'Guides/GetStartedWithVanilla':
       'Vanilla quickstart with new FileTree, render, model methods, and prepared input',
     'Guides/ShapeTreeDataForFastRendering':
-      'When to use paths, prepared input, and presorted prepared input',
+      'Raw and prepared paths, presorted validation, rootOrder and custom sorting',
     'Guides/NavigateSelectionFocusAndSearch':
-      'Selection, focus, keyboard movement, and fileTreeSearchMode guidance',
+      'Reveal a file, keyboard shortcuts, built-in and external search',
     'Guides/RenameDragAndTriggerItemActions':
-      'Renaming, drag and drop, and optional context menu workflows',
+      'Renaming, drag hover timing, context menus and portals',
     'Guides/StyleAndThemeTheTree':
       'Host styling, CSS variables, themeToTreeStyles, and unsafeCSS guidance',
     'Guides/CustomizeIcons':
@@ -149,20 +150,22 @@ const SECTION_DESCRIPTIONS: Record<string, Record<string, string>> = {
       'Built-in gitStatus signals and custom row decorations',
     'Guides/HandleLargeTreesEfficiently':
       'Presorted strings and bytes, optional WebAssembly, streaming, virtualization, and SSR',
+    'Guides/WorkerLoading':
+      'Experimental compact snapshots, worker setup, React and vanilla examples, and main-thread fallback',
     'Guides/SSR':
       'Server preload, React and vanilla hydration, and opaque SSR handoff guidance',
     'Reference/SharedConcepts':
-      'Path-first identity, shared options, search modes, mutation vocabulary, and SSR framing',
+      'All constructor options, sticky folders, labels, truncation and search modes',
     'Reference/ReactAPI':
       'useFileTree, FileTree, selector hooks, and React-specific composition lookup',
     'Reference/VanillaAPI':
-      'FileTree lifecycle, saved expansion, ordered streams, loading folders on expand, and subscriptions',
+      'FileTree lifecycle, saved expansion, streams, folder loading, edits and mutation events',
     'Reference/SSRAPI':
-      'preloadFileTree, serializeFileTreeSsrPayload, and hydration handoff rules',
+      'Server preload, serialization modes, hydration and custom element registration',
     'Reference/StylingAndTheming':
-      'Host styling, CSS variable families, fallback precedence, and theme helpers',
+      'CSS override reference, selection, spacing, icon colors and theme helpers',
     'Reference/Icons':
-      'Icon sets, FileTreeIconConfig, remap precedence, and runtime touchpoints',
+      'Icon sets, remapping, the icon resolver and built-in sprites',
   },
 };
 

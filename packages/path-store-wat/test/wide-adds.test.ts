@@ -30,6 +30,33 @@ describe('Wasm wide directory additions', () => {
     );
   });
 
+  test('preserves pinned roots through wide batch merges and both cleanup modes', () => {
+    const paths = Array.from({ length: 256 }, (_, i) => 'file' + i);
+    const store = new PathStore({ paths, presorted: true }, [
+      'missing',
+      'file250',
+      'late',
+    ]);
+    expect(store.getVisibleIndex('file250')).toBe(0);
+    store.batch([add('dir/file'), add('late'), add('abc')]);
+    const expected = [
+      'file250',
+      'late',
+      'dir/file',
+      'abc',
+      ...paths.filter((path) => path !== 'file250'),
+    ];
+    expect(store.list()).toEqual(expected);
+    for (const mode of ['stable', 'aggressive'] as const) {
+      store.cleanup({ mode });
+      expect(store.list()).toEqual(expected);
+      store.add('missing');
+      expect(store.getVisibleIndex('missing')).toBe(0);
+      expect(store.getVisibleIndex('file249')).toBe(254);
+      store.remove('missing');
+    }
+  });
+
   test('merging multiple wide directories preserves eager IDs, rows and events', () => {
     const paths = Array.from({ length: 256 }, (_, i) => `wide/file${2 * i}`);
     const options = {

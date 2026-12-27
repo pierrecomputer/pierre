@@ -9,5 +9,6 @@ const fileTree = new FileTree({
   search: true,
 });
 
+container.style.height = '320px';
 fileTree.render({ fileTreeContainer: container });`
 );

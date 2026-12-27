@@ -82,7 +82,7 @@ File-specific remapping:
 File icon lookup resolves in this order:
 
 1. exact full-path match from `byPath` (case-sensitive)
-2. exact basename match from `byFileName`
+2. exact basename match from `byFileName` (case-insensitive)
 3. basename-contains match from `byFileNameContains`
 4. extension match from `byFileExtension`, and the more specific suffix wins
 5. built-in set mapping
@@ -99,6 +99,30 @@ So `spec.ts` wins over `ts` when both rules exist.
 
 Use the object form when the replacement symbol needs non-default geometry
 metadata.
+
+#### Icon helpers
+
+To match a tree icon in a tab or breadcrumb, import the resolver and sprite
+helper from `@pierre/trees`. Pass the same configuration to the tree and
+resolver.
+
+```ts
+import {
+  createFileTreeIconResolver,
+  getBuiltInSpriteSheet,
+} from '@pierre/trees';
+
+const { resolveIcon } = createFileTreeIconResolver('complete');
+const file = resolveIcon('file-tree-icon-file', 'src/app.ts');
+const folder = resolveIcon('file-tree-icon-chevron', 'src/', true);
+const sprite = getBuiltInSpriteSheet('complete');
+```
+
+`file.name` is the SVG symbol ID. `file.token`, when present, identifies the
+built-in color token. The last argument selects the expanded folder icon.
+Outside the tree, make the returned SVG sprite and any custom symbols available
+in the same DOM root as the icon. `getBuiltInSpriteSheet('none')` still supplies
+the minimal controls.
 
 #### Runtime touchpoints
 

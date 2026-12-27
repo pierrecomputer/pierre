@@ -1,36 +1,25 @@
 ### Shared concepts
 
-This page owns the cross-runtime language for Trees. React, vanilla, and SSR all
-use the same path-first identity model. They use the same tree-defining inputs.
-They use the same mutation vocabulary.
-
 #### Path-first identity
 
-Canonical path strings are the public identity for tree items. Use paths for:
+Use the same path for selection, focus, search, edits, Git status and row
+decorations. Directory paths end in `/`. For example, `src/lib/` and
+`src/lib/main.ts` identify a folder and a file inside it. The
+[rename callbacks](#rename-drag-and-trigger-item-actions-rename-items-in-place)
+omit the final slash and supply `isFolder`.
 
-- selection values
-- focused-item lookups
-- search matches
-- rename and drag-and-drop events
-- Git status attachment
-- row annotations
-
-Files and directories share the same identity space. The APIs mark the item kind
-when that difference matters.
+Flattened folders still use canonical paths. The exported `FLATTENED_PREFIX` is
+deprecated. Treat a literal `f::` prefix as part of the name.
 
 #### Input shapes
 
-Trees accepts three related input shapes:
+Supply `paths` or `preparedInput`. If you supply both, the lists must match and
+Trees has to compare them. Prefer the prepared object alone when you already
+have it. See [input choices](#shape-tree-data-for-fast-rendering) for sorting,
+validation and pinned roots.
 
-- `paths`: the low-ceremony path for demos, tests, and small static trees
-- `preparedInput`: the recommended scale-oriented input shape
-- presorted prepared input: the highest-performance prepared-input path when the
-  server already knows the final order
-
-Use `prepareFileTreeInput(...)` and `preparePresortedFileTreeInput(...)` from
-`@pierre/trees` to create the prepared forms. Import them from
-`@pierre/trees/input` to prepare paths without loading the store or renderer.
-Treat prepared input as an opaque object.
+Import the preparation helpers from `@pierre/trees` or `@pierre/trees/input`.
+The latter leaves out the store and renderer.
 
 Both entry points export `compareFileTreeEntries(left, right)`. Use it to break
 ties in a custom `sort` with the default folder-first, natural ordering. Pass
@@ -39,49 +28,68 @@ follow the initial order.
 
 #### Shared option groups
 
-This table lists the shared meaning of the public options surface across
-runtimes.
+Use these options with `new FileTree`, `useFileTree` and `preloadFileTree`.
 
-| Option                    | Meaning                                                                | Typical use                                                                  |
-| ------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `paths`                   | Raw canonical path list.                                               | Small demos, tests, very small static trees.                                 |
-| `preparedInput`           | Pre-shaped tree input created ahead of render.                         | Recommended input for larger trees.                                          |
-| `id`                      | Stable host identity for the tree.                                     | Coordinate server preload and client hydration, or set a predictable DOM id. |
-| `engine`                  | Optional store preference.                                             | Pass `wasmEngine` from `@pierre/trees/wasm` for eligible prepared input.     |
-| `unloadedDirectories`     | Known empty directories whose children have not arrived.               | Connect a loader or publish child pages manually.                            |
-| `initialExpansion`        | `'closed'` (default), `'open'`, or a non-negative integer depth.       | Start broadly open, broadly closed, or at a specific depth.                  |
-| `initialExpandedPaths`    | Specific paths that should begin expanded.                             | Keep key folders open on first render.                                       |
-| `initialSelectedPaths`    | Paths selected on first render.                                        | Seed selection for previews or restored state.                               |
-| `flattenEmptyDirectories` | Combines single-child directory chains into one row by default.        | Set to `false` to give each directory its own row.                           |
-| `sort`                    | Client-side ordering for non-presorted input.                          | Secondary path when order must be chosen in the client.                      |
-| `search`                  | Enables the built-in search surface and model search methods.          | Searchable trees.                                                            |
-| `searchBlurBehavior`      | `close` (default), `retain` until interaction, or `keep` after typing. | With `keep`, dismiss search with Escape or `closeSearch()`.                  |
-| `initialSearchQuery`      | Starting search value.                                                 | Preloaded filtered views or restored search state.                           |
-| `fileTreeSearchMode`      | Controls how matches change the visible tree.                          | Choose between filtering, collapsing, or expanding around matches.           |
-| `onExpandedChange`        | Callback with the directory path and its new expanded state.           | Persist individual folder toggles outside a non-empty search query.          |
-| `onSearchChange`          | Callback for search-value changes.                                     | Sync surrounding controls or analytics.                                      |
-| `onSelectionChange`       | Callback for selection changes.                                        | Update sibling UI that tracks current selection.                             |
-| `dragAndDrop`             | Enables drag and drop plus its policy hooks.                           | Editable trees.                                                              |
-| `renaming`                | Enables inline rename plus policy hooks.                               | Rename-in-place workflows.                                                   |
-| `composition`             | Header and context-menu composition surface.                           | Add a header row or contextual commands.                                     |
-| `gitStatus`               | Built-in Git-style row signals.                                        | Added, modified, deleted, ignored, renamed, and untracked states.            |
-| `icons`                   | Built-in icon set or icon configuration object.                        | Set selection, color mode, remaps, or sprite-sheet extension.                |
-| `getRowAttributes`        | Callback returning custom string-valued `data-*` attributes on a row.  | Style rows based on application data.                                        |
-| `renderRowDecoration`     | Custom non-Git row signal renderer.                                    | Generated-file badges, remote markers, validation hints.                     |
-| `density`                 | Density preset or custom spacing factor.                               | Tune row height and spacing in one place.                                    |
-| `itemHeight`              | Explicit row-height override.                                          | Row height that doesn't match a `density` preset.                            |
-| `overscan`                | Extra rows rendered outside the visible window.                        | Smooth scrolling tradeoffs.                                                  |
-| `initialVisibleRowCount`  | Optional first-render row budget before the browser measures height.   | Tune SSR and hydration work without pinning steady-state size.               |
-| `unsafeCSS`               | Advanced CSS injection into the tree shadow root.                      | Narrow escape hatch when supported styling surfaces are not enough.          |
+<SearchableTable label="Search tree options">
+
+| Option                        | Meaning                                                                                                                                                      |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `paths`                       | Raw paths to sort and display.                                                                                                                               |
+| `preparedInput`               | Reuse a listing prepared with the [input helpers](#shape-tree-data-for-fast-rendering).                                                                      |
+| `presorted`                   | Check raw path order instead of sorting. Defaults to `false`.                                                                                                |
+| `sort`                        | `'default'` (folders first, natural names) or a [comparator](#shape-tree-data-for-fast-rendering-customize-sibling-order).                                   |
+| `rootOrder`                   | [Pin top-level names](#shape-tree-data-for-fast-rendering-pin-top-level-files-and-folders) in the given order.                                               |
+| `id`                          | Stable host ID for mounting and hydration.                                                                                                                   |
+| `engine`                      | Prefer [WebAssembly](#handle-large-trees-efficiently-choose-the-path-store) for eligible prepared input. JavaScript is the default.                          |
+| `unloadedDirectories`         | Empty directories that [need their children fetched](#vanilla-api-fetching-on-expand).                                                                       |
+| `initialExpansion`            | `'closed'` (default), `'open'` or a nonnegative depth.                                                                                                       |
+| `initialExpandedPaths`        | Open these folders at startup.                                                                                                                               |
+| `initialSelectedPaths`        | Select these paths at startup.                                                                                                                               |
+| `flattenEmptyDirectories`     | Combine single-child folder chains by default. Use `false` for separate rows.                                                                                |
+| `nameTruncationPriority`      | Preserve the `'end'` (default) or `'start'` of long names.                                                                                                   |
+| `flattenedSegmentsTruncation` | [Clip folder chains](#shared-concepts-name-truncation) with `'per-segment'` (default), `'keep-last'` or `'end'`.                                             |
+| `stickyFolders`               | Pin ancestor rows during scrolling. Defaults to `false`.                                                                                                     |
+| `search`                      | Enable the built-in field and typing shortcut. [External search](#navigate-selection-focus-and-search-choose-a-search-field) works with the default `false`. |
+| `searchFakeFocus`             | Show a demo focus ring without moving browser focus. Defaults to `false`.                                                                                    |
+| `searchBlurBehavior`          | `'close'` (default), `'retain'` until interaction or `'keep'` after typing.                                                                                  |
+| `initialSearchQuery`          | Start with the search field open and a query applied.                                                                                                        |
+| `fileTreeSearchMode`          | [Hide, collapse or expand](#shared-concepts-search-mode-semantics) around matches.                                                                           |
+| `labels`                      | [Translate](#shared-concepts-accessible-labels) search, actions, loading messages and Git status.                                                            |
+| `onExpandedChange`            | Receive `(path, expanded)` on individual toggles outside a nonempty query.                                                                                   |
+| `onSearchChange`              | Receive the current query, or `null` when search closes.                                                                                                     |
+| `onSelectionChange`           | Receive an array of selected paths.                                                                                                                          |
+| `dragAndDrop`                 | Enable [dragging](#rename-drag-and-trigger-item-actions-move-items-with-drag-and-drop) with `true` or a policy object.                                       |
+| `renaming`                    | Enable [inline rename](#rename-drag-and-trigger-item-actions-rename-items-in-place) with `true` or a policy object.                                          |
+| `composition`                 | Supply a [header or context menu](#vanilla-api-composition-surface).                                                                                         |
+| `gitStatus`                   | Attach [Git status](#show-git-status-and-row-annotations) to paths.                                                                                          |
+| `icons`                       | Choose an [icon set](#icons), remap symbols or supply a sprite sheet.                                                                                        |
+| `getRowAttributes`            | Return string-valued `data-*` attributes for [CSS selectors](#styling-and-theming-unsafecss-escape-hatch).                                                   |
+| `renderRowDecoration`         | Add [text or icons](#show-git-status-and-row-annotations-add-custom-row-annotations-with-renderrowdecoration) next to the name.                              |
+| `density`                     | Choose a [preset or spacing factor](#style-and-theme-the-tree-set-density-with-density).                                                                     |
+| `itemHeight`                  | Override row height in pixels.                                                                                                                               |
+| `overscan`                    | Render extra rows outside the viewport.                                                                                                                      |
+| `initialVisibleRowCount`      | Budget rows for the first render before the browser measures the host.                                                                                       |
+| `unsafeCSS`                   | Add custom CSS inside the shadow root.                                                                                                                       |
+
+</SearchableTable>
 
 #### Accessible labels
 
 Use `labels.searchAriaLabel` to name the built-in search input. It defaults to
 your custom `labels.searchPlaceholder` or “Search files”. Update translations
-with `setLabels()`. Tree item names include decoration titles (or fallback text)
-and localized Git status, including ignored items. An ignored folder that
-contains a non-ignored change announces both `labels.gitStatusTitles.ignored`
-and `labels.containsGitStatusTitle`, even when collapsed or flattened.
+with `setLabels()`. Supply `contextMenuTrigger` for the action button and
+`renameItem: (name) => ...` for the rename input. Use `folderLoading` and
+`folderLoadError` for async status. Missing translations fall back to
+`DEFAULT_FILE_TREE_LABELS`.
+
+For a demo with `initialSearchQuery`, combine `search: true`,
+`searchBlurBehavior: 'retain'` and `searchFakeFocus: true`. The ring disappears
+on focus, pointer down or input.
+
+Tree item names include decoration titles (or fallback text) and localized Git
+status, including ignored items. An ignored folder that contains a non-ignored
+change announces both `labels.gitStatusTitles.ignored` and
+`labels.containsGitStatusTitle`, even when collapsed or flattened.
 
 #### Name truncation
 
@@ -112,59 +120,36 @@ without assuming it is a direct child of the row.
 
 #### Tree-shape options
 
-The tree-shape options are `paths`, `preparedInput`, `initialExpansion`,
-`initialExpandedPaths`, `unloadedDirectories`, `flattenEmptyDirectories`, and
-`sort`.
-
-Use them to answer three questions:
-
-1. where the tree data comes from
-2. what the initial visible shape must be
-3. whether the client must still shape or sort the data
-
-For the recommended setup, read
-[Shape tree data for fast rendering](#shape-tree-data-for-fast-rendering).
+`initialExpansion` is `'closed'` by default. Pass `'open'` or a depth to change
+the baseline. `initialExpandedPaths` opens specific folders.
+`flattenEmptyDirectories` combines single-child folder chains by default. For
+[pinned roots](#shape-tree-data-for-fast-rendering-pin-top-level-files-and-folders),
+`rootOrder` takes priority over `sort` at the top level.
 
 #### Search mode semantics
 
 Trees supports three search modes:
 
 - `hide-non-matches`: shows only the matches and the ancestor chain that keeps
-  them navigable. This is the guide default.
+  them navigable. This is the default.
 - `collapse-non-matches`: keeps the matching paths and the ancestor chain
   visible. It collapses unrelated branches out of the way.
 - `expand-matches`: expands the matching branches into the surrounding tree
   context. It keeps non-matching rows visible.
 
-React and vanilla use the same search modes. Runtime pages must not redefine
-them.
-
 #### Selection, focus, and item handles
 
-Selection is path-based. Focus is path-based. Item handles are path-oriented
-helpers for a known item.
-
-Common lookup topics are:
-
-- get an item by path
-- read the focused and selected state
-- focus, select, toggle, or deselect through the model or item handle
-- expand, collapse, or toggle directories through a directory handle
-
-Read
-[Navigate selection, focus, and search](#navigate-selection-focus-and-search)
-for workflows. Read [React API](#react-api) for selector hooks. Read
-[Vanilla API](#vanilla-api) for direct class methods.
+Use [item handles](#vanilla-api-item-handles) to inspect or act on one path. See
+[keyboard shortcuts](#navigate-selection-focus-and-search-keyboard-shortcuts)
+and
+[revealing a file](#navigate-selection-focus-and-search-reveal-a-selected-file)
+for navigation examples.
 
 #### Interaction and editing options
 
-`dragAndDrop`, `renaming`, and `composition` are the runtime-agnostic editing
-surfaces. They share the same path-first event model. The React and vanilla
-integration points differ.
-
-Read
-[Rename, drag, and trigger item actions](#rename-drag-and-trigger-item-actions)
-for the user-facing workflows that build on those options.
+Use [`renaming` and `dragAndDrop`](#rename-drag-and-trigger-item-actions) for
+direct manipulation and [`composition`](#vanilla-api-composition-surface) for
+headers and menus.
 
 #### Appearance and annotation options
 
@@ -182,52 +167,27 @@ values and reserves `data-item-*`, `data-file-tree-*`, `data-icon-*`,
 
 Keep the callback pure. It also runs for sticky rows and during server
 rendering. Call `model.render({})` after changing external data to refresh
-attributes on the mounted tree.
+attributes on the mounted tree. In React, read changing data through a ref
+because `useFileTree` retains the original callback.
 
 For deeper lookup, read [Styling and theming](#styling-and-theming) and
 [Icons](#icons).
 
 #### Scale and rendering settings
 
-`initialVisibleRowCount`, `density`, `itemHeight`, and `overscan` are rendering
-knobs, not onboarding concepts. The rendered container sets the steady-state
-height. These options only tune the first-render budget, the visual density, and
-the virtualized row window.
-
-For density, use the `density` keyword (`'compact' | 'default' | 'relaxed'`) or
-a numeric factor. It sets both the row height and the spacing in one place. The
-React `<FileTree>` wrapper paints `--trees-item-height` and
-`--trees-density-override` for you. Use `itemHeight` only when you need a row
-height that does not match a preset.
-
-Read [Handle large trees efficiently](#handle-large-trees-efficiently) when
-scale becomes the real problem.
+The host height determines the viewport after mount. `initialVisibleRowCount`
+budgets the first render. `overscan` adds extra rows around the viewport.
+[Density presets](#style-and-theme-the-tree-set-density-with-density) change row
+height and spacing together. A numeric density sets spacing alone.
 
 #### Mutation vocabulary
 
-Trees exposes semantic tree mutations, not DOM events. The shared mutation terms
-are:
-
-- `add`
-- `remove`
-- `move`
-- `batch`
-- `resetPaths`
-- `onMutation`
-
-Mutation payloads stay path-first. Reset events also report whether prepared
-input was involved. Invalidation metadata reports whether the canonical state or
-the projected visible state changed.
-
-Use these events to sync adjacent UI, analytics, or persistence layers. Do not
-turn them into a filesystem-sync tutorial.
+Use [`add`, `move`, `remove` and `batch`](#vanilla-api-editing-paths) for
+individual changes. `resetPaths` replaces the listing. Subscribe to
+[mutation events](#vanilla-api-subscriptions-and-external-systems) to
+distinguish edits from selection and focus changes.
 
 #### Opaque SSR payload framing
 
-Server preload returns one handoff object. Pass it forward unchanged.
-
-React uses that handoff as `preloadedData`. Vanilla hydrates existing server
-markup through `hydrate({ fileTreeContainer })`. Neither runtime must teach the
-field-by-field payload steps as the main story.
-
-For the preload and hydration contract, read [SSR API](#ssr-api).
+Pass [the preload result](#ssr-api) to React as `preloadedData` or serialize it
+into HTML for vanilla hydration.

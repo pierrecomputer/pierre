@@ -47,6 +47,25 @@ const nextConfig = {
   headers() {
     return [
       {
+        // All dedicated Turbopack workers share an immutable bootstrap URL.
+        // A prefetch must cache the same isolation header as a worker request.
+        source: '/_next/static/chunks/turbopack-worker-:hash.js',
+        headers: [
+          { key: 'Cross-Origin-Embedder-Policy', value: 'credentialless' },
+        ],
+      },
+      {
+        source: '/trees-dev/streaming',
+        has: [
+          { type: 'query', key: 'engine', value: 'wasm' },
+          { type: 'query', key: 'bulk', value: '1' },
+        ],
+        headers: [
+          { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
+          { key: 'Cross-Origin-Embedder-Policy', value: 'credentialless' },
+        ],
+      },
+      {
         source: '/trees-dev',
         headers: [
           {

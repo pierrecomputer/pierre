@@ -16,6 +16,8 @@ Choose the entry points you need.
 - `@pierre/trees/ssr` — preload helpers for declarative-shadow-DOM SSR
 - `@pierre/trees/web-components` — custom-element registration side effect
 - `@pierre/trees/wasm` — optional WebAssembly store
+- `@pierre/trees/worker` — experimental compact listing builder for a dedicated
+  worker
 
 The tree renders inside a shadow root and keeps public state keyed by canonical
 path strings, not internal numeric IDs.
@@ -77,6 +79,25 @@ focus leaves the field. Escape or `tree.closeSearch()` ends the session. Use
 `labels.searchAriaLabel` for the input's accessible name and
 `labels.folderLoading` and `labels.folderLoadError` for folder status text.
 
+For an external search box, leave `search` off. Call
+`tree.setSearch(input.value || null)` on input. The model filters without moving
+focus to a built-in field. See
+[keyboard shortcuts](https://trees.software/docs#navigate-selection-focus-and-search-keyboard-shortcuts)
+for the built-in controls.
+
+Use `stickyFolders: true` to keep ancestor rows visible while scrolling. Expand
+the parents before selecting or scrolling to a nested file.
+[Reveal a file](https://trees.software/docs#navigate-selection-focus-and-search-reveal-a-selected-file)
+
+## Editing paths
+
+Use `tree.batch(operations)` to apply several edits. Removing a nonempty folder
+requires `{ recursive: true }`. A move to an occupied path throws by default.
+Choose `collision: 'skip'` to leave both paths intact or `'replace'` for a file
+or empty directory of the same kind. Observe all edits with
+`tree.onMutation('*', listener)` and inspect `event.events` for batches.
+[Examples and event fields](https://trees.software/docs#vanilla-api-editing-paths)
+
 ## Prepared input
 
 Prepare large or frequently reloaded path lists once, then pass the prepared
@@ -91,8 +112,10 @@ const preparedInput = preparePresortedFileTreeInput(paths);
 const tree = new FileTree({ preparedInput });
 ```
 
-Use `prepareFileTreeInput(paths)` for raw input. Use
-`preparePresortedFileTreeInput(paths)` when the final order is already known.
+Use `prepareFileTreeInput(paths)` for unsorted input.
+`preparePresortedFileTreeInput(paths)` trusts tree order without checking it. To
+check order on raw paths, pass `{ paths, presorted: true }`. This skips sorting
+and throws if the paths are out of order.
 
 Pass `rootOrder` to pin top-level names in the order listed. For example, this
 puts `src` above `docs` and keeps `app2.ts` before `app10.ts`.
@@ -132,10 +155,11 @@ const tree = new FileTree({
 ```
 
 The engine tries WebAssembly when building or resetting a tree from a nonempty
-presorted prepared input with the default sort and no pinned roots. It uses
-JavaScript for other inputs and when the runtime or Content Security Policy
-blocks WebAssembly. Compilation is lazy and the compiled module is reused. Each
-tree owns its store, and its mutations stay on that store until the next reset.
+presorted prepared input with the default sort, including trees with
+`rootOrder`. It uses JavaScript for other inputs and when the runtime or Content
+Security Policy blocks WebAssembly. Compilation is lazy and the compiled module
+is reused. Each tree owns its store, and its mutations stay on that store until
+the next reset.
 
 An empty tree that starts on JavaScript stays on JavaScript as paths stream in.
 Choosing Wasm does not start a worker. Inspect `data-file-tree-engine` on the
@@ -228,6 +252,69 @@ or `error`. Each result includes the number of paths committed by this run and
 the last committed path. Resume the same listing with `after: result.lastPath`
 and pass the estimate again if needed. Reset, move, removal and `cleanUp()` stop
 the stream. Reconcile conflicting edits before resuming.
+
+### Load a compact snapshot (experimental)
+
+Trees 1.5.0 introduced `@pierre/trees/worker`. See
+[the worker guide](https://trees.software/docs#load-a-tree-in-a-worker-experimental)
+for React and vanilla examples.
+
+Use `loadCompactPaths` when the server can supply one complete listing in
+default tree order. Start with a nonempty, fully loaded Wasm preview of at most
+8,192 nodes. Custom sorts, pinned root order and connected folder loaders are
+unsupported. The preview stays queryable during the build. The snapshot must
+contain its exact prefix. A successful load publishes one reset and preserves
+expansion, focus and selection. Invalid input leaves the preview intact.
+Structural edits cancel the load.
+
+```ts
+import { FileTree, preparePresortedFileTreeInput } from '@pierre/trees';
+import { wasmEngine } from '@pierre/trees/wasm';
+
+const tree = new FileTree({
+  engine: wasmEngine,
+  preparedInput: preparePresortedFileTreeInput(['src/a.ts']),
+});
+const run = tree.loadCompactPaths(
+  async function* () {
+    yield new TextEncoder().encode(' /src\n!.a.ts\n!.b.ts\n');
+  },
+  { version: 1, pathCount: 2, nodeCount: 3 }
+);
+const result = await run.done;
+if (result.status === 'error') throw result.error;
+```
+
+Each UTF-8 record contains the zero-based depth plus 32 as one ASCII byte, the
+kind (`/` for a parent, `+` for an empty directory, `.` for a file), the
+basename and LF. Emit each parent once before its descendants. Escape LF, lone
+surrogates and U+E000 as U+E000 followed by four lowercase hex digits for that
+UTF-16 code unit. Maximum depth is 94. Encoded paths must be shorter than 16 KiB
+excluding the final directory slash. Supply nonempty chunks up to 256 KiB each,
+totaling at most 128 MiB. `pathCount` counts files and empty directories.
+`nodeCount` also counts their parents, excludes the root and must be at most 4
+million. Verify any application-specific revision before ending the iterable.
+`result.committed` counts paths added beyond the preview.
+
+To build off-thread, supply `worker: { create, input }` in the options.
+`create()` must return a new, trusted module worker from the same Trees release.
+Its entry point sets `self.onmessage = compactWorker(readBytes)`, importing
+`compactWorker` from `@pierre/trees/worker`. The worker's `readBytes(input)`
+returns the same uncompressed listing as the ordinary source. The worker owns
+shared Wasm memory until the handoff. Subsequent viewport reads are synchronous.
+Without cross-origin isolation or shared memory, the ordinary source receives an
+abort signal and the Wasm builder yields on the calling thread. Worker data
+errors fail the load.
+
+`tree.findFirstFile(query, signal)` searches the Wasm model in tree order,
+including collapsed folders, without constructing the full path list. It returns
+a path or `null` and rejects on cancellation or structural edits.
+
+The demo's pre-hydration renderer is specific to the demo. If replacing your own
+interactive preview, restore selection with `restoreSelection(paths, anchor)`
+and call `render({ fileTreeContainer, preview: { scrollTop, hasFocus } })` on
+first mount. This keeps pointer targets active during scrolling. Set model focus
+before mounting and restore DOM focus if your preview owned it.
 
 ## Load folders on demand
 
@@ -324,26 +411,17 @@ export function HydratedTree() {
 }
 ```
 
-`preloadFileTree()` returns `FileTreeSsrPayload`:
-
-```ts
-{
-  id: string;
-  outerStart: string;
-  domOuterStart: string;
-  shadowHtml: string;
-  outerEnd: string;
-}
-```
-
-Use `${payload.outerStart}${payload.shadowHtml}${payload.outerEnd}` when the
-HTML parser will see the markup directly, such as a full server-rendered HTML
-response. Use `${payload.domOuterStart}${payload.shadowHtml}${payload.outerEnd}`
-when inserting the full container string through DOM APIs like `innerHTML` or
-`dangerouslySetInnerHTML`. Pass `{ id, shadowHtml }` to the React component as
-`preloadedData`.
+For vanilla SSR, import `serializeFileTreeSsrPayload` from `@pierre/trees/ssr`.
+Use `serializeFileTreeSsrPayload(preloadedData)` in an HTML response or
+`serializeFileTreeSsrPayload(preloadedData, 'dom')` for DOM insertion.
+[SSR and hydration](https://trees.software/docs#ssr)
 
 ## Styling
+
+Use `density: 'compact'` for 24px rows with tighter spacing. A numeric
+`density: 0.8` changes spacing and keeps the 30px default row height. Use
+`itemHeight` to set a different height.
+[Search CSS overrides](https://trees.software/docs#styling-and-theming-css-custom-property-families)
 
 The host element and shadow root read CSS variables such as:
 
@@ -441,6 +519,10 @@ dedicated right-side action lane. In button-capable modes, `buttonVisibility`
 defaults to `'when-needed'`; set it to `'always'` to show decorative per-row
 affordances while the tree still uses one floating trigger button and one
 slotted menu surface.
+
+When rendering a menu in a portal, put `data-file-tree-context-menu-root="true"`
+on the portaled menu so its clicks stay inside the menu. See
+[context menu integration](https://trees.software/docs#rename-drag-and-trigger-item-actions-add-a-context-menu-as-an-optional-command-surface).
 
 `renderRowDecoration` owns a flexible row lane. Built-in git status uses the
 next fixed lane, so custom decoration content, git status, and the context-menu

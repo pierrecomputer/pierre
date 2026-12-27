@@ -30,6 +30,7 @@ const config: UserConfig[] = defineConfig([
       alwaysBundle: [
         '@pierre/path-store',
         '@pierre/path-store-wat',
+        '@pierre/path-store-wat/shared',
         '@pierre/theming',
       ],
     },

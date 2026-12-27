@@ -19,6 +19,7 @@ import * as shapeTreeDataForFastRenderingConstants from '../docs/Guides/ShapeTre
 import * as showGitStatusAndRowAnnotationsConstants from '../docs/Guides/ShowGitStatusAndRowAnnotations/constants';
 import * as ssrGuideConstants from '../docs/Guides/SSR/constants';
 import * as styleAndThemeTheTreeConstants from '../docs/Guides/StyleAndThemeTheTree/constants';
+import * as workerLoadingConstants from '../docs/Guides/WorkerLoading/constants';
 import {
   OVERVIEW_INITIAL_EXPANDED_PATHS,
   OVERVIEW_OPTIONS,
@@ -84,6 +85,10 @@ const GUIDE_SECTIONS: readonly DocsSection[] = [
     constants: handleLargeTreesEfficientlyConstants,
   },
   {
+    filePath: '(trees)/docs/Guides/WorkerLoading/content.mdx',
+    constants: workerLoadingConstants,
+  },
+  {
     filePath: '(trees)/docs/Guides/SSR/content.mdx',
     constants: ssrGuideConstants,
   },
@@ -124,7 +129,7 @@ export default function TreesDocsPage() {
   return (
     <div className="mx-auto min-h-screen max-w-5xl px-5 xl:max-w-[80rem]">
       <DocsLayout>
-        <div className="min-w-0 space-y-10">
+        <div className="min-w-0 space-y-10 [&_td]:wrap-anywhere">
           <HeadingAnchors />
           <OverviewSection />
           <BuildWithAgentsSection />

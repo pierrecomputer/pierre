@@ -2,14 +2,12 @@ import { docsCodeSnippet } from '@/lib/docsCodeSnippet';
 
 export const SHAPE_TREE_DATA_PREPARE_LOADER = docsCodeSnippet(
   'load-project-tree-input.ts',
-  `import { prepareFileTreeInput } from '@pierre/trees';
+  `import { prepareFileTreeInput } from '@pierre/trees/input';
 
 export async function loadProjectTreeInput(projectId: string) {
   const paths = await fetchProjectPaths(projectId);
 
-  return prepareFileTreeInput(paths, {
-    flattenEmptyDirectories: true,
-  });
+  return prepareFileTreeInput(paths);
 }`
 );
 
@@ -43,11 +41,22 @@ export function mountVanillaTree(
 }`
 );
 
-export const SHAPE_TREE_DATA_SMALL_PATHS = docsCodeSnippet(
-  'small-paths.ts',
-  `const fileTree = new FileTree({
-  paths: ['README.md', 'src/index.ts', 'src/components/Button.tsx'],
-});`
+export const SHAPE_TREE_DATA_PROJECT_EXPLORER = docsCodeSnippet(
+  'project-explorer.ts',
+  `import { FileTree } from '@pierre/trees';
+
+const fileTree = new FileTree({
+  paths: ['docs/intro.md', 'src/app10.ts', 'src/app2.ts', 'README.md'],
+  rootOrder: ['src', 'README.md'],
+  stickyFolders: true,
+  initialExpandedPaths: ['src/'],
+});
+
+const host = document.getElementById('project-tree');
+if (host) {
+  host.style.height = '320px';
+  fileTree.render({ fileTreeContainer: host });
+}`
 );
 
 export const SHAPE_TREE_DATA_PRESORTED = docsCodeSnippet(
@@ -55,8 +64,8 @@ export const SHAPE_TREE_DATA_PRESORTED = docsCodeSnippet(
   `import { preparePresortedFileTreeInput } from '@pierre/trees';
 
 const preparedInput = preparePresortedFileTreeInput([
-  'README.md',
-  'src/index.ts',
   'src/components/Button.tsx',
+  'src/index.ts',
+  'README.md',
 ]);`
 );

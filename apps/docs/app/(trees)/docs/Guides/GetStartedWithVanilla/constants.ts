@@ -32,16 +32,17 @@ export const VANILLA_QUICKSTART_IMPERATIVE_USAGE = docsCodeSnippet(
   'imperative-usage.ts',
   `const fileTree = new FileTree({
   paths: ['README.md', 'src/index.ts', 'src/components/Button.tsx'],
+  initialExpandedPaths: ['src/'],
   search: true,
 });
 
+container.style.height = '320px';
 fileTree.render({ fileTreeContainer: container });
 fileTree.focusPath('src/index.ts');
-fileTree.openSearch('button');
+const focusedPath = fileTree.getFocusedPath(); // 'src/index.ts'
 
-const selectedPaths = fileTree.getSelectedPaths();
+fileTree.openSearch('button');
 const matchingPaths = fileTree.getSearchMatchingPaths();
-const focusedPath = fileTree.getFocusedPath();
-const buttonItem = fileTree.getItem('src/components/Button.tsx');
-buttonItem?.select();`
+fileTree.getItem('src/components/Button.tsx')?.select();
+const selectedPaths = fileTree.getSelectedPaths();`
 );

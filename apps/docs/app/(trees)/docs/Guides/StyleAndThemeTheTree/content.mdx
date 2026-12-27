@@ -31,8 +31,8 @@ This approach keeps the normal fallback chain in place:
 2. `--trees-theme-*` variables from theme helpers
 3. library defaults
 
-For the token families behind those variables, read
-[Styling and theming](#styling-and-theming).
+[Search all CSS overrides](#styling-and-theming-css-custom-property-families) by
+name or effect.
 
 #### Match an editor palette with `themeToTreeStyles(...)`
 
@@ -47,20 +47,19 @@ colors, and Git-status colors. You do not rebuild the theme system by hand.
 
 #### Set density with `density`
 
-Pass `density` to `useFileTree`, `preloadFileTree`, or the vanilla `FileTree`
-constructor. This option sets row height and spacing together. The keyword form
-(`'compact'`, `'default'`, `'relaxed'`) sets both values at once. The numeric
-form keeps the default row height and sets a custom spacing factor. Every
-runtime paints `--trees-item-height` and `--trees-density-override` onto the
-host from the resolved density. The runtimes are vanilla CSR, vanilla SSR, React
-CSR, and React SSR. This step keeps the virtualized row height and the painted
-row height aligned. Caller-set inline values on the host still win. So you can
-override either variable directly for a one-off. Set `itemHeight` only when you
-need a row height that does not match a preset.
+Choose a preset for both height and spacing, or use a number for spacing alone.
+`itemHeight` always overrides the height in pixels.
 
-The keyword presets are exported as `FILE_TREE_DENSITY_PRESETS`. So SSR helpers
-such as `initialVisibleRowCount` can divide by the preset row height. They do
-not hard-code it.
+| `density`   | Row height | Spacing factor |
+| ----------- | ---------- | -------------- |
+| `'compact'` | 24px       | 0.8            |
+| `'default'` | 30px       | 1              |
+| `'relaxed'` | 36px       | 1.2            |
+| `0.8`       | 30px       | 0.8            |
+
+Read preset values from `FILE_TREE_DENSITY_PRESETS`. React, vanilla and SSR set
+`--trees-item-height` and `--trees-density-override` on the host. Set row height
+through the model to keep measured and painted rows aligned.
 
 #### Choose the right styling layer
 

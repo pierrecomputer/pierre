@@ -8,6 +8,7 @@ const config: UserConfig[] = defineConfig([
     entry: [
       'lib/index.ts',
       'lib/workerd.ts',
+      'lib/shared.ts',
       'lib/store.ts',
       'lib/engine.ts',
       'lib/events.ts',

@@ -47,7 +47,7 @@ export function SearchableTree({ paths }: { paths: readonly string[] }) {
   const { model } = useFileTree({
     paths,
     fileTreeSearchMode: 'hide-non-matches',
-    search: true,
+    search: false,
   });
   const selectedPaths = useFileTreeSelection(model);
   const search = useFileTreeSearch(model);
@@ -56,11 +56,15 @@ export function SearchableTree({ paths }: { paths: readonly string[] }) {
     <div className="space-y-3">
       <input
         value={search.value}
-        onChange={(event) => search.setValue(event.target.value)}
+        onChange={(event) => search.setValue(event.target.value || null)}
+        aria-label="Search files"
         placeholder="Search files"
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') search.close();
+        }}
       />
       <p>{selectedPaths.length} item(s) selected.</p>
-      <FileTree model={model} className="rounded-lg border" />
+      <FileTree model={model} style={{ height: 320 }} />
     </div>
   );
 }`

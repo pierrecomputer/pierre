@@ -8,7 +8,8 @@ import { initializeWasm, WasmUnavailableError } from './engine';
 import { PathStore } from './store';
 
 export type StoreFactory = (
-  options: PathStoreConstructorOptions
+  options: PathStoreConstructorOptions,
+  rootOrder?: readonly string[]
 ) => PathStore | null;
 
 // Tables use 32-bit byte offsets with several columns per node and room
@@ -37,7 +38,7 @@ export function createStoreFactory(
   loadModule: () => WebAssembly.Module | null
 ): StoreFactory {
   let compiledModule: WebAssembly.Module | null | undefined;
-  return (options) => {
+  return (options, rootOrder) => {
     if (compiledModule === null || !canUseWasm(options)) {
       return null;
     }
@@ -58,7 +59,7 @@ export function createStoreFactory(
       }
       return compiledModule === null
         ? null
-        : new PathStore({ ...options, module: compiledModule });
+        : new PathStore({ ...options, module: compiledModule }, rootOrder);
     } catch (error) {
       if (!(error instanceof WasmUnavailableError)) {
         throw error;

@@ -19,9 +19,9 @@ bundle, enable the
 
 #### Adjust color mode before you remap icons
 
-Built-in sets use semantic icon colors by default. Turn the colors off before
-you use a sprite sheet. Do this when the product needs a quieter or monochrome
-look.
+Use `colored: false` for monochrome file icons. The default `complete` set uses
+semantic colors. You can also
+[override individual colors](#styling-and-theming-css-custom-property-families).
 
 <DocsCodeExample {...ICONS_COLORED_OFF} />
 
@@ -65,5 +65,5 @@ set.
 
 <DocsCodeExample {...ICONS_SPRITE_SHEET} />
 
-Keep the contract simple. Provide `<symbol>` definitions. Then point remap rules
-at those symbols. Do not make sprite sheets the default docs path.
+Use the symbol's `id` in your rules. Trees inserts the sprite sheet into the
+shadow root. Supply trusted SVG and include each custom symbol you use.

@@ -36,6 +36,7 @@ tasks:
       - 'lib/**/*'
       - 'src/**/*'
       - 'test/**/*'
+      - 'benchmark/worker/**/*'
       - 'scripts/build.ts'
       - 'package.json'
       - 'tsconfig.json'
@@ -71,6 +72,12 @@ tasks:
       'bun build ./benchmark/bytes.ts --target=node
       --outfile=./dist/bytes.node.mjs >/dev/null && node --expose-gc
       ./dist/bytes.node.mjs'
+    options:
+      cache: false
+      runInCI: 'always'
+
+  bench-worker:
+    command: 'bun ./benchmark/worker/run.ts'
     options:
       cache: false
       runInCI: 'always'

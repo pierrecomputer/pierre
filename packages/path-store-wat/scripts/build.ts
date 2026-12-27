@@ -5,6 +5,7 @@ import {
   flattenWat,
   optimizeWasm as optimize,
   resolveConsts,
+  wasmToText,
   wat2wasm,
   wrapCompoundNegations,
 } from '@pierre/wat-tools';
@@ -61,6 +62,47 @@ export function transformWat(
   return { code, enumMap, imports: flattened.imports };
 }
 
+// The worker and owner instantiate the very same module. Export all mutable
+// state to the reserved [1088,2048) bytes when relinquishing the heap.
+// Keep this separate so ordinary stores still work without Wasm threads.
+export function handoffEngine(code: string): Uint8Array {
+  const globals = Array.from(
+    code.matchAll(/\(global (\$\w+) \(mut i32\)/g),
+    (match) => match[1]
+  );
+  if (
+    globals.length === 0 ||
+    globals.length * 4 > 960 ||
+    globals.length !== code.match(/\(mut /g)?.length
+  )
+    throw new Error('Check shared path store control block');
+  const save = globals.map(
+    (name, index) =>
+      `(i32.store (i32.const ${1088 + index * 4}) (global.get ${name}))`
+  );
+  const restore = globals.map(
+    (name, index) =>
+      `(global.set ${name} (i32.load (i32.const ${1088 + index * 4})))`
+  );
+  const builder =
+    code.trimEnd().slice(0, -1) +
+    `(func (export "releaseHeap") (result i32) ${save.join(' ')} (global.get $heapTop))
+    (func (export "acquireHeap") ${restore.join(' ')}))`;
+  return optimizeWasm(wat2wasm('builder.wat', builder));
+}
+
+// Import the owner's heap after optimization. The private version is
+// also useful for comparing shared and copied handoffs in the benchmark.
+export function sharedEngine(optimized: Uint8Array): Uint8Array {
+  const shared = wasmToText(optimized)
+    .replace(/\(memory \(;0;\) 4\)/, '')
+    .replace(
+      '(module',
+      '(module (import "env" "memory" (memory 4 32767 shared))'
+    );
+  return wat2wasm('shared.wat', shared, true);
+}
+
 if (import.meta.main) {
   const start = performance.now();
   const moduleUrl = import.meta.url;
@@ -72,6 +114,11 @@ if (import.meta.main) {
   writeFileSync(
     new URL('../dist/path-store.wasm.mjs', moduleUrl),
     `export default "${Buffer.from(wasmBytes).toString('base64')}";\n`,
+    'utf-8'
+  );
+  writeFileSync(
+    new URL('../dist/path-store.wasm.shared.wasm.mjs', moduleUrl),
+    `export default "${Buffer.from(sharedEngine(handoffEngine(code))).toString('base64')}";\n`,
     'utf-8'
   );
   console.log(

@@ -690,14 +690,23 @@ export function checkDataSegments(
   }
 }
 
-export function wat2wasm(filename: string, text: string): Uint8Array {
+export function wat2wasm(
+  filename: string,
+  text: string,
+  threads = false
+): Uint8Array {
   const wasmModule = parseWat(filename, text, {
     bulk_memory: true,
     simd: true,
+    threads,
   });
   try {
-    wasmModule.validate();
-    return wasmModule.toBinary({}).buffer;
+    // WABT supports feature flags during validation but its declaration
+    // accepts no arguments. Validate shared modules with the runtime instead.
+    if (!threads) wasmModule.validate();
+    const bytes = wasmModule.toBinary({}).buffer;
+    if (threads) new WebAssembly.Module(bytes);
+    return bytes;
   } finally {
     wasmModule.destroy();
   }

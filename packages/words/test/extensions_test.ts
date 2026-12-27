@@ -453,6 +453,17 @@ void test('math font switches and bold text', () => {
     svg('\\texttt{\\textbf{x}}'),
     /font-weight="bold"[^>]*font-family="monospace"/
   );
+  // \texttt advances every character (including spaces) by 0.6em to match `monospace`
+  const width = (tex: string) => /width="([^"]*)"/.exec(svg(tex))![1];
+  assert.equal(width('\\texttt{a}'), '0.6em');
+  assert.equal(width('\\texttt{a b}'), '1.8em');
+  const plusX = Number(
+    /<text x="(\d+)"[^>]*>\+<\/text>/.exec(svg('\\texttt{angular.z} + x'))![1]
+  );
+  assert.ok(
+    plusX > 9 * 600,
+    `expected '+' after 9 monospace glyphs, got x=${plusX}`
+  );
 });
 
 void test('math arrows, braces and accents of KaTeX', () => {

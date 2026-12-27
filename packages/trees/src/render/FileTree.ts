@@ -33,6 +33,8 @@ import type {
   FileTreeChildLoad,
   FileTreeChildLoader,
   FileTreeChildPage,
+  FileTreeCompactOptions,
+  FileTreeCompactSource,
   FileTreeCompositionOptions,
   FileTreeDirectoryLoadState,
   FileTreeGitStatusPatch,
@@ -339,6 +341,14 @@ export class FileTree
     return this.#controller.getVisibleRows(start, end);
   }
 
+  /** Experimental Wasm-only lookup in canonical order, including hidden files. */
+  public findFirstFile(
+    query: string,
+    signal: AbortSignal
+  ): Promise<string | null> {
+    return this.#controller.findFirstFile(query, signal);
+  }
+
   #reservedStream?: { run: FileTreePathStream; rows: number };
 
   // Reserve only viewport space. Item, selection and keyboard APIs continue
@@ -354,10 +364,28 @@ export class FileTree
     source: FileTreePathSource,
     options?: FileTreePathStreamOptions
   ): FileTreePathStream {
-    const rows = options?.estimatedVisibleRowCount;
+    return this.#startReservedStream(options?.estimatedVisibleRowCount, () =>
+      this.#controller.streamPaths(source, options)
+    );
+  }
+
+  /** Stage a full compact listing behind a Wasm preview. Structural edits cancel the load. */
+  public loadCompactPaths(
+    source: FileTreeCompactSource,
+    options: FileTreeCompactOptions
+  ): FileTreePathStream {
+    return this.#startReservedStream(options.estimatedVisibleRowCount, () =>
+      this.#controller.loadCompactPaths(source, options)
+    );
+  }
+
+  #startReservedStream(
+    rows: number | undefined,
+    start: () => FileTreePathStream
+  ): FileTreePathStream {
     if (rows != null && (!Number.isSafeInteger(rows) || rows < 0))
       throw new RangeError('Expected a non-negative visible row count');
-    const run = this.#controller.streamPaths(source, options);
+    const run = start();
     if (rows != null) {
       this.#reservedStream = { run, rows };
       this.#refreshStreamView();
@@ -406,6 +434,15 @@ export class FileTree
   /** Restore known directory states without echoing individual toggles. */
   public setExpandedPaths(paths: readonly string[]): void {
     this.#controller.setExpandedPaths(paths);
+  }
+
+  /** Restore a preview selection and its shift-click anchor in one update.
+   * Missing paths are ignored, for example after a failed stream. */
+  public restoreSelection(
+    paths: readonly string[],
+    anchor: string | null
+  ): void {
+    this.#controller.restoreSelection(paths, anchor);
   }
 
   public getSelectedPaths(): readonly string[] {
@@ -665,14 +702,23 @@ export class FileTree
   public render({
     containerWrapper,
     fileTreeContainer,
+    preview,
   }: FileTreeRenderProps): void {
+    if (
+      preview != null &&
+      (!Number.isFinite(preview.scrollTop) || preview.scrollTop < 0)
+    )
+      throw new RangeError('Expected a non-negative preview scroll offset');
     const host = this.#prepareHost(
       fileTreeContainer ?? this.#fileTreeContainer,
       containerWrapper
     );
     const wrapper = this.#getOrCreateWrapper(host);
     this.#syncHeaderSlotContent();
-    renderFileTreeRoot(wrapper, this.#getViewProps());
+    renderFileTreeRoot(wrapper, {
+      ...this.#getViewProps(),
+      preview,
+    });
   }
 
   #getInitialViewOptions() {

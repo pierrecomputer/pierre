@@ -21,7 +21,7 @@ import {
   resolveDraggedPathsForStart,
 } from './dragAndDrop';
 import { resolveFileTreeEngine } from './engine';
-import type { FileTreeEngineImpl, FileTreeStore } from './engine';
+import type { FileTreeEngineImpl, FileTreeStore, RootOrder } from './engine';
 import { ExpandLoader } from './expandLoader';
 import { resolveFileTreeInput } from './inputResolution';
 import type {
@@ -41,12 +41,14 @@ import {
   isCanonicalDirectoryPath,
   toLowerCaseSearchPath,
 } from './pathHelpers';
-import { startPathStream } from './pathStream';
+import { compactBuilder, compactChunks, startPathStream } from './pathStream';
 import type {
   FileTreeBatchOperation,
   FileTreeChildLoad,
   FileTreeChildLoader,
   FileTreeChildPage,
+  FileTreeCompactOptions,
+  FileTreeCompactSource,
   FileTreeControllerOptions,
   FileTreeDirectoryHandle,
   FileTreeDirectoryLoadState,
@@ -63,6 +65,7 @@ import type {
   FileTreePathSource,
   FileTreePathStream,
   FileTreePathStreamOptions,
+  FileTreePathStreamResult,
   FileTreeRemoveOptions,
   FileTreeRenameEvent,
   FileTreeRenamingConfig,
@@ -173,11 +176,12 @@ export class FileTreeController
       this.#isExpandedForLoad(path)
   );
   #pathStream: FileTreePathStream | null = null;
+  #stagingCompact = false;
   #publishingStreamPage = false;
   #streamBudget?: StreamScrollBudget;
   #expandLoader: ExpandLoader | null = null;
   readonly #engine: FileTreeEngineImpl;
-  readonly #compareRootNames?: (left: string, right: string) => number;
+  readonly #rootOrder?: RootOrder;
   readonly #listeners = new Set<FileTreeControllerListener>();
   readonly #mutationListeners: MutationListenerByType = new Map();
   #dragAndDropConfig: FileTreeDragAndDropConfig | null = null;
@@ -191,6 +195,7 @@ export class FileTreeController
   #itemHandles = new Map<string, FileTreeItemHandle>();
   #knownDirectoryPaths: readonly string[] | null = null;
   #knownDirectoryPathsLowerCase: readonly string[] | null = null;
+  #pathRevision = 0;
   #listedPaths: readonly string[] | null = null;
   #listedPathsLowerCase: readonly string[] | null = null;
   #onRename: ((event: FileTreeRenameEvent) => void) | undefined;
@@ -258,10 +263,13 @@ export class FileTreeController
       for (const name of rootOrder) {
         if (!ranks.has(name)) ranks.set(name, ranks.size);
       }
-      this.#compareRootNames = (left, right) =>
-        (ranks.get(left) ?? ranks.size) - (ranks.get(right) ?? ranks.size);
+      this.#rootOrder = {
+        names: [...ranks.keys()],
+        compare: (left, right) =>
+          (ranks.get(left) ?? ranks.size) - (ranks.get(right) ?? ranks.size),
+      };
     }
-    this.#engine = resolveFileTreeEngine(engine, this.#compareRootNames);
+    this.#engine = resolveFileTreeEngine(engine);
     if (dragAndDrop != null && dragAndDrop !== false) {
       this.#dragAndDropConfig = dragAndDrop === true ? {} : dragAndDrop;
     }
@@ -483,6 +491,31 @@ export class FileTreeController
     );
   }
 
+  // A staged scan may yield to expansion and viewport reads, but a
+  // structural edit or replacement invalidates its child-list cursors.
+  public async findFirstFile(
+    query: string,
+    signal: AbortSignal
+  ): Promise<string | null> {
+    const revision = this.#pathRevision;
+    const check = () => {
+      signal.throwIfAborted();
+      if (this.#unsubscribe == null || revision !== this.#pathRevision)
+        throw new Error('Tree changed during file lookup');
+    };
+    check();
+    const needle = normalizeSearchQuery(query);
+    if (needle === '') return null;
+    if (this.#store.findFirstFile == null)
+      throw new Error('File lookup requires Wasm');
+    const result = await this.#store.findFirstFile(needle, async () => {
+      await this.#readyCommits.wait(signal);
+      check();
+    });
+    check();
+    return result;
+  }
+
   public streamPaths(
     source: FileTreePathSource,
     options?: FileTreePathStreamOptions
@@ -523,11 +556,92 @@ export class FileTreeController
     return stream;
   }
 
+  // The replacement is isolated from live preview edits. Only a stream
+  // that still owns the preview can publish, in one synchronous reset.
+  public loadCompactPaths(
+    source: FileTreeCompactSource,
+    options: FileTreeCompactOptions
+  ): FileTreePathStream {
+    if (this.#unsubscribe == null) throw new Error('FileTree is not active');
+    if (this.#pathStream != null)
+      throw new Error('A path stream is already active');
+    const current = this.#store;
+    const stage = current.stageCompact?.bind(current);
+    if (this.#expandLoader != null)
+      throw new Error('Disconnect the folder loader before a compact load');
+    const manifest = { ...options };
+    const abort = new AbortController();
+    const { signal } = abort;
+    const release = () => {
+      if (this.#pathStream !== run) return;
+      this.#pathStream = null;
+      this.#stagingCompact = false;
+    };
+    const done = Promise.resolve().then(
+      async (): Promise<FileTreePathStreamResult> => {
+        let committed = 0;
+        let lastPath: string | undefined;
+        try {
+          signal.throwIfAborted();
+          if (stage == null)
+            throw new Error('Compact load requires a Wasm preview');
+          const staged = await stage(
+            compactChunks(source, signal),
+            manifest,
+            this.#baseOptions,
+            async () => {
+              await this.#readyCommits.wait(signal);
+              signal.throwIfAborted();
+            },
+            compactBuilder(manifest.worker, signal)
+          );
+          signal.throwIfAborted();
+          // Read expansion now, including hidden descendants and the state
+          // that an active search would restore. New folders keep their default.
+          for (const path of this.#getAllKnownDirectoryPaths()) {
+            const expanded = this.#searchValue
+              ? this.#searchPreviousExpandedPaths.has(path)
+              : current.isExpanded(path);
+            if (expanded !== staged.store.isExpanded(path)) {
+              if (expanded) staged.store.expand(path);
+              else staged.store.collapse(path);
+            }
+          }
+          release();
+          lastPath = staged.lastPath;
+          committed = manifest.pathCount - current.getPathCount();
+          this.#replaceStore(staged.store, manifest.pathCount, false);
+          return { status: 'complete', committed, lastPath };
+        } catch (error) {
+          if (signal.aborted)
+            return { status: 'cancelled', committed, lastPath };
+          release();
+          abort.abort();
+          return { status: 'error', error, committed, lastPath };
+        } finally {
+          release();
+        }
+      }
+    );
+    const run = {
+      done,
+      cancel: () => {
+        if (this.#pathStream !== run) return;
+        release();
+        abort.abort();
+      },
+    };
+    this.#stagingCompact = true;
+    this.#pathStream = run;
+    return run;
+  }
+
   public loadOnExpand(loader: FileTreeChildLoader): FileTreeLoadConnection {
     if (this.#unsubscribe == null)
       throw new Error('FileTree has been destroyed');
     if (this.#expandLoader != null)
       throw new Error('A child loader is already connected');
+    if (this.#stagingCompact) this.#pathStream?.cancel();
     const connection = new ExpandLoader(
       {
         store: () => this.#store,
@@ -880,6 +994,21 @@ export class FileTreeController
     this.#applySelection(
       nextSelectedPaths,
       this.#focusedPath ?? this.#selectionAnchorPath
+    );
+  }
+
+  public restoreSelection(
+    paths: readonly string[],
+    anchor: string | null
+  ): void {
+    const resolved: string[] = [];
+    for (const path of paths) {
+      const target = this.#resolveSelectionPath(path);
+      if (target != null) resolved.push(target);
+    }
+    this.#applySelection(
+      resolved,
+      anchor == null ? null : this.#resolveSelectionPath(anchor)
     );
   }
 
@@ -1433,8 +1562,6 @@ export class FileTreeController
     const options: FileTreeResetOptions = usingPreparedOnlyOverload
       ? (pathsOrOptions as FileTreeResetPreparedOptions)
       : maybeOptions;
-    const previousPathCount = this.#store.getPathCount();
-    const previousVisibleCount = this.#visibleCount;
     const resolvedInput = resolveFileTreeInput(
       { paths, preparedInput: options.preparedInput },
       'resetPaths',
@@ -1445,12 +1572,25 @@ export class FileTreeController
       resolvedInput.preparedInput,
       options.initialExpandedPaths
     );
+    for (const path of options.unloadedDirectories ?? [])
+      nextStore.markDirectoryUnloaded(path);
+    this.#replaceStore(
+      nextStore,
+      resolvedInput.pathCount,
+      options.preparedInput != null
+    );
+  }
+
+  #replaceStore(
+    nextStore: FileTreeStore,
+    pathCountAfter: number,
+    usedPreparedInput: boolean
+  ): void {
+    const previousPathCount = this.#store.getPathCount();
+    const previousVisibleCount = this.#visibleCount;
     const previousFocusedPath = this.#focusedPath;
     const previousSelectedPaths = this.getSelectedPaths();
     const previousSelectionAnchorPath = this.#selectionAnchorPath;
-
-    for (const path of options.unloadedDirectories ?? [])
-      nextStore.markDirectoryUnloaded(path);
     this.#unsubscribe?.();
     this.#unsubscribe = null;
     this.#pathStream?.cancel();
@@ -1500,10 +1640,10 @@ export class FileTreeController
     this.#emitMutation({
       canonicalChanged: true,
       operation: 'reset',
-      pathCountAfter: resolvedInput.pathCount,
+      pathCountAfter,
       pathCountBefore: previousPathCount,
       projectionChanged: true,
-      usedPreparedInput: options.preparedInput != null,
+      usedPreparedInput,
       visibleCountDelta: this.#visibleCount - previousVisibleCount,
     } satisfies FileTreeResetEvent);
   }
@@ -1528,7 +1668,7 @@ export class FileTreeController
       const root = slash < 0 ? row : row.slice(0, slash + 1);
       const candidate = { ...parseInputPath(root), depth: 1 };
       const priority =
-        this.#compareRootNames?.(candidate.basename, target.basename) ?? 0;
+        this.#rootOrder?.compare(candidate.basename, target.basename) ?? 0;
       const order = priority === 0 ? compare(candidate, target) : priority;
       if (order < 0) {
         previous = root;
@@ -1780,7 +1920,7 @@ export class FileTreeController
     // violate the input order checked by presorted, so reuse the known tree
     // order directly instead of sorting all paths again.
     const validationStore =
-      this.#compareRootNames == null
+      this.#rootOrder == null
         ? this.#createStore(currentPaths)
         : this.#createStore(
             undefined,
@@ -1794,14 +1934,17 @@ export class FileTreeController
     preparedInput?: FileTreePreparedInput,
     initialExpandedPathsOverride?: readonly string[]
   ): FileTreeStore {
-    return this.#engine.createStore({
-      ...this.#baseOptions,
-      paths,
-      preparedInput,
-      ...(initialExpandedPathsOverride !== undefined
-        ? { initialExpandedPaths: initialExpandedPathsOverride }
-        : {}),
-    });
+    return this.#engine.createStore(
+      {
+        ...this.#baseOptions,
+        paths,
+        preparedInput,
+        ...(initialExpandedPathsOverride !== undefined
+          ? { initialExpandedPaths: initialExpandedPathsOverride }
+          : {}),
+      },
+      this.#rootOrder
+    );
   }
 
   #getListedPaths(): readonly string[] {
@@ -1850,6 +1993,7 @@ export class FileTreeController
   }
 
   #invalidateKnownPathCaches(): void {
+    this.#pathRevision++;
     this.#knownDirectoryPaths = null;
     this.#knownDirectoryPathsLowerCase = null;
     this.#listedPaths = null;
@@ -2509,7 +2653,13 @@ export class FileTreeController
           event.events.some(
             (edit) => edit.operation === 'remove' || edit.operation === 'move'
           ));
-      if (remapPaths) this.#pathStream?.cancel();
+      if (
+        remapPaths ||
+        (this.#stagingCompact &&
+          event.operation !== 'expand' &&
+          event.operation !== 'collapse')
+      )
+        this.#pathStream?.cancel();
       this.#expandLoader?.changed(storeEvent);
       if (isLoadTransition(event)) {
         this.#childLoads.invalidate(this.#store, event);

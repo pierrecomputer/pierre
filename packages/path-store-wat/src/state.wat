@@ -260,13 +260,19 @@
   ;; double as accumulators. Chunk sums are built for wide directories and
   ;; for the root, as initializeOpenVisibleCounts does.
   (func $initCounts
-    (local $n i32) (local $i i32) (local $d i32) (local $parent i32) (local $vis i32) (local $sub i32)
+    (call $countRange (i32.const 1) (call $len (i32.const $A.parent))))
+
+  ;; Staged loads visit [start, n) ranges from highest ID to lowest.
+  ;; Clear totals only once and finalize the root after the last range.
+  (func $countRange (export "countRange") (param $start i32) (param $n i32)
+    (local $i i32) (local $d i32) (local $parent i32) (local $vis i32) (local $sub i32)
     (local $metaBase i32) (local $parentBase i32) (local $dirBase i32) (local $subBase i32) (local $visBase i32)
     (local $totSubBase i32) (local $totVisBase i32) (local $m i32) (local $o i32) (local $pd i32)
-    (local.set $n (call $len (i32.const $A.parent)))
     (local.set $d (call $len (i32.const $A.dNode)))
-    (memory.fill (call $base (i32.const $A.dTotalSubtree)) (i32.const 0) (i32.shl (local.get $d) (i32.const 2)))
-    (memory.fill (call $base (i32.const $A.dTotalVisible)) (i32.const 0) (i32.shl (local.get $d) (i32.const 2)))
+    (if (i32.eq (local.get $n) (call $len (i32.const $A.parent)))
+      (then
+        (memory.fill (call $base (i32.const $A.dTotalSubtree)) (i32.const 0) (i32.shl (local.get $d) (i32.const 2)))
+        (memory.fill (call $base (i32.const $A.dTotalVisible)) (i32.const 0) (i32.shl (local.get $d) (i32.const 2)))))
     (local.set $metaBase (call $base (i32.const $A.meta)))
     (local.set $parentBase (call $base (i32.const $A.parent)))
     (local.set $dirBase (call $base (i32.const $A.dir)))
@@ -277,7 +283,7 @@
     (local.set $i (i32.sub (local.get $n) (i32.const 1)))
     (block $done
       (loop $each
-        (br_if $done (i32.eqz (local.get $i)))
+        (br_if $done (i32.lt_u (local.get $i) (local.get $start)))
         (local.set $o (i32.shl (local.get $i) (i32.const 2)))
         (local.set $m (i32.load (i32.add (local.get $metaBase) (local.get $o))))
         (if (i32.and (local.get $m) (i32.const $F.removed))
@@ -306,6 +312,7 @@
           (i32.add (i32.load (i32.add (local.get $totVisBase) (local.get $pd))) (local.get $vis)))
         (local.set $i (i32.sub (local.get $i) (i32.const 1)))
         (br $each)))
+    (if (i32.ne (local.get $start) (i32.const 1)) (then (return)))
     ;; root
     (local.set $d (call $dirOf (i32.const 0)))
     (call $set (i32.const $A.subtree) (i32.const 0) (i32.add (call $get (i32.const $A.dTotalSubtree) (local.get $d)) (i32.const 1)))

@@ -1,7 +1,9 @@
 import { comparePreparedPaths, parseInputPath } from '@pierre/path-store';
 
-import type { FileTreeStore } from './engine';
+import type { CompactBuilder, CompactHeap, FileTreeStore } from './engine';
 import type {
+  FileTreeCompactOptions,
+  FileTreeCompactSource,
   FileTreePathSource,
   FileTreePathStream,
   FileTreePathStreamResult,
@@ -56,21 +58,44 @@ function publish(store: FileTreeStore, paths: string[], after?: string): void {
 
 // Cancellation must also settle when next() never resolves. Remove the
 // abort listener after every pull instead of retaining one per source chunk.
-async function pull(
-  iterator: AsyncIterator<readonly string[]>,
-  signal: AbortSignal
-) {
+async function pull<T>(iterator: AsyncIterator<T>, signal: AbortSignal) {
   let stop!: () => void;
   try {
-    return await new Promise<IteratorResult<readonly string[]>>(
-      (resolve, reject) => {
-        stop = () => resolve({ done: true, value: undefined });
-        signal.addEventListener('abort', stop, { once: true });
-        void Promise.resolve(iterator.next()).then(resolve, reject);
-      }
-    );
+    return await new Promise<IteratorResult<T>>((resolve, reject) => {
+      stop = () => resolve({ done: true, value: undefined });
+      signal.addEventListener('abort', stop, { once: true });
+      void Promise.resolve(iterator.next()).then(resolve, reject);
+    });
   } finally {
     signal.removeEventListener('abort', stop);
+  }
+}
+
+// Cancel a blocked producer without waiting for next() or return(). The
+// caller aborts the source signal on failure so a worker can release a pull.
+export async function* compactChunks(
+  source: FileTreeCompactSource,
+  signal: AbortSignal
+): AsyncGenerator<Uint8Array> {
+  signal.throwIfAborted();
+  const iterator = source({ signal })[Symbol.asyncIterator]();
+  let complete = false;
+  try {
+    for (;;) {
+      signal.throwIfAborted();
+      const item = await pull(iterator, signal);
+      signal.throwIfAborted();
+      if (item == null || item.done === true) {
+        complete = true;
+        return;
+      }
+      yield item.value;
+    }
+  } finally {
+    if (!complete)
+      void Promise.resolve()
+        .then(() => iterator.return?.())
+        .catch(() => {});
   }
 }
 
@@ -147,5 +172,61 @@ export function startPathStream(
       release();
       abort.abort();
     },
+  };
+}
+
+// A worker is dedicated to one build. Terminate it before reading the
+// result so there can never be concurrent writers to the shared heap.
+export function compactBuilder(
+  workerOptions: FileTreeCompactOptions['worker'],
+  signal: AbortSignal
+): CompactBuilder | undefined {
+  if (
+    workerOptions == null ||
+    !globalThis.crossOriginIsolated ||
+    typeof SharedArrayBuffer === 'undefined'
+  )
+    return;
+  return async (request: unknown) => {
+    signal.throwIfAborted();
+    let worker: Worker;
+    try {
+      worker = workerOptions.create();
+    } catch (error) {
+      // Some browsers reject a blocked bootstrap in the constructor.
+      if (error instanceof DOMException && error.name === 'SecurityError')
+        return null;
+      throw error;
+    }
+    let stop!: () => void;
+    try {
+      signal.throwIfAborted();
+      return await new Promise<CompactHeap | null>((resolve, reject) => {
+        stop = () => reject(signal.reason);
+        signal.addEventListener('abort', stop, { once: true });
+        worker.onmessage = ({ data }) => {
+          if (typeof data === 'string') reject(new Error(data));
+          else if (
+            data === null ||
+            (data?.memory != null && data.module != null)
+          )
+            resolve(data);
+          else reject(new Error('Invalid compact worker result'));
+        };
+        worker.onerror = (event) => {
+          // A blocked worker script dispatches a plain Event before it can
+          // read the source. Use the ordinary builder in that case only.
+          if (event instanceof ErrorEvent)
+            reject(new Error(`Compact worker crashed: ${event.message}`));
+          else resolve(null);
+        };
+        worker.onmessageerror = () =>
+          reject(new Error('Could not receive the compact worker result'));
+        worker.postMessage({ request, input: workerOptions.input });
+      });
+    } finally {
+      worker.terminate();
+      signal.removeEventListener('abort', stop);
+    }
   };
 }
