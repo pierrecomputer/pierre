@@ -1,11 +1,15 @@
-import { expect, test } from 'bun:test';
+import { afterAll, beforeAll, expect, test } from 'bun:test';
 
 import { VirtualizedFileDiff } from '../src/components/VirtualizedFileDiff';
 import type { Virtualizer } from '../src/components/Virtualizer';
+import { disposeHighlighter } from '../src/highlighter/shared_highlighter';
 import type { FileDiffMetadata } from '../src/types';
 import { parseDiffFromFile } from '../src/utils/parseDiffFromFile';
-import { installDom } from './domHarness';
+import { installDom, preloadTestHighlighter } from './domHarness';
 import { createInitializedManager } from './workerPoolHarness';
+
+beforeAll(preloadTestHighlighter);
+afterAll(disposeHighlighter);
 
 class TestVirtualizedFileDiff extends VirtualizedFileDiff {
   getRenderedDiffForTest(): FileDiffMetadata | undefined {

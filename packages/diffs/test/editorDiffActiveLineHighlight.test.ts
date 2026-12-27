@@ -146,30 +146,21 @@ async function createDiffEditorFixture(
     forceRender: true,
   });
   editor.edit(fileDiff);
-  // The content rows are rendered synchronously by fileDiff.render() (the diff
-  // hunks renderer can produce rows from a cache or a plain-text fallback), but
-  // the editor's text document is only created later, inside the async
-  // initializeHighlighter().then(editor.__syncRenderView) callback in
-  // FileDiff.syncRenderViewToEditor(). Until that callback runs, setSelections
-  // throws "Text document is not initialized". So polling for rows alone can
-  // win the race before the document exists when the highlighter load is slow.
-  //
-  // __syncRenderView sets contentEditable = 'true' on the [data-content]
-  // element (editor.ts) in the same synchronous block that assigns
-  // this.#textDocument, and the first sync always takes both gates, so the
-  // content element becoming contenteditable is a direct, reliable proxy for
-  // "the text document is initialized and setSelections is safe". (jsdom does
-  // not reflect the contentEditable IDL property to the attribute, so read the
-  // property rather than matching a [contenteditable] selector.) Poll on that
-  // (with rows present) rather than on rows alone.
-  await waitFor(() => {
+  // Rows can paint before the editor initializes its document. In split
+  // mode only the additions column becomes editable. jsdom exposes that
+  // state on the property without reflecting it to an attribute.
+  const isReady = () => {
     const content =
-      container.shadowRoot?.querySelector<HTMLElement>('[data-content]');
+      findCodeColumns(container).additions?.querySelector<HTMLElement>(
+        '[data-content]'
+      );
     return (
       content?.contentEditable === 'true' &&
       content.querySelectorAll('[data-line]').length > 0
     );
-  });
+  };
+  await waitFor(isReady);
+  expect(isReady()).toBe(true);
 
   return {
     container,

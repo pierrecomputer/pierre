@@ -10,7 +10,7 @@ import { EditStateManager } from '../src/editor/EditStateManager';
 import { TextDocument } from '../src/editor/textDocument';
 import type { EditorChangeEvent, EditorViewState } from '../src/editor/types';
 import type { FileContents, LineAnnotation } from '../src/types';
-import { installDom, waitFor } from './domHarness';
+import { installDom, wait, waitFor } from './domHarness';
 import { createEditorInstance } from './editorTestUtils';
 
 afterAll(async () => {
@@ -1436,13 +1436,18 @@ describe('editor session lifecycle', () => {
       instance.render({ file: externalFile, fileContainer, forceRender: true });
       editor.edit(instance);
       await waitFor(() => attachCount === 1, { timeout: 4_000 });
+      expect(attachCount).toBe(1);
       replaceDocument(editor, 'first\n');
       editor.cleanUp('recycle');
       expect(events).toHaveLength(0);
       expect(instance.getWorkingFileForTest()?.contents).toBe('first\n');
 
       const finishResumed = editor.edit(instance);
-      await waitFor(() => attachCount === 2, { timeout: 4_000 });
+      // Resuming the same session keeps its document and doesn't fire a
+      // second onAttach on the next render frame.
+      await wait(0);
+      expect(attachCount).toBe(1);
+      expect(editor.getText()).toBe('first\n');
       replaceDocument(editor, 'first\nsecond\n');
       finishResumed();
 
