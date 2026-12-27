@@ -24,7 +24,13 @@ export function ensureFileTreeStyles(shadowRoot: ShadowRoot): void {
     }
     let adopted = false;
     try {
-      shadowRoot.adoptedStyleSheets = [sheet];
+      // Keep the other adopted sheets (from `setShadowStyle`), with the core
+      // sheet last like it's always been.
+      const core = sheet;
+      shadowRoot.adoptedStyleSheets = [
+        ...shadowRoot.adoptedStyleSheets.filter((other) => other !== core),
+        core,
+      ];
       adopted = true;
     } catch {
       // Some environments expose adoptedStyleSheets but disallow assignment.

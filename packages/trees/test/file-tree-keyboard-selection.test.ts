@@ -146,7 +146,7 @@ describe('file-tree keyboard and selection', () => {
       await flushDom();
 
       const guideStyle = shadowRoot?.querySelector(
-        '[data-file-tree-guide-style="true"]'
+        'style[data-file-tree-guide-style]'
       );
       const spacingItems = fileButton.querySelectorAll(
         '[data-item-section="spacing-item"]'

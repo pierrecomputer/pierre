@@ -11,6 +11,7 @@ import {
   prepareFileTreeShadowRoot,
 } from '../components/web-components';
 import {
+  FILE_TREE_GUIDE_STYLE_ATTRIBUTE,
   FILE_TREE_STYLE_ATTRIBUTE,
   FILE_TREE_TAG_NAME,
   FILE_TREE_UNSAFE_CSS_ATTRIBUTE,
@@ -75,6 +76,7 @@ import {
   wrapUnsafeCSS,
 } from '../utils/cssWrappers';
 import { resolveFileTreeLabels } from '../utils/fileTreeLabels';
+import { removeShadowStyle, setShadowStyle } from '../utils/shadowStyle';
 import { FileTreeView } from './FileTreeView';
 import {
   hydrateFileTreeRoot,
@@ -208,7 +210,8 @@ export class FileTree
   #icons: FileTreeOptions['icons'];
   #labels: FileTreeLabels;
   readonly #unsafeCSS: string | undefined;
-  #unsafeCSSStyle: HTMLStyleElement | undefined;
+  // Where unsafeCSS was last written, and what was written.
+  #unsafeCSSRoot: ShadowRoot | undefined;
   #appliedUnsafeCSS: string | undefined;
   #selectionVersion: number;
   #selectionSubscription: (() => void) | null = null;
@@ -883,36 +886,32 @@ export class FileTree
   }
 
   #syncUnsafeCSS(shadowRoot: ShadowRoot): void {
-    const existingUnsafeStyle = shadowRoot.querySelector(
-      `style[${FILE_TREE_UNSAFE_CSS_ATTRIBUTE}]`
-    );
-    if (
-      this.#unsafeCSSStyle == null &&
-      existingUnsafeStyle instanceof HTMLStyleElement
-    ) {
-      this.#unsafeCSSStyle = existingUnsafeStyle;
+    if (this.#unsafeCSSRoot != null && this.#unsafeCSSRoot !== shadowRoot) {
+      removeShadowStyle(this.#unsafeCSSRoot, FILE_TREE_UNSAFE_CSS_ATTRIBUTE);
+      this.#unsafeCSSRoot = undefined;
+      this.#appliedUnsafeCSS = undefined;
     }
 
     if (this.#unsafeCSS == null || this.#unsafeCSS === '') {
-      this.#unsafeCSSStyle?.remove();
-      this.#unsafeCSSStyle = undefined;
+      removeShadowStyle(shadowRoot, FILE_TREE_UNSAFE_CSS_ATTRIBUTE);
+      this.#unsafeCSSRoot = undefined;
       this.#appliedUnsafeCSS = undefined;
       return;
     }
 
     if (
-      this.#unsafeCSSStyle?.parentNode === shadowRoot &&
+      this.#unsafeCSSRoot === shadowRoot &&
       this.#appliedUnsafeCSS === this.#unsafeCSS
     ) {
       return;
     }
 
-    this.#unsafeCSSStyle ??= document.createElement('style');
-    this.#unsafeCSSStyle.setAttribute(FILE_TREE_UNSAFE_CSS_ATTRIBUTE, '');
-    if (this.#unsafeCSSStyle.parentNode !== shadowRoot) {
-      shadowRoot.appendChild(this.#unsafeCSSStyle);
-    }
-    this.#unsafeCSSStyle.textContent = wrapUnsafeCSS(this.#unsafeCSS);
+    setShadowStyle(
+      shadowRoot,
+      FILE_TREE_UNSAFE_CSS_ATTRIBUTE,
+      wrapUnsafeCSS(this.#unsafeCSS)
+    );
+    this.#unsafeCSSRoot = shadowRoot;
     this.#appliedUnsafeCSS = this.#unsafeCSS;
   }
 
@@ -1019,7 +1018,30 @@ export class FileTree
   }
 }
 
-export function preloadFileTree(options: FileTreeOptions): FileTreeSsrPayload {
+const HTML_ESCAPES: Record<string, string> = {
+  '&': '&amp;',
+  '"': '&quot;',
+  '<': '&lt;',
+};
+
+function escapeHtmlCharacter(character: string): string {
+  return HTML_ESCAPES[character] ?? character;
+}
+
+export interface PreloadFileTreeStyleOptions {
+  /**
+   * A CSP nonce to put on every `<style>` in the shadow root's markup, for
+   * pages that allow styles by nonce instead of `'unsafe-inline'`. Pass the
+   * current request's nonce. After hydration, the tree uses adopted
+   * stylesheets, which don't need it.
+   */
+  nonce?: string;
+}
+
+export function preloadFileTree(
+  options: FileTreeOptions,
+  { nonce }: PreloadFileTreeStyleOptions = {}
+): FileTreeSsrPayload {
   const {
     composition,
     density,
@@ -1067,13 +1089,23 @@ export function preloadFileTree(options: FileTreeOptions): FileTreeSsrPayload {
     normalizedIcons.colored && isColoredBuiltInIconSet(normalizedIcons.set)
       ? ' data-file-tree-colored-icons="true"'
       : '';
-  const wrappedCoreCss = escapeStyleTextForHtml(wrapCoreCSS(fileTreeStyles));
+  // Declarative shadow DOM can't carry adopted stylesheets, so the markup uses
+  // <style> elements, with the nonce if there is one.
+  const styleElement = (attribute: string, css: string): string =>
+    `<style ${attribute}${
+      nonce == null
+        ? ''
+        : ` nonce="${nonce.replace(/[&"<]/g, escapeHtmlCharacter)}"`
+    }>${escapeStyleTextForHtml(css)}</style>`;
+  const coreStyle = styleElement(
+    FILE_TREE_STYLE_ATTRIBUTE,
+    wrapCoreCSS(fileTreeStyles)
+  );
   const unsafeCssStyle =
     unsafeCSS == null || unsafeCSS === ''
       ? ''
-      : `<style ${FILE_TREE_UNSAFE_CSS_ATTRIBUTE}>${escapeStyleTextForHtml(
-          wrapUnsafeCSS(unsafeCSS)
-        )}</style>`;
+      : styleElement(FILE_TREE_UNSAFE_CSS_ATTRIBUTE, wrapUnsafeCSS(unsafeCSS));
+  let guideStyleText = '';
 
   const bodyHtml = renderToString(
     h(FileTreeView, {
@@ -1097,11 +1129,19 @@ export function preloadFileTree(options: FileTreeOptions): FileTreeSsrPayload {
       flattenedSegmentsTruncation,
       nameTruncationPriority,
       initialViewportHeight,
+      onServerGuideStyleText: (css) => {
+        guideStyleText = css;
+      },
     })
   );
   controller.destroy();
+  // The client finds this element and keeps it up to date (setShadowStyle).
+  const guideStyle =
+    guideStyleText === ''
+      ? ''
+      : styleElement(FILE_TREE_GUIDE_STYLE_ATTRIBUTE, guideStyleText);
 
-  const shadowHtml = `${getBuiltInSpriteSheet(normalizedIcons.set)}${customSpriteSheet}<style ${FILE_TREE_STYLE_ATTRIBUTE}>${wrappedCoreCss}</style>${unsafeCssStyle}<div data-file-tree-id="${resolvedId}" data-file-tree-virtualized-wrapper="true"${coloredIconsAttr}>${bodyHtml}</div>`;
+  const shadowHtml = `${getBuiltInSpriteSheet(normalizedIcons.set)}${customSpriteSheet}${coreStyle}${unsafeCssStyle}${guideStyle}<div data-file-tree-id="${resolvedId}" data-file-tree-virtualized-wrapper="true"${coloredIconsAttr}>${bodyHtml}</div>`;
   const headerSlotHtml = getHeaderSlotHtml(composition);
   // Inline the resolved density on the host so vanilla SSR consumers get the
   // same first paint as the React wrapper, where the model paints these vars

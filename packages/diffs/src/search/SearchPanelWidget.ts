@@ -1,4 +1,4 @@
-import { THEME_CSS_ATTRIBUTE } from '../constants';
+import { THEME_CSS_ATTRIBUTE, UNSAFE_CSS_ATTRIBUTE } from '../constants';
 import {
   resolveFindAgainShortcut,
   resolveSearchShortcut,
@@ -15,8 +15,8 @@ import {
   queueRender,
 } from '../managers/UniversalRenderingManager';
 import type { DiffsMessageKey } from '../types';
-import { createUnsafeCSSStyleNode } from '../utils/createUnsafeCSSStyleNode';
 import { wrapUnsafeCSS } from '../utils/cssWrappers';
+import { ShadowStyle } from '../utils/shadowStyle';
 import {
   type MatchRange,
   type SearchOptionDefaults,
@@ -27,6 +27,10 @@ import {
 } from './index';
 import searchPanelCSS from './SearchPanelWidget.css?inline';
 import { createSearchSession, type SearchSession } from './SearchSession';
+
+// Marks the panel's own CSS, like data-theme-css and data-unsafe-css do for the
+// theme and unsafe CSS.
+const SEARCH_PANEL_CSS_ATTRIBUTE = 'data-search-panel-css';
 
 export interface SearchResult<TMatch> {
   matches: TMatch[];
@@ -127,8 +131,9 @@ export class SearchPanelWidget<TMatch = MatchRange> {
   #controls: HTMLElement | null = null;
   #restoreFocus?: () => void;
   #params: SearchParams;
-  #themeStyle: HTMLStyleElement;
-  #unsafeStyle?: HTMLStyleElement;
+  #shadowRoot: ShadowRoot;
+  #themeStyle: ShadowStyle;
+  #unsafeStyle?: ShadowStyle;
   #initializeMatches: () => void;
   #mount?: () => void;
   #closed = false;
@@ -376,9 +381,19 @@ export class SearchPanelWidget<TMatch = MatchRange> {
     if (spriteElement instanceof SVGElement) {
       shadowRoot.appendChild(spriteElement);
     }
-    h('style', { textContent: searchPanelCSS }, shadowRoot);
-    this.#themeStyle = h('style', { textContent: themeCSS ?? '' }, shadowRoot);
-    this.#themeStyle.setAttribute(THEME_CSS_ATTRIBUTE, '');
+    this.#shadowRoot = shadowRoot;
+    ShadowStyle.upsert(
+      undefined,
+      shadowRoot,
+      SEARCH_PANEL_CSS_ATTRIBUTE,
+      searchPanelCSS
+    );
+    this.#themeStyle = ShadowStyle.upsert(
+      undefined,
+      shadowRoot,
+      THEME_CSS_ATTRIBUTE,
+      themeCSS ?? ''
+    );
     this.setUnsafeCSS(unsafeCSS);
 
     // An input or a mount callback may already have run the initial search.
@@ -487,10 +502,7 @@ export class SearchPanelWidget<TMatch = MatchRange> {
   }
 
   setThemeCSS(themeCSS: string | undefined): void {
-    const css = themeCSS ?? '';
-    if (this.#themeStyle.textContent !== css) {
-      this.#themeStyle.textContent = css;
-    }
+    this.#themeStyle.setText(themeCSS ?? '');
   }
 
   setUnsafeCSS(css: string | undefined): void {
@@ -499,11 +511,12 @@ export class SearchPanelWidget<TMatch = MatchRange> {
       this.#unsafeStyle = undefined;
       return;
     }
-    if (this.#unsafeStyle == null) {
-      this.#unsafeStyle = createUnsafeCSSStyleNode();
-      this.#themeStyle.after(this.#unsafeStyle);
-    }
-    this.#unsafeStyle.textContent = wrapUnsafeCSS(css);
+    this.#unsafeStyle = ShadowStyle.upsert(
+      this.#unsafeStyle,
+      this.#shadowRoot,
+      UNSAFE_CSS_ATTRIBUTE,
+      wrapUnsafeCSS(css)
+    );
   }
 
   hasQuery(): boolean {

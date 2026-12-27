@@ -27,9 +27,13 @@ import { getSingularPatch } from '../utils/getSingularPatch';
 import { parseDiffFromFile } from '../utils/parseDiffFromFile';
 import { parseMergeConflictDiffFromFile } from '../utils/parseMergeConflictDiffFromFile';
 import { shouldUseTokenTransformer } from '../utils/shouldUseTokenTransformer';
+import type { PreloadStyleOptions } from './preloadStyleOptions';
 import { renderHTML } from './renderHTML';
 
-interface PreloadDiffBaseOptions<LAnnotation, Caret> {
+interface PreloadDiffBaseOptions<
+  LAnnotation,
+  Caret,
+> extends PreloadStyleOptions {
   options?: FileDiffOptions<LAnnotation, Caret>;
   annotations?: DiffLineAnnotation<LAnnotation>[];
 }
@@ -52,6 +56,7 @@ export async function preloadDiffHTML<
   newFile,
   options,
   annotations,
+  nonce,
 }: PreloadDiffOptions<LAnnotation, Caret>): Promise<string> {
   const fileInput = getDiffFileInput({ oldFile, newFile }, 'preloadDiffHTML');
   if (fileDiff == null && fileInput != null) {
@@ -77,7 +82,8 @@ export async function preloadDiffHTML<
       await renderer.asyncRender(fileDiff),
       renderer,
       options?.unsafeCSS,
-      options?.themeType ?? 'system'
+      options?.themeType ?? 'system',
+      nonce
     )
   );
 }
@@ -86,6 +92,7 @@ export async function preloadUnresolvedFileHTML<LAnnotation = undefined>({
   file,
   options,
   annotations,
+  nonce,
 }: PreloadUnresolvedFileOptions<LAnnotation>): Promise<string> {
   const { fileDiff, actions, markerRows } = parseMergeConflictDiffFromFile(
     file,
@@ -103,12 +110,16 @@ export async function preloadUnresolvedFileHTML<LAnnotation = undefined>({
       await renderer.asyncRender(fileDiff),
       renderer,
       options?.unsafeCSS,
-      options?.themeType ?? 'system'
+      options?.themeType ?? 'system',
+      nonce
     )
   );
 }
 
-interface PreloadMultiFileDiffBaseOptions<LAnnotation, Caret> {
+interface PreloadMultiFileDiffBaseOptions<
+  LAnnotation,
+  Caret,
+> extends PreloadStyleOptions {
   options?: FileDiffOptions<LAnnotation, Caret>;
   annotations?: DiffLineAnnotation<LAnnotation>[];
 }
@@ -129,6 +140,7 @@ export async function preloadMultiFileDiff<
   newFile,
   options,
   annotations,
+  nonce,
 }: PreloadMultiFileDiffOptions<LAnnotation, Caret>): Promise<
   PreloadMultiFileDiffResult<LAnnotation, Caret>
 > {
@@ -149,11 +161,15 @@ export async function preloadMultiFileDiff<
       ...fileInput,
       options,
       annotations,
+      nonce,
     }),
   };
 }
 
-export interface PreloadFileDiffOptions<LAnnotation, Caret> {
+export interface PreloadFileDiffOptions<
+  LAnnotation,
+  Caret,
+> extends PreloadStyleOptions {
   fileDiff: FileDiffMetadata;
   options?: FileDiffOptions<LAnnotation, Caret>;
   annotations?: DiffLineAnnotation<LAnnotation>[];
@@ -173,6 +189,7 @@ export async function preloadFileDiff<
   fileDiff,
   options,
   annotations,
+  nonce,
 }: PreloadFileDiffOptions<LAnnotation, Caret>): Promise<
   PreloadFileDiffResult<LAnnotation, Caret>
 > {
@@ -184,11 +201,14 @@ export async function preloadFileDiff<
       fileDiff,
       options,
       annotations,
+      nonce,
     }),
   };
 }
 
-export interface PreloadUnresolvedFileOptions<LAnnotation> {
+export interface PreloadUnresolvedFileOptions<
+  LAnnotation,
+> extends PreloadStyleOptions {
   file: FileContents;
   options?: Omit<
     UnresolvedFileOptions<LAnnotation>,
@@ -207,6 +227,7 @@ export async function preloadUnresolvedFile<LAnnotation = undefined>({
   file,
   options,
   annotations,
+  nonce,
 }: PreloadUnresolvedFileOptions<LAnnotation>): Promise<
   PreloadUnresolvedFileResult<LAnnotation>
 > {
@@ -218,11 +239,15 @@ export async function preloadUnresolvedFile<LAnnotation = undefined>({
       file,
       options,
       annotations,
+      nonce,
     }),
   };
 }
 
-export interface PreloadPatchDiffOptions<LAnnotation, Caret> {
+export interface PreloadPatchDiffOptions<
+  LAnnotation,
+  Caret,
+> extends PreloadStyleOptions {
   patch: string;
   options?: FileDiffOptions<LAnnotation, Caret>;
   annotations?: DiffLineAnnotation<LAnnotation>[];
@@ -242,6 +267,7 @@ export async function preloadPatchDiff<
   patch,
   options,
   annotations,
+  nonce,
 }: PreloadPatchDiffOptions<LAnnotation, Caret>): Promise<
   PreloadPatchDiffResult<LAnnotation, Caret>
 > {
@@ -254,6 +280,7 @@ export async function preloadPatchDiff<
       fileDiff,
       options,
       annotations,
+      nonce,
     }),
   };
 }
@@ -264,19 +291,21 @@ function processHunkResult<LAnnotation>(
     | DiffHunksRenderer<LAnnotation>
     | UnresolvedFileHunksRenderer<LAnnotation>,
   unsafeCSS: string | undefined,
-  themeType: 'system' | 'light' | 'dark'
+  themeType: 'system' | 'light' | 'dark',
+  nonce: string | undefined
 ) {
-  const children = [createCoreStyleElement()];
+  const children = [createCoreStyleElement(nonce)];
   children.push(
     createThemeStyleElement(
       wrapThemeCSS(
         hunkResult.themeStyles,
         hunkResult.baseThemeType ?? themeType
-      )
+      ),
+      nonce
     )
   );
   if (unsafeCSS != null) {
-    children.push(createStyleElement(unsafeCSS));
+    children.push(createStyleElement(unsafeCSS, nonce));
   }
   if (hunkResult.headerElement != null) {
     children.push(hunkResult.headerElement);

@@ -16,9 +16,7 @@ export async function loadFileTreeController(): Promise<
 }
 
 export async function loadPreloadFileTree(): Promise<
-  (
-    options: import('../../src/index').FileTreeOptions
-  ) => import('../../src/index').FileTreeSsrPayload
+  typeof import('../../src/index').preloadFileTree
 > {
   const { preloadFileTree } = await import('../../src/render/FileTree');
   return preloadFileTree;

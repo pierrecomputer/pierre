@@ -8,9 +8,10 @@ import {
 } from '../utils/createStyleElement';
 import { wrapThemeCSS } from '../utils/cssWrappers';
 import { shouldUseTokenTransformer } from '../utils/shouldUseTokenTransformer';
+import type { PreloadStyleOptions } from './preloadStyleOptions';
 import { renderHTML } from './renderHTML';
 
-export type PreloadFileOptions<LAnnotation, Caret> = {
+export type PreloadFileOptions<LAnnotation, Caret> = PreloadStyleOptions & {
   file: FileContents;
   options?: FileOptions<LAnnotation, Caret>;
   annotations?: LineAnnotation<LAnnotation>[];
@@ -27,6 +28,7 @@ export async function preloadFile<LAnnotation = undefined, Caret = undefined>({
   file,
   options,
   annotations,
+  nonce,
 }: PreloadFileOptions<LAnnotation, Caret>): Promise<
   PreloadedFileResult<LAnnotation, Caret>
 > {
@@ -45,19 +47,20 @@ export async function preloadFile<LAnnotation = undefined, Caret = undefined>({
   }
 
   const fileResult = await fileRenderer.asyncRender(file);
-  const children = [createCoreStyleElement()];
+  const children = [createCoreStyleElement(nonce)];
 
   children.push(
     createThemeStyleElement(
       wrapThemeCSS(
         fileResult.themeStyles,
         fileResult.baseThemeType ?? options?.themeType ?? 'system'
-      )
+      ),
+      nonce
     )
   );
 
   if (options?.unsafeCSS != null) {
-    children.push(createStyleElement(options.unsafeCSS));
+    children.push(createStyleElement(options.unsafeCSS, nonce));
   }
 
   if (fileResult.headerAST != null) {

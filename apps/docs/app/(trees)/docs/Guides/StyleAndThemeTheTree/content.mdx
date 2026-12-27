@@ -82,6 +82,9 @@ focus ring stays visible.
 
 <DocsCodeExample {...STYLE_THEME_UNSAFE_CSS} />
 
+The tree adds `unsafeCSS` as an adopted stylesheet, so any `@import` in it is
+ignored. Load fonts and other stylesheets from your page instead.
+
 For the row selectors and what they match, read
 [Styling and theming](#styling-and-theming). For icon-specific appearance
 changes, continue with [Customize icons](#customize-icons).

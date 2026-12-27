@@ -79,7 +79,6 @@ import {
   createSVGSpriteElement,
   hydrateSVGSpriteElement,
 } from '../utils/createSVGSpriteElement';
-import { createUnsafeCSSStyleNode } from '../utils/createUnsafeCSSStyleNode';
 import {
   patchScrollbarGutterSize,
   wrapThemeCSS,
@@ -101,13 +100,13 @@ import { createGutterWrapper } from '../utils/hast_utils';
 import { hastToHtml } from '../utils/hastToHtml';
 import { upsertHostThemeStyle } from '../utils/hostTheme';
 import { isFilePlainText } from '../utils/isFilePlainText';
-import { isStyleNode } from '../utils/isStyleNode';
 import { isSafari } from '../utils/platform';
 import { prerenderHTMLIfNecessary } from '../utils/prerenderHTMLIfNecessary';
 import { replaceHeaderSlotContent } from '../utils/replaceHeaderSlotContent';
 import { resolvePreferredHighlighter } from '../utils/resolvePreferredHighlighter';
 import { getMeasuredScrollbarGutter } from '../utils/scrollbarGutter';
 import { setPreNodeProperties } from '../utils/setWrapperNodeProps';
+import { ShadowStyle } from '../utils/shadowStyle';
 import type { WorkerPoolManager } from '../worker';
 import { isHandledWorkerPoolError } from '../worker/errors';
 import { DiffsContainerLoaded } from './web-components';
@@ -262,10 +261,10 @@ export class File<LAnnotation = undefined, Caret = undefined> {
   private readonly codeColumns = new CodeColumns<'code'>();
   protected bufferBefore: HTMLElement | undefined;
   protected bufferAfter: HTMLElement | undefined;
-  protected themeCSSStyle: HTMLStyleElement | undefined;
+  protected themeCSSStyle: ShadowStyle | undefined;
   protected appliedThemeCSS: AppliedThemeStyleCache | undefined;
   protected hasAdoptedThemeCSS = false;
-  protected unsafeCSSStyle: HTMLStyleElement | undefined;
+  protected unsafeCSSStyle: ShadowStyle | undefined;
   protected appliedUnsafeCSS: string | undefined;
   protected gutterUtilityContent: HTMLElement | undefined;
   protected errorWrapper: HTMLElement | undefined;
@@ -1068,14 +1067,20 @@ export class File<LAnnotation = undefined, Caret = undefined> {
         element instanceof HTMLStyleElement &&
         element.hasAttribute(THEME_CSS_ATTRIBUTE)
       ) {
-        this.themeCSSStyle = element;
+        this.themeCSSStyle = ShadowStyle.fromElement(
+          element,
+          THEME_CSS_ATTRIBUTE
+        );
         continue;
       }
       if (
         element instanceof HTMLStyleElement &&
         element.hasAttribute(UNSAFE_CSS_ATTRIBUTE)
       ) {
-        this.unsafeCSSStyle = element;
+        this.unsafeCSSStyle = ShadowStyle.fromElement(
+          element,
+          UNSAFE_CSS_ATTRIBUTE
+        );
         this.appliedUnsafeCSS = element.textContent;
         continue;
       }
@@ -1889,19 +1894,19 @@ export class File<LAnnotation = undefined, Caret = undefined> {
     }
 
     if (
-      this.unsafeCSSStyle?.parentNode === shadowRoot &&
+      this.unsafeCSSStyle?.isIn(shadowRoot) === true &&
       this.appliedUnsafeCSS === unsafeCSS
     ) {
       return;
     }
 
-    // Create or update the style element
-    this.unsafeCSSStyle ??= createUnsafeCSSStyleNode();
-    if (this.unsafeCSSStyle.parentNode !== shadowRoot) {
-      shadowRoot.appendChild(this.unsafeCSSStyle);
-    }
     // Wrap in @layer unsafe to match SSR behavior
-    this.unsafeCSSStyle.textContent = wrapUnsafeCSS(unsafeCSS);
+    this.unsafeCSSStyle = ShadowStyle.upsert(
+      this.unsafeCSSStyle,
+      shadowRoot,
+      UNSAFE_CSS_ATTRIBUTE,
+      wrapUnsafeCSS(unsafeCSS)
+    );
     this.appliedUnsafeCSS = unsafeCSS;
   }
 
@@ -1919,7 +1924,7 @@ export class File<LAnnotation = undefined, Caret = undefined> {
       typeof currentTheme === 'string' ? currentTheme : { ...currentTheme };
     const scrollbarGutter = getMeasuredScrollbarGutter(shadowRoot);
     if (
-      this.themeCSSStyle?.parentNode === shadowRoot &&
+      this.themeCSSStyle?.isIn(shadowRoot) === true &&
       this.appliedThemeCSS?.themeStyles === themeStyles &&
       this.appliedThemeCSS.themeType === effectiveThemeType &&
       this.appliedThemeCSS.scrollbarGutter === scrollbarGutter
@@ -1929,7 +1934,7 @@ export class File<LAnnotation = undefined, Caret = undefined> {
     }
     if (
       this.hasAdoptedThemeCSS &&
-      this.themeCSSStyle?.parentNode === shadowRoot
+      this.themeCSSStyle?.isIn(shadowRoot) === true
     ) {
       this.hasAdoptedThemeCSS = false;
       this.appliedThemeCSS = {
@@ -1943,7 +1948,7 @@ export class File<LAnnotation = undefined, Caret = undefined> {
     }
     this.themeCSSStyle = upsertHostThemeStyle({
       shadowRoot,
-      currentNode: this.themeCSSStyle,
+      current: this.themeCSSStyle,
       themeCSS: wrapThemeCSS(themeStyles, effectiveThemeType, scrollbarGutter),
     });
     this.appliedThemeCSS =
@@ -1963,9 +1968,11 @@ export class File<LAnnotation = undefined, Caret = undefined> {
     if (shadowRoot == null || this.themeCSSStyle == null) {
       return;
     }
-    this.themeCSSStyle.textContent = patchScrollbarGutterSize(
-      this.themeCSSStyle.textContent ?? '',
-      getMeasuredScrollbarGutter(shadowRoot)
+    this.themeCSSStyle.setText(
+      patchScrollbarGutterSize(
+        this.themeCSSStyle.text,
+        getMeasuredScrollbarGutter(shadowRoot)
+      )
     );
   }
 
@@ -2304,19 +2311,19 @@ export class File<LAnnotation = undefined, Caret = undefined> {
     for (const element of shadowRoot.children) {
       if (element instanceof SVGElement) {
         this.spriteSVG ??= element;
-      } else if (
-        isStyleNode(element) &&
-        element.hasAttribute(THEME_CSS_ATTRIBUTE)
-      ) {
-        this.themeCSSStyle ??= element;
-        this.hasAdoptedThemeCSS = true;
-      } else if (
-        isStyleNode(element) &&
-        element.hasAttribute(UNSAFE_CSS_ATTRIBUTE)
-      ) {
-        this.unsafeCSSStyle ??= element;
-        this.appliedUnsafeCSS ??= this.options.unsafeCSS ?? undefined;
       }
+    }
+    // The previous owner's theme and unsafe CSS (an adopted sheet or a <style>
+    // element).
+    const themeStyle = ShadowStyle.find(shadowRoot, THEME_CSS_ATTRIBUTE);
+    if (themeStyle != null) {
+      this.themeCSSStyle ??= themeStyle;
+      this.hasAdoptedThemeCSS = true;
+    }
+    const unsafeStyle = ShadowStyle.find(shadowRoot, UNSAFE_CSS_ATTRIBUTE);
+    if (unsafeStyle != null) {
+      this.unsafeCSSStyle ??= unsafeStyle;
+      this.appliedUnsafeCSS ??= this.options.unsafeCSS ?? undefined;
     }
   }
 

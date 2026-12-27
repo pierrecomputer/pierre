@@ -1,8 +1,9 @@
 import { THEME_CSS_ATTRIBUTE } from '../constants';
+import { ShadowStyle } from './shadowStyle';
 
 interface UpsertHostThemeStyleProps {
   shadowRoot: ShadowRoot;
-  currentNode: HTMLStyleElement | undefined;
+  current: ShadowStyle | undefined;
   themeCSS: string;
 }
 
@@ -10,24 +11,12 @@ interface UpsertHostThemeStyleProps {
 // CSS without rebuilding the rest of the shadow DOM.
 export function upsertHostThemeStyle({
   shadowRoot,
-  currentNode,
+  current,
   themeCSS,
-}: UpsertHostThemeStyleProps): HTMLStyleElement | undefined {
+}: UpsertHostThemeStyleProps): ShadowStyle | undefined {
   if (themeCSS.trim() === '') {
-    currentNode?.remove();
+    current?.remove();
     return undefined;
   }
-
-  currentNode ??= createHostThemeStyleNode();
-  currentNode.textContent = themeCSS;
-  if (currentNode.parentNode !== shadowRoot) {
-    shadowRoot.appendChild(currentNode);
-  }
-  return currentNode;
-}
-
-export function createHostThemeStyleNode(): HTMLStyleElement {
-  const node = document.createElement('style');
-  node.setAttribute(THEME_CSS_ATTRIBUTE, '');
-  return node;
+  return ShadowStyle.upsert(current, shadowRoot, THEME_CSS_ATTRIBUTE, themeCSS);
 }
