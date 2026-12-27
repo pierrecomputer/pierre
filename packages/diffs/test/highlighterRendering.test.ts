@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { toHtml } from 'hast-util-to-html';
 import { JSDOM } from 'jsdom';
 
@@ -279,6 +279,44 @@ describe('backend rendering', () => {
       expect(plain.prerenderedHTML).toContain('🚀');
       expect(diff.prerenderedHTML).toContain('data-diff-span');
       expect(diff.prerenderedHTML).toContain('result');
+    });
+
+    test(`${preferredHighlighter} renders an unknown file extension as text without an error`, async () => {
+      const error = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const { prerenderedHTML } = await preloadFile({
+          file: { name: 'README.unknown', contents: 'let answer = 42;' },
+          options: { preferredHighlighter, theme: 'pierre-dark' },
+        });
+        expect(prerenderedHTML).toContain('let answer = 42;');
+        expect(error).not.toHaveBeenCalled();
+      } finally {
+        error.mockRestore();
+      }
+    });
+
+    test(`${preferredHighlighter} reports an unsupported language once and renders files and diffs as text`, async () => {
+      const lang = 'constructor';
+      const source = { name: 'example', lang, contents: 'let before = 1;\n' };
+      const changed = { ...source, contents: 'let after = 2;\n' };
+      const options = { preferredHighlighter, theme: 'pierre-dark' };
+      const error = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const [plain, diff] = await Promise.all([
+          preloadFile({ file: source, options }),
+          preloadFileDiff({
+            fileDiff: parseDiffFromFile(source, changed),
+            options,
+          }),
+        ]);
+        expect(plain.prerenderedHTML).toContain('let before = 1;');
+        expect(diff.prerenderedHTML).toContain('before');
+        expect(diff.prerenderedHTML).toContain('after');
+        expect(error).toHaveBeenCalledTimes(1);
+        expect(error).toHaveBeenCalledWith(expect.stringContaining(lang));
+      } finally {
+        error.mockRestore();
+      }
     });
 
     test(`${preferredHighlighter} serializes backend themes for workers`, async () => {

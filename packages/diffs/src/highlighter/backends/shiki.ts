@@ -39,7 +39,13 @@ export class ShikiHighlighter extends DiffsHighlighter {
         : (
             await import('shiki/engine/javascript')
           ).createJavaScriptRegexEngine();
-    const raw = await createHighlighterCore({ themes: [], langs: [], engine });
+    const raw = await createHighlighterCore({
+      themes: [],
+      langs: [],
+      engine,
+      // Language IDs like "constructor" must not resolve to inherited aliases.
+      langAlias: Object.create(null),
+    });
     return new ShikiHighlighter(name, raw);
   }
 

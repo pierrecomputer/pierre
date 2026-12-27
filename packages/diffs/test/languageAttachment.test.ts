@@ -165,6 +165,42 @@ test('Shiki renders a name with only a Highlights lexer as plain text', async ()
 });
 
 describe('language attachment', () => {
+  test('Shiki accepts plain text aliases without reporting missing grammars', async () => {
+    const error = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await getSharedHighlighter({
+        themes: [],
+        langs: ['plain', 'plaintext', 'text', 'txt'],
+      });
+      expect(error).not.toHaveBeenCalled();
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  test('an unsupported language cannot shadow the HTML grammar by scope', async () => {
+    const error = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const theme = 'pierre-dark';
+      const highlighter = await getSharedHighlighter({
+        themes: [theme],
+        langs: ['html.basic'],
+      });
+      await highlighter.loadLanguages(['html']);
+      const colors = (lang: string) => {
+        const { tokens } = highlighter.codeToTokens('<div>hello</div>', {
+          lang,
+          theme,
+        });
+        return new Set(tokens.flat().map((token) => token.color)).size;
+      };
+      expect(colors('html.basic')).toBe(1);
+      expect(colors('html')).toBeGreaterThan(1);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   test('keeps earlier Shiki grammars attached when a later grammar fails', async () => {
     const highlighter = await getSharedHighlighter({ themes: [], langs: [] });
     const { default: data } = await bundledLanguages.hcl();
