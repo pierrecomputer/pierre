@@ -5,12 +5,11 @@ layer: 'library'
 tags: ['tsdown', 'publishable']
 
 tasks:
-  # Bun's default per-test timeout (5s) is the same as the domHarness waitFor
-  # budget, so a stalled wait would hit Bun's generic timeout before the
-  # caller's informative expect fires. Keep the per-test limit comfortably
-  # above the wait budget.
+  # Give each worker its own DOM globals and reuse the highlighter imports
+  # across files. Tests within a worker still run serially. Leave room on
+  # the 8-core runner for the browser suites and the other packages.
   test:
-    args: '--timeout 15000'
+    args: '--parallel=4 --no-isolate --timeout 15000'
 
   # Only benchmarks without build dependencies can use 'always'. For the
   # others, use moonx <target> --ignore-ci-checks in a CI-marked shell.

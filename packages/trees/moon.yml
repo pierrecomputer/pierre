@@ -50,6 +50,11 @@ tasks:
       persistent: true
       runInCI: 'skip'
 
+  # Run independent DOM fixtures in separate processes while sharing the
+  # loaded package and jsdom within each worker.
+  test:
+    args: '--parallel=2 --no-isolate'
+
   coverage:
     command: 'bun test --coverage'
     deps:

@@ -48,29 +48,39 @@ const common = transformWat(
 const commonModule = new WebAssembly.Module(
   wat2wasm(commonUrl.pathname, common.code)
 );
-const instance = new WebAssembly.Instance(commonModule);
-const {
-  memory,
-  lookup,
-  lower,
-  scratch,
-  input: inputAt,
-} = instance.exports as {
-  memory: WebAssembly.Memory;
-  lookup: (length: number) => number;
-  lower: (length: number) => number;
-  scratch: WebAssembly.Global;
-  input: WebAssembly.Global;
-};
-const bytes = new Uint8Array(memory.buffer);
-const inputPtr = Number(inputAt.value);
+// The lowercase scratch guard deliberately overwrites neighboring bytes.
+// Keep it separate from the keyword table used by the lookup test.
+function commonFixture() {
+  const instance = new WebAssembly.Instance(commonModule);
+  const {
+    memory,
+    lookup,
+    lower,
+    scratch,
+    input: inputAt,
+  } = instance.exports as {
+    memory: WebAssembly.Memory;
+    lookup: (length: number) => number;
+    lower: (length: number) => number;
+    scratch: WebAssembly.Global;
+    input: WebAssembly.Global;
+  };
+  const bytes = new Uint8Array(memory.buffer);
+  const inputPtr = Number(inputAt.value);
+  return { bytes, inputPtr, lookup, lower, scratch };
+}
+
 const enc = new TextEncoder();
 
 void test('lib/highlighter.ts writes input at $mem.input', () => {
-  assert.equal(new HighlightsHighlighter(commonModule).inputPtr, inputPtr);
+  assert.equal(
+    new HighlightsHighlighter(commonModule).inputPtr,
+    commonFixture().inputPtr
+  );
 });
 
 void test('keyword SIMD compares every byte at lengths 2 through 31', () => {
+  const { bytes, inputPtr, lookup } = commonFixture();
   for (const word of words) {
     const input = enc.encode(word);
     for (const padding of [0, 0xff]) {
@@ -90,6 +100,7 @@ void test('keyword SIMD compares every byte at lengths 2 through 31', () => {
 });
 
 void test('lowercase SIMD preserves non-letters and stays inside scratch', () => {
+  const { bytes, inputPtr, lower, scratch } = commonFixture();
   const dst = Number(scratch.value);
   for (let length = 0; length <= 32; length++) {
     for (let first = 0; first < 256; first += 16) {

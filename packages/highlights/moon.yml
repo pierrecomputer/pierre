@@ -42,9 +42,10 @@ tasks:
       persistent: true
       runInCI: 'skip'
 
-  # Conformance and live editing cases can exceed Bun's 5 s default in CI.
+  # Keep the compiled Wasm modules across files within each worker. More
+  # workers duplicate those compiles while other packages compete for CPU.
   test:
-    command: 'bun test --timeout 30000'
+    command: 'bun test --parallel=3 --no-isolate --timeout 30000'
     deps:
       - 'build'
     options:

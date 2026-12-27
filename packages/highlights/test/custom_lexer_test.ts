@@ -290,6 +290,12 @@ test('a custom alias takes only its own name from a built-in language', async ()
 });
 
 test('registerLanguages adds lexers to the shared functions of the main entry', async () => {
+  // Use a private alias so the initial lookup is unknown regardless of
+  // which of the other registration tests ran first.
+  const shared = {
+    ...custom,
+    aliases: { ...custom.aliases, 'shared-example': 0 },
+  };
   const override = buildHighlightsLexer({
     name: 'shared-override',
     alias: ['go'],
@@ -302,16 +308,16 @@ test('registerLanguages adds lexers to the shared functions of the main entry', 
   });
   const options = { theme: cssVariables } as const;
   const builtIn = codeToTokens('hello', { ...options, lang: 'go' });
-  expect(() => codeToTokens('hello', { ...options, lang: 'example' })).toThrow(
-    /unknown lang/
-  );
-  registerLanguages([custom]);
-  registerLanguages([override, custom]);
+  expect(() =>
+    codeToTokens('hello', { ...options, lang: 'shared-example' })
+  ).toThrow(/unknown lang/);
+  registerLanguages([shared]);
+  registerLanguages([override, shared]);
   const reference = await createHighlighter({
-    langs: [custom, override],
+    langs: [shared, override],
     themes: [cssVariables],
   });
-  for (const lang of ['example', 'EXAMPLE-LANGUAGE', 'go']) {
+  for (const lang of ['shared-example', 'example', 'EXAMPLE-LANGUAGE', 'go']) {
     for (const input of ['hello <&>\n你好🙂', new TextEncoder().encode('x')]) {
       expect(codeToTokens(input, { ...options, lang })).toEqual(
         reference.codeToTokens(input, { ...options, lang })
@@ -328,9 +334,7 @@ test('registerLanguages adds lexers to the shared functions of the main entry', 
   expect(isRegisteredLanguage('example')).toBe(true);
   expect(isSupportedLanguage('example')).toBe(false);
   expect(isRegisteredLanguage('rust')).toBe(false);
-  // Registration is global and Bun runs every test file in one
-  // process. The later lexer wins a name, so the built-in module gives `go`
-  // back to the Go lexer for the other files.
+  // Registration is global to this worker. Restore Go for later tests.
   registerLanguages([go]);
   expect(codeToTokens('hello', { ...options, lang: 'go' })).toEqual(builtIn);
   // A lexer registered before takes its names back from a later one.
@@ -377,38 +381,39 @@ test('a registered built-in module still embeds the other built-in languages', (
   expect(codeToHtml(code, options)).toEqual(combined.codeToHtml(code, options));
 });
 
+// `#` switches words between two token types, and the switch is a global
+// of the lexer. Block comments use the shared scanner.
+const stateful = buildHighlightsLexer({
+  name: 'example-state',
+  wat: `(module
+    (global $example-on (mut i32) (i32.const 0))
+    (func $highlight
+      (local $lhs i32)
+      (if (global.get $streamReset)
+        (then (global.set $example-on (i32.const 0))))
+      (block $done
+        (loop $next
+          (br_if $done (i32.ge_u (global.get $ptr) (global.get $end)))
+          (local.set $lhs (global.get $ptr))
+          (if (i32.eq (i32.load16_u (global.get $ptr)) (i32.const "/*"))
+            (then
+              (call $lexBlockComment (i32.const 2) (enum.get $Token.comment))
+              (br $next)))
+          (if (i32.eq (i32.load8_u (global.get $ptr)) (i32.const "#"))
+            (then (global.set $example-on (i32.eqz (global.get $example-on)))))
+          (global.set $ptr
+            (call $utf8SpanEnd (i32.add (global.get $ptr) (i32.const 1)) (global.get $end)))
+          (call $emitTok
+            (select
+              (enum.get $Token.keyword)
+              (enum.get $Token.variable)
+              (global.get $example-on))
+            (local.get $lhs)
+            (global.get $ptr))
+          (br $next)))))`,
+});
+
 test('StreamTokenizer and LiveTokenizer use a registered custom lexer', () => {
-  // `#` switches words between two token types, and the switch is a global
-  // of the lexer. Block comments use the shared scanner.
-  const stateful = buildHighlightsLexer({
-    name: 'example-state',
-    wat: `(module
-      (global $example-on (mut i32) (i32.const 0))
-      (func $highlight
-        (local $lhs i32)
-        (if (global.get $streamReset)
-          (then (global.set $example-on (i32.const 0))))
-        (block $done
-          (loop $next
-            (br_if $done (i32.ge_u (global.get $ptr) (global.get $end)))
-            (local.set $lhs (global.get $ptr))
-            (if (i32.eq (i32.load16_u (global.get $ptr)) (i32.const "/*"))
-              (then
-                (call $lexBlockComment (i32.const 2) (enum.get $Token.comment))
-                (br $next)))
-            (if (i32.eq (i32.load8_u (global.get $ptr)) (i32.const "#"))
-              (then (global.set $example-on (i32.eqz (global.get $example-on)))))
-            (global.set $ptr
-              (call $utf8SpanEnd (i32.add (global.get $ptr) (i32.const 1)) (global.get $end)))
-            (call $emitTok
-              (select
-                (enum.get $Token.keyword)
-                (enum.get $Token.variable)
-                (global.get $example-on))
-              (local.get $lhs)
-              (global.get $ptr))
-            (br $next)))))`,
-  });
   registerLanguages([stateful]);
   const options = { lang: 'example-state', theme: cssVariables } as const;
   let code = 'a # b\n你好 /* open\n# still */ c\n\nd # e 🙂\nf';
@@ -509,7 +514,7 @@ test('StreamTokenizer and LiveTokenizer use a registered custom lexer', () => {
 });
 
 test('StreamTokenizer and LiveTokenizer keep the built-in lexer for a registered built-in module', () => {
-  // Earlier tests registered the HTML and Go modules.
+  registerLanguages([html, go]);
   const options = { lang: 'html', theme: cssVariables } as const;
   const code = '<script>let a = 1</script>\n<p>x</p>';
   expect(isRegisteredLanguage('html')).toBe(true);
@@ -540,8 +545,7 @@ test('StreamTokenizer and LiveTokenizer keep the built-in lexer for a registered
 });
 
 test('StreamTokenizer and LiveTokenizer run registered lexers in the fences of a registered module', () => {
-  // Earlier tests registered `example`, `example-state`, and the Go module.
-  registerLanguages([markdown]);
+  registerLanguages([custom, stateful, go, markdown]);
   const options = { lang: 'markdown', theme: cssVariables } as const;
   const colors = (lines: { content: string; color?: string }[][]) =>
     lines.map((line) => line.map(({ content, color }) => [content, color]));
