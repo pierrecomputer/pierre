@@ -181,10 +181,11 @@ void test('resolves an exact module to one chunk on either path separator', () =
 
 void test('published coverage accounts for every installed Words lexer and real shared grammar', async () => {
   const coverage = await loadDownloadCoverage();
-  assert.equal(coverage.wordsLanguages.length, 190);
+  assert.equal(coverage.wordsLanguages.length, 191);
   assert.equal(coverage.streamdownLanguages.length, 242);
   assert.equal(coverage.sharedLanguages.length, 186);
   assert.deepEqual(coverage.wordsOnlyLanguages, [
+    'blood',
     'cuda',
     'groq',
     'promql',

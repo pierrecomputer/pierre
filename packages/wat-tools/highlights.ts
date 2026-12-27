@@ -306,6 +306,7 @@ export function transformWat(
     '$hlBibtex',
     '$hlBicep',
     '$hlBlade',
+    '$hlBlood',
     '$hlBslImpl',
     '$hlC',
     '$hlC3',
