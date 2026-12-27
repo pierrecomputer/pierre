@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, describe, expect, jest, test } from 'bun:test';
 
 import { File } from '../src/components/File';
 import { DEFAULT_THEMES } from '../src/constants';
@@ -10,6 +10,10 @@ import type { Position } from '../src/editor/types';
 import { disposeHighlighter } from '../src/highlighter/shared_highlighter';
 import type { FileContents } from '../src/types';
 import { installDom, wait } from './domHarness';
+
+afterEach(() => {
+  jest.useRealTimers();
+});
 
 afterAll(async () => {
   await disposeHighlighter();
@@ -86,7 +90,14 @@ function hoverMarkerLine(content: HTMLElement, oneIndexedLine: number): void {
   Object.defineProperty(event, 'composedPath', {
     value: () => [charSpan],
   });
+  // Check the hover delay before reading placement on the rendered popup.
+  jest.useFakeTimers();
   content.dispatchEvent(event);
+  jest.advanceTimersByTime(299);
+  expect(
+    (content.getRootNode() as ShadowRoot).querySelector('[data-marker-popover]')
+  ).toBeNull();
+  jest.advanceTimersByTime(1);
 }
 
 function findMarkerPopover(content: HTMLElement): HTMLElement {
@@ -283,7 +294,6 @@ describe('Editor marker popover placement', () => {
       editor.setMarkers(markers);
 
       hoverMarkerLine(content, 5);
-      await wait(350);
 
       const popover = findMarkerPopover(content);
       expect(popover.style.getPropertyValue('--popover-y-shift').trim()).toBe(
@@ -313,7 +323,6 @@ describe('Editor marker popover placement', () => {
       editor.setMarkers(markers);
 
       hoverMarkerLine(content, 10);
-      await wait(350);
 
       const popover = findMarkerPopover(content);
       expect(popover.style.getPropertyValue('--popover-y-shift').trim()).toBe(
@@ -334,7 +343,6 @@ describe('Editor marker popover placement', () => {
 
     try {
       hoverMarkerLine(content, 5);
-      await wait(350);
 
       const popover = findMarkerPopover(content);
       expect(popover.style.getPropertyValue('--popover-y-shift').trim()).toBe(
@@ -354,7 +362,7 @@ describe('Editor marker popover placement', () => {
     }
   });
 
-  test('sets horizontal clamp bounds from the visible scroll viewport', async () => {
+  test('sets horizontal clamp bounds from the visible scroll viewport', () => {
     const { cleanup, content } = createDirectMarkerFixture({
       gutterWidth: 40,
       initialScrollLeft: 600,
@@ -364,7 +372,6 @@ describe('Editor marker popover placement', () => {
 
     try {
       hoverMarkerLine(content, 5);
-      await wait(350);
 
       const popover = findMarkerPopover(content);
       expect(

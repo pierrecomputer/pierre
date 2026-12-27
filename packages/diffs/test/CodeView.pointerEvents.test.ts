@@ -1,7 +1,14 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 
 import { CodeView } from '../src/components/CodeView';
 import { dispatchScroll, installDom, wait } from './domHarness';
+
+beforeEach(() => {
+  jest.useFakeTimers();
+});
+afterEach(() => {
+  jest.useRealTimers();
+});
 
 function getPointerEventsTarget(root: HTMLElement): HTMLDivElement {
   const container = root.firstElementChild;
@@ -32,7 +39,9 @@ describe('CodeView pointer events while scrolling', () => {
 
       expect(pointerEventsTarget.style.pointerEvents).toBe('none');
       expect(getCodeOverflowBlock(pointerEventsTarget)).toBe('');
-      await wait(150);
+      jest.advanceTimersByTime(119);
+      expect(pointerEventsTarget.style.pointerEvents).toBe('none');
+      jest.advanceTimersByTime(1);
       expect(pointerEventsTarget.style.pointerEvents).toBe('');
       expect(getCodeOverflowBlock(pointerEventsTarget)).toBe('');
     } finally {
@@ -56,7 +65,7 @@ describe('CodeView pointer events while scrolling', () => {
 
       expect(pointerEventsTarget.style.pointerEvents).toBe('');
       expect(getCodeOverflowBlock(pointerEventsTarget)).toBe('');
-      await wait(150);
+      jest.advanceTimersByTime(150);
       expect(getCodeOverflowBlock(pointerEventsTarget)).toBe('');
     } finally {
       viewer.cleanUp();
@@ -125,7 +134,7 @@ describe('CodeView pointer events while scrolling', () => {
 
       viewer.setOptions({ pointerEventsOnScroll: true });
 
-      await wait(150);
+      jest.advanceTimersByTime(150);
       expect(pointerEventsTarget.style.pointerEvents).toBe('');
       expect(getCodeOverflowBlock(pointerEventsTarget)).toBe('');
     } finally {
@@ -156,7 +165,7 @@ describe('CodeView pointer events while scrolling', () => {
 
       expect(pointerEventsTarget.style.pointerEvents).toBe('none');
       expect(getCodeOverflowBlock(pointerEventsTarget)).toBe('hidden');
-      await wait(150);
+      jest.advanceTimersByTime(150);
       expect(pointerEventsTarget.style.pointerEvents).toBe('');
       expect(getCodeOverflowBlock(pointerEventsTarget)).toBe('auto');
     } finally {

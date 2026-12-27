@@ -1,3 +1,4 @@
+import { jest } from 'bun:test';
 import { JSDOM } from 'jsdom';
 
 import type { CodeView } from '../src/components/CodeView';
@@ -439,7 +440,13 @@ export function createRoot(options: CreateRootOptions = {}): HTMLDivElement {
   return root;
 }
 
+// Poll the same clock as the code under test. In fake time the timeout
+// below would never resolve unless the test advanced the clock itself.
 export function wait(ms = 0): Promise<void> {
+  if (jest.isFakeTimers()) {
+    jest.advanceTimersByTime(ms);
+    return Promise.resolve();
+  }
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 

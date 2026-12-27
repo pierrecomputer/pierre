@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, describe, expect, jest, test } from 'bun:test';
 
 import { VirtualizedFile } from '../src/components/VirtualizedFile';
 import { VirtualizedFileDiff } from '../src/components/VirtualizedFileDiff';
@@ -9,6 +9,10 @@ import { disposeHighlighter } from '../src/highlighter/shared_highlighter';
 import type { FileContents, FileDiffMetadata } from '../src/types';
 import { parseDiffFromFile } from '../src/utils/parseDiffFromFile';
 import { installDom, wait, waitFor } from './domHarness';
+
+afterEach(() => {
+  jest.useRealTimers();
+});
 
 afterAll(async () => {
   await disposeHighlighter();
@@ -294,6 +298,7 @@ async function createHost(
   await wait(20);
   reconcileRequests.length = 0;
 
+  jest.useFakeTimers();
   return { ...host, editor, content, reconcileRequests };
 }
 
