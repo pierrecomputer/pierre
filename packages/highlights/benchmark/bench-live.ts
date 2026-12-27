@@ -1,12 +1,16 @@
 // Benchmarks for the incremental LiveTokenizer: eager indexing, cached
 // reads, edits paired with full rebuilds of the same edited text, and memory.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 
-import type { LiveTextEdit, LiveUpdateOptions } from '../lib/core';
 import { codeToTokens, init, LiveTokenizer } from '../lib/core';
 import { optimizeWasm, transformWat, wat2wasm } from '../scripts/build';
 import pierreDark from '../themes/pierre-dark.json' with { type: 'json' };
+import {
+  editScenarios,
+  hundredK,
+  lineEdits,
+  liveFixtures,
+} from './live-fixtures';
 import { measure, type Measurement } from './measure';
 
 const fmt = (n: number, unit = '') =>
@@ -20,16 +24,6 @@ const wasmModule = new WebAssembly.Module(
   optimizeWasm(wat2wasm(url.pathname, code))
 );
 init(wasmModule);
-
-const largeTs = readFileSync(
-  // ~ 10k lines
-  new URL('./fixtures/large.ts.txt', import.meta.url),
-  'utf8'
-);
-const hundredK = largeTs.repeat(10);
-const unicode = 'const greeting = "日本語 🎈"; // naïve résumé\n'.repeat(
-  10_000
-);
 
 const changedLines = (u: {
   lineChanges: readonly { newStartLine: number; newEndLine: number }[];
@@ -72,11 +66,7 @@ console.log(
   'Edits and rebuild inputs are prepared before timing; undo and flush are untimed.\n'
 );
 
-for (const [name, source, lang] of [
-  ['large.ts (10k lines)', largeTs, 'ts'],
-  ['synthetic 100k lines', hundredK, 'ts'],
-  ['unicode 10k lines', unicode, 'ts'],
-] as const) {
+for (const [name, source, lang] of liveFixtures) {
   let initialized: LiveTokenizer | undefined;
   const [initSample] = measure(
     [
@@ -94,99 +84,9 @@ for (const [name, source, lang] of [
   );
   bench(name, 'eager init', initSample);
 
-  const lines = source.split('\n');
-  const middle = lines.length >> 1;
-  const offsets = [0];
-  for (const line of lines)
-    offsets.push(offsets[offsets.length - 1] + line.length + 1);
-  const scenarios: {
-    label: string;
-    edit: LiveTextEdit;
-    options?: LiveUpdateOptions;
-  }[] = [];
-  for (const [label, line] of [
-    ['edit top', 0],
-    ['edit middle', middle],
-    ['edit end', lines.length - 2],
-  ] as const) {
-    const len = lines[line].length;
-    scenarios.push({
-      label,
-      edit: {
-        range: {
-          start: { line, character: Math.max(0, len - 1) },
-          end: { line, character: len },
-        },
-        newText: lines[line].endsWith('1') ? '2' : '1',
-      },
-    });
-  }
-  scenarios.push(
-    {
-      label: 'insert line',
-      edit: {
-        range: {
-          start: { line: middle, character: 0 },
-          end: { line: middle, character: 0 },
-        },
-        newText: 'const inserted = 1;\n',
-      },
-    },
-    {
-      label: 'delete line',
-      edit: {
-        range: {
-          start: { line: middle, character: 0 },
-          end: { line: middle + 1, character: 0 },
-        },
-        newText: '',
-      },
-    }
-  );
-  for (const renderRange of [
-    undefined,
-    [0, 120],
-    [Math.max(0, lines.length - 120), lines.length],
-  ] as const) {
-    scenarios.push({
-      label:
-        renderRange === undefined
-          ? 'template propagation'
-          : renderRange[0] === 0
-            ? 'template + viewport'
-            : 'template + distant viewport',
-      edit: {
-        range: {
-          start: { line: 2, character: 0 },
-          end: { line: 2, character: 0 },
-        },
-        newText: '`',
-      },
-      options: renderRange === undefined ? undefined : { renderRange },
-    });
-  }
-
-  for (const { label, edit, options } of scenarios) {
+  for (const { label, edit, options, edited, undo } of editScenarios(source)) {
     const live = new LiveTokenizer({ lang, theme: pierreDark, code: source });
     try {
-      const { start, end } = edit.range;
-      const from = offsets[start.line] + start.character;
-      const to = offsets[end.line] + end.character;
-      const edited = source.slice(0, from) + edit.newText + source.slice(to);
-      const inserted = edit.newText.split('\n');
-      const undo: LiveTextEdit = {
-        range: {
-          start,
-          end: {
-            line: start.line + inserted.length - 1,
-            character:
-              inserted.length === 1
-                ? start.character + edit.newText.length
-                : inserted[inserted.length - 1].length,
-          },
-        },
-        newText: source.slice(from, to),
-      };
       const edits = [edit];
       const undoEdits = [undo];
       const update = live.applyEdits(edits, options);
@@ -246,17 +146,7 @@ for (const count of [100_000, 1_000_000]) {
       code: source,
     });
     try {
-      const edits: LiveTextEdit[][] = (
-        distant ? [0, count - 1, 0, count - 1] : [0, 0, 0, 0]
-      ).map((line, i) => [
-        {
-          range: {
-            start: { line, character: 14 },
-            end: { line, character: 15 },
-          },
-          newText: (distant ? i < 2 : i % 2 === 0) ? '2' : '1',
-        },
-      ]);
+      const edits = lineEdits(count, distant);
       let i = 0;
       const [sample] = measure([
         () => {
