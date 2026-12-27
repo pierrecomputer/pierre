@@ -11,7 +11,10 @@ import { DiffsEditorTokenizer } from '../DiffsEditorTokenizer';
 import { DiffsHighlighter } from '../DiffsHighlighter';
 import { HighlightsEditorTokenizer } from '../highlights-editor';
 import { HighlightsStreamTokenizer } from '../highlights-stream';
-import { RegisteredHighlightsLanguages } from '../languages/constants';
+import {
+  PLAIN_TEXT_ALIASES,
+  RegisteredHighlightsLanguages,
+} from '../languages/constants';
 import { resolveHighlightsLanguages } from '../languages/resolveHighlightsLanguages';
 import { createDiffsThemeResolver } from '../themes/themeResolver';
 import type { DiffsTheme } from '../themes/types';
@@ -29,6 +32,7 @@ export class HighlightsHighlighter extends DiffsHighlighter {
   // Independent instances need their themes after the shared cache is cleared.
   private readonly usedThemes = new Map<string, DiffsTheme>();
   private readonly attachedLanguages = new Set<string>();
+  private readonly loggedFallbacks = new Set<string>();
 
   constructor() {
     super('highlights', createDiffsThemeResolver('highlights'));
@@ -104,9 +108,7 @@ export class HighlightsHighlighter extends DiffsHighlighter {
       }
       // WARNING: unsupported languages render as 'text', so a lexer with a
       // plain-text alias would highlight every one of them.
-      const plain = aliases.find((alias) =>
-        ['plain', 'plaintext', 'text', 'txt'].includes(alias)
-      );
+      const plain = aliases.find((alias) => PLAIN_TEXT_ALIASES.has(alias));
       if (plain !== undefined) {
         throw new Error(
           `HighlightsHighlighter.attachLanguages: The Highlights lexer "${highlights.name}" declares the reserved alias "${plain}".`
@@ -124,6 +126,7 @@ export class HighlightsHighlighter extends DiffsHighlighter {
   protected releaseResources(): void {
     this.usedThemes.clear();
     this.attachedLanguages.clear();
+    this.loggedFallbacks.clear();
   }
 
   // Omit the unused theme key; callers may pass both keys with one undefined.
@@ -137,6 +140,12 @@ export class HighlightsHighlighter extends DiffsHighlighter {
       isSupportedLanguage(options.lang)
         ? options.lang
         : 'text';
+    if (lang !== options.lang && !this.loggedFallbacks.has(options.lang)) {
+      this.loggedFallbacks.add(options.lang);
+      console.error(
+        `Highlights does not support language "${options.lang}". Rendering as plain text.`
+      );
+    }
     if (theme != null) {
       return { ...options, lang, theme: this.getZedTheme(theme) };
     }

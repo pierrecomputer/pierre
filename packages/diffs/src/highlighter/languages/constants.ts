@@ -4,6 +4,13 @@ import type { DynamicImportLanguageRegistration } from 'shiki';
 import type { SupportedLanguages } from '../../types';
 import type { ResolvedLanguage } from '../../worker';
 
+export const PLAIN_TEXT_ALIASES: ReadonlySet<string> = new Set([
+  'plain',
+  'plaintext',
+  'text',
+  'txt',
+]);
+
 export const ResolvedLanguages: Map<SupportedLanguages, ResolvedLanguage> =
   new Map();
 
