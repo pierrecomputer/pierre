@@ -3,17 +3,13 @@ import { expect, test } from 'bun:test';
 import type { CodeToHtmlOptions } from '../lib/core';
 import { codeToHtml, codeToTokens, init } from '../lib/core';
 import { HighlightsHighlighter } from '../lib/highlighter';
-import { transformWat, wat2wasm } from '../scripts/build';
 import { cssVariables } from '../themes/index';
 import pierreDarkVibrant from '../themes/pierre-dark-vibrant.json' with { type: 'json' };
 import pierreDark from '../themes/pierre-dark.json' with { type: 'json' };
 import pierreLight from '../themes/pierre-light.json' with { type: 'json' };
-import { textOf } from './_util';
+import { fullModule, textOf } from './_util';
 
-const url = new URL('../src/highlights.wat', import.meta.url);
-const wasm = new WebAssembly.Module(
-  wat2wasm(url.pathname, transformWat(url).code)
-);
+const wasm = fullModule();
 const decoder = new TextDecoder();
 const options = { lang: 'plain', theme: pierreDark } as const;
 

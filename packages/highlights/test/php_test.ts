@@ -4,7 +4,6 @@ import t from 'node:test';
 import type { Lang, Theme, ThemedToken } from '../lib/core';
 import { codeToTokens, init, StreamTokenizer } from '../lib/core';
 import tokenTypes from '../lib/token-types';
-import { transformWat, wat2wasm } from '../scripts/build';
 import {
   assertLineFedParity as assertLineFedParityOf,
   checkInvariants,
@@ -12,7 +11,8 @@ import {
   distinctColor,
   distinctTheme as distinctThemeOf,
   exactColor,
-  loadLang,
+  fullModule,
+  loadEmbeddedLang,
   spansOf,
   type TestLang,
   themeColor,
@@ -22,11 +22,9 @@ import {
 
 let php: TestLang;
 t.before(() => {
-  php = loadLang('php', '$hlPhp');
+  php = loadEmbeddedLang('php');
   // the full module drives the line-fed StreamTokenizer parity checks below
-  const url = new URL('../src/highlights.wat', import.meta.url);
-  const { code } = transformWat(url);
-  init(new WebAssembly.Module(wat2wasm(url.pathname, code)));
+  init(fullModule());
 });
 
 // every token type gets its own color, so a parity check also catches kinds

@@ -12,12 +12,14 @@ import {
 } from '../lib/core';
 import { LANGS } from '../lib/highlighter';
 import tokenTypes from '../lib/token-types';
-import { generateLanguages, transformWat, wat2wasm } from '../scripts/build';
+import { generateLanguages, listTokenTypes } from '../scripts/build';
 import { samples } from './_samples';
 import {
   bodyOf,
   distinctTheme as distinct,
   flatTokens as flat,
+  fullModule,
+  fullSource,
   kindOfColor,
   loadSplitLang,
   makeRand,
@@ -42,9 +44,8 @@ const enc = new TextEncoder();
 // the enum is read at load time so the per-language tests can be declared
 // in a loop; the shared highlighter is initialized right away for the same
 // reason
-const watUrl = new URL('../src/highlights.wat', import.meta.url);
-const compiled = transformWat(watUrl);
-init(new WebAssembly.Module(wat2wasm(watUrl.pathname, compiled.code)));
+const compiled = fullSource();
+init(fullModule());
 
 /** `$Language` members by name, `plain` included. */
 const languageEnum = compiled.enumMap.get('$Language') as Record<
@@ -273,6 +274,7 @@ void t.test(
   'conformance: generated language lookup matches WAT registration',
   () => {
     assert.deepEqual(LANGS, compiled.languages);
+    assert.deepEqual(tokenTypes, listTokenTypes(compiled.enumMap));
     assert.equal(
       readFileSync(new URL('../lib/languages.ts', import.meta.url), 'utf8'),
       generateLanguages(compiled.languages),

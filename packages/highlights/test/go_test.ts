@@ -3,7 +3,6 @@ import t from 'node:test';
 
 import type { ThemedToken } from '../lib/core';
 import { codeToTokens, init, StreamTokenizer } from '../lib/core';
-import { transformWat, wat2wasm } from '../scripts/build';
 import pierreDark from '../themes/pierre-dark.json' with { type: 'json' };
 import {
   assertLineFedParity,
@@ -12,6 +11,7 @@ import {
   distinctColor,
   distinctTheme,
   exactColor,
+  fullModule,
   loadLang,
   makeRand,
   spansOf,
@@ -25,8 +25,7 @@ import {
 let go: TestLang;
 t.before(() => {
   go = loadLang('go', '$hlGo');
-  const url = new URL('../src/highlights.wat', import.meta.url);
-  init(new WebAssembly.Module(wat2wasm(url.pathname, transformWat(url).code)));
+  init(fullModule());
 });
 
 /**
