@@ -12,9 +12,8 @@ tasks:
   test:
     args: '--timeout 15000'
 
-  # No preset: presets force `runInCI: skip` and moon refuses to run such
-  # tasks in CI-detected shells (agent harnesses export CI=1). Never
-  # targeted by the CI lanes.
+  # Only benchmarks without build dependencies can use 'always'. For the
+  # others, use moonx <target> --ignore-ci-checks in a CI-marked shell.
   benchmark-parse-merge-conflict:
     command: 'bun scripts/benchmarkParseMergeConflictDiffFromFile.ts'
     options:
@@ -39,7 +38,7 @@ tasks:
       - '^:build'
     options:
       cache: false
-      runInCI: 'always'
+      runInCI: 'skip'
 
   # Rendering pipeline timings in jsdom: first paint, scroll windows, hunk
   # expansion, annotation changes, editor edits and CodeView scrolling.
@@ -58,7 +57,7 @@ tasks:
       - 'build'
     options:
       cache: false
-      runInCI: 'always'
+      runInCI: 'skip'
 
   # Browser E2E for shadow-DOM rendering and contentEditable edit mode, which
   # the jsdom unit suite cannot exercise. Mirrors the trees E2E setup: a Vite

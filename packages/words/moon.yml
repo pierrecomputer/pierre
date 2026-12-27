@@ -38,10 +38,13 @@ tasks:
     options:
       merge: 'replace'
 
+  # The full test target already runs spec_test.ts via test/*_test.ts.
   test-spec:
     command: 'node --test test/spec_test.ts'
     deps:
       - 'build'
+    options:
+      runInCI: 'skip'
 
   # Build-connected timing tasks must stay out of the affected CI graph.
   bench:

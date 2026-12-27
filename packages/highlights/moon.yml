@@ -59,16 +59,16 @@ tasks:
     deps:
       - 'test'
 
-  # Local-only benchmarks; explicit options instead of a preset so they stay
-  # runnable in CI-marked agent shells (see .moon/tasks/tag-tsdown.yml). They
-  # need `build` for the shipped-size table (dist glue sizes).
+  # All benchmarks depend on builds, so moon ci --include-relations can
+  # schedule them even when they aren't targets. Keep them opt-in. Use
+  # moonx highlights:bench --ignore-ci-checks in a CI-marked shell.
   bench:
     command: 'bun ./benchmark/bench.ts'
     deps:
       - 'build'
     options:
       cache: false
-      runInCI: 'always'
+      runInCI: 'skip'
 
   bench-tokens:
     command: 'bun ./benchmark/bench.ts --tokens'
@@ -76,7 +76,7 @@ tasks:
       - 'build'
     options:
       cache: false
-      runInCI: 'always'
+      runInCI: 'skip'
 
   bench-stream:
     command: 'bun ./benchmark/bench.ts --stream'
@@ -84,7 +84,7 @@ tasks:
       - 'build'
     options:
       cache: false
-      runInCI: 'always'
+      runInCI: 'skip'
 
   # Incremental LiveTokenizer benchmarks: eager indexing, cached reads, edit
   # latency versus the full-rebuild baseline, and retained-memory footprints.
@@ -95,7 +95,7 @@ tasks:
       - '^:build'
     options:
       cache: false
-      runInCI: 'always'
+      runInCI: 'skip'
 
   # Compile in the parent; measure startup and highlighting in fresh processes.
   bench-memory:
@@ -104,4 +104,4 @@ tasks:
       - '^:build'
     options:
       cache: false
-      runInCI: 'always'
+      runInCI: 'skip'
