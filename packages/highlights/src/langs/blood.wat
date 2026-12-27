@@ -2,6 +2,7 @@
   (import "../emitter.wat")
   (import "@pierre/wat-tools/lexer-state.wat")
   (memory-region $mem.bloodWords 288)
+  (memory-region $mem.bloodStack 256)
 
   (import "@pierre/wat-tools/common.wat")
   (import "@pierre/wat-tools/sig.wat")
@@ -98,7 +99,7 @@
   ;; Both ordinary and block strings in Blood span literal line breaks and
   ;; support backslash escapes, `$$`, `$name`, and `${expr}` interpolation.
   ;; Returns 1 past closing quote, 2 past `${`, or 0 at $end.
-  (func $bloodStringBody (param $triple i32) (param $seg i32) (result i32)
+  (func $bloodStringBody (param $triple i32) (param $seg i32) (param $skipBraced i32) (result i32)
     (local $c i32)
     (block $done
       (loop $scan
@@ -132,7 +133,7 @@
             (drop (call $stringEscapeAt (local.get $seg)))
             (local.set $seg (global.get $ptr))
             (br $scan)))
-        (local.set $seg (call $stringDollarAt (local.get $seg) (i32.const 1) (i32.const 0)))
+        (local.set $seg (call $stringDollarAt (local.get $seg) (i32.const 1) (local.get $skipBraced)))
         (br_if $scan (i32.ge_s (local.get $seg) (i32.const 0)))
         (return (i32.const 2))))
     (call $emitTok (enum.get $Token.string) (local.get $seg) (global.get $ptr))
@@ -170,8 +171,9 @@
   ;; - $rawOpen: raw string hash count + 1
   ;; - $strKind: 1=`"`, 2=`"""`, with $seg holding unemitted start (0 across chunks)
   ;; - $interp / $interpKind: active `${...}` brace depth and enclosing string kind
-  ;; - $interpStack: up to 4 outer interpolation frames packed 8 bits each:
-  ;;     (kind << 6) | min(braceDepth, 63)
+  ;; - $stackBytes: bytes used in $mem.bloodStack. Blood allows 128 active
+  ;;   interpolations. The innermost stays in locals, leaving up to 127
+  ;;   two-byte outer frames, each (kind << 14) | braceDepth.
   (func $hlBlood
     (local $c i32)
     (local $c2 i32)
@@ -190,7 +192,8 @@
     (local $seg i32)
     (local $interp i32)
     (local $interpKind i32)
-    (local $interpStack i32)
+    (local $stackBytes i32)
+    (local $frame i32)
     (local $status i32)
     (call $lexEmitLeadingContinuation)
     (block $done
@@ -213,22 +216,21 @@
             (local.set $status
               (call $bloodStringBody
                 (i32.eq (local.get $strKind) (i32.const 2))
-                (select (local.get $seg) (global.get $ptr) (local.get $seg))))
+                (select (local.get $seg) (global.get $ptr) (local.get $seg))
+                ;; Keep `${` as text when pushing would lose an outer frame or truncate its depth.
+                (i32.or
+                  (i32.ge_u (local.get $stackBytes) (i32.const 254))
+                  (i32.gt_u (local.get $interp) (i32.const 0x3fff)))))
             (local.set $seg (i32.const 0))
             (if (i32.eq (local.get $status) (i32.const 2))
               (then
                 ;; push outer interpolation frame if already nested inside `${...}`
                 (if (local.get $interp)
                   (then
-                    (local.set $interpStack
-                      (i32.or
-                        (i32.shl (local.get $interpStack) (i32.const 8))
-                        (i32.or
-                          (i32.shl (local.get $interpKind) (i32.const 6))
-                          (select
-                            (i32.const 63)
-                            (local.get $interp)
-                            (i32.gt_u (local.get $interp) (i32.const 63))))))))
+                    (i32.store16
+                      (i32.add (i32.const $mem.bloodStack) (local.get $stackBytes))
+                      (i32.or (i32.shl (local.get $interpKind) (i32.const 14)) (local.get $interp)))
+                    (local.set $stackBytes (i32.add (local.get $stackBytes) (i32.const 2)))))
                 (local.set $interpKind (local.get $strKind))
                 (local.set $interp (i32.const 1))
                 (local.set $strKind (i32.const 0)))
@@ -353,7 +355,7 @@
           (then
             (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
             (call $emitTok (enum.get $Token.string) (local.get $lhs) (global.get $ptr))
-            (call $lexString (i32.const 34) (i32.const 0) (enum.get $Token.string))
+            (call $lexString (i32.const 34) (i32.const 1) (enum.get $Token.string))
             (local.set $member (i32.const 0))
             (local.set $expect (i32.const 0))
             (global.set $sigPattern (i32.const 0))
@@ -541,12 +543,13 @@
                       (then
                         (local.set $strKind (local.get $interpKind))
                         ;; pop outer interpolation frame if present
-                        (if (local.get $interpStack)
+                        (if (local.get $stackBytes)
                           (then
-                            (local.set $interpKind
-                              (i32.and (i32.shr_u (local.get $interpStack) (i32.const 6)) (i32.const 3)))
-                            (local.set $interp (i32.and (local.get $interpStack) (i32.const 63)))
-                            (local.set $interpStack (i32.shr_u (local.get $interpStack) (i32.const 8))))
+                            (local.set $stackBytes (i32.sub (local.get $stackBytes) (i32.const 2)))
+                            (local.set $frame
+                              (i32.load16_u (i32.add (i32.const $mem.bloodStack) (local.get $stackBytes))))
+                            (local.set $interpKind (i32.shr_u (local.get $frame) (i32.const 14)))
+                            (local.set $interp (i32.and (local.get $frame) (i32.const 0x3fff))))
                           (else (local.set $interpKind (i32.const 0))))
                         (local.set $seg (global.get $ptr))
                         (local.set $hl (enum.get $Token.punctuation.special))
@@ -656,5 +659,6 @@
         (call $emitTok (local.get $hl) (local.get $lhs) (global.get $ptr))
         (local.set $member (i32.const 0))
         (local.set $expect (i32.const 0))
-        (br $next))))
+        (br $next)))
+    (global.set $liveStackBytes (local.get $stackBytes)))
 )

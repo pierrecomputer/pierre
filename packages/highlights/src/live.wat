@@ -496,9 +496,9 @@
   ;; State image layout, in order:
   ;; - [stackLen, brkLen, jsxLen] u32 header and 41 cross-chunk globals.
   ;; - 32-byte stream delimiter and 96-byte nested Markdown fence registers.
-  ;; - Active JSON/TOML or JavaScript template stack entries.
+  ;; - Active JSON, TOML, Blood or JavaScript template stack entries.
   ;; - Template HTML/CSS state, bracket and JSX stacks, then lexer checkpoints.
-  ;; JSON fences also preserve the surrounding JavaScript template stack.
+  ;; Fences with their own stack also preserve the JavaScript template stack.
   ;;
   ;; The incoming state and line bytes determine the image. Equal images
   ;; therefore mean tokenization has converged. Capture builds the full image.
@@ -517,33 +517,34 @@
         (i32.eq (local.get $lang) (enum.get $Language.json5))
         (i32.eq (local.get $lang) (enum.get $Language.jsonl)))))
 
-  ;; Find the nesting stack used by the current fence body from its language
-  ;; register. Bit 15 marks a lexer that has run. JSON and TOML use their own
-  ;; stacks. Other bodies return 0. Markdown/MDX can suspend JavaScript
-  ;; inside JSON fences, including nested Markdown fences.
+  ;; Lexers with their own nesting stack publish its used size in $liveStackBytes.
+  (func $lvLanguageStack (param $lang i32) (result i32)
+    (if (call $lvIsJson (local.get $lang))
+      (then (return (i32.const $mem.jsonStack))))
+    (if (i32.eq (local.get $lang) (enum.get $Language.toml))
+      (then (return (i32.const $mem.tomlStack))))
+    (if (i32.eq (local.get $lang) (enum.get $Language.blood))
+      (then (return (i32.const $mem.bloodStack))))
+    (i32.const 0))
+
+  ;; Bit 15 marks a fence body whose lexer has run.
   (func $lvFenceStack (param $reg i32) (result i32)
     (if (i32.eqz (i32.and (local.get $reg) (i32.const 0x8000)))
       (then (return (i32.const 0))))
-    (local.set $reg (i32.and (local.get $reg) (i32.const 0x7fff)))
-    (if (call $lvIsJson (local.get $reg))
-      (then (return (i32.const $mem.jsonStack))))
-    (if (i32.eq (local.get $reg) (enum.get $Language.toml))
-      (then (return (i32.const $mem.tomlStack))))
-    (i32.const 0))
+    (call $lvLanguageStack (i32.and (local.get $reg) (i32.const 0x7fff))))
 
   (func $lvStackBase (result i32)
     (local $p i32)
     (local $stack i32)
-    (if (call $lvIsJson (global.get $lvLang))
-      (then (return (i32.const $mem.jsonStack))))
+    (local.set $stack (call $lvLanguageStack (global.get $lvLang)))
+    (if (local.get $stack)
+      (then (return (local.get $stack))))
     ;; an open HTTP JSON body, top level or fenced: region 29 of kind 2 (see $httpBody)
     (if
       (i32.and
         (i32.eq (global.get $streamRegionKind) (i32.const 29))
         (i32.eq (i32.and (global.get $streamRegionStarted) (i32.const 3)) (i32.const 2)))
       (then (return (i32.const $mem.jsonStack))))
-    (if (i32.eq (global.get $lvLang) (enum.get $Language.toml))
-      (then (return (i32.const $mem.tomlStack))))
     (if
       (i32.and
         (i32.ne (global.get $markdownStreamFence) (i32.const 0))
@@ -566,16 +567,16 @@
             (br $fence)))))
     (i32.const $mem.jsTemplateBracketStack))
 
-  ;; blob bytes for the current stack prefix: json and toml publish their
-  ;; depth through a global; JavaScript uses the template lexer's cursor.
+  ;; Blood saves at most 127 two-byte frames. The other stacks hold 1024 bytes.
   (func $lvStackPrefix (param $base i32) (result i32)
     (local $n i32)
+    (local $limit i32)
     (if (i32.ne (local.get $base) (i32.const $mem.jsTemplateBracketStack))
       (then (local.set $n (global.get $liveStackBytes)))
       (else (local.set $n (i32.shl (global.get $jsTemplateLexSp) (i32.const 2)))))
-    (if (i32.gt_u (local.get $n) (i32.const 1024))
-      (then (local.set $n (i32.const 1024))))
-    (local.get $n))
+    (local.set $limit
+      (select (i32.const 254) (i32.const 1024) (i32.eq (local.get $base) (i32.const $mem.bloodStack))))
+    (select (local.get $n) (local.get $limit) (i32.lt_u (local.get $n) (local.get $limit))))
 
   (func $lvCaptureBlob (param $dst i32) (result i32)
     (local $p i32)

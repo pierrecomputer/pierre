@@ -304,23 +304,55 @@ test('blood: strings, escapes, nested/repeated interpolation, and quote holes', 
   );
 });
 
-test('blood: multiline ordinary strings (LF/CRLF), raw ids, variants, and streaming', () => {
-  for (const eol of ['\n', '\r\n']) {
-    const code = `let s = "first${eol}second"; let x = 1`;
-    expect(tokenKinds('blood', code)).toEqual([
+test('blood: deeply nested interpolations preserve the enclosing string', () => {
+  for (const depth of [5, 6, 9, 10, 128]) {
+    const nested = '"${'.repeat(depth) + '\nfoo("a\\"b")' + '}"'.repeat(depth);
+    const code = `let s = ${nested}\nlet after = true`;
+    const tokens = tokenKinds('blood', code);
+    expect(tokens).toContainEqual(['foo', 'function']);
+    expect(tokens).toContainEqual(['\\"', 'string.escape']);
+    expect(tokens.slice(-4)).toEqual([
       ['let', 'keyword.declaration'],
-      ['s', 'variable'],
+      ['after', 'variable'],
       ['=', 'operator'],
-      ['"first', 'string'],
-      ['second"', 'string'],
-      [';', 'punctuation.delimiter'],
-      ['let', 'keyword.declaration'],
-      ['x', 'variable'],
-      ['=', 'operator'],
-      ['1', 'number'],
+      ['true', 'boolean'],
     ]);
-    assertLineFedParity('blood', code + eol);
+    assertLineFedParity('blood', code);
   }
+});
+
+test('blood: exceeding the interpolation limit preserves outer frames', () => {
+  const inner = '"${'.repeat(128) + '\nx' + '}"'.repeat(128);
+  const code = 'let s = """${' + inner + ' + y} "tail" """\nlet after = true';
+  const tokens = tokenKinds('blood', code);
+  expect(tokens).toContainEqual(['y', 'variable']);
+  expect(tokens).toContainEqual(['"tail" """', 'string']);
+  expect(tokens).toContainEqual(['after', 'variable']);
+  assertLineFedParity('blood', code);
+});
+
+test('blood: ordinary, byte and C strings span LF and CRLF', () => {
+  for (const prefix of ['', 'b', 'c']) {
+    for (const eol of ['\n', '\r\n']) {
+      const code = `let s = ${prefix}"first${eol}second"; let x = 1`;
+      expect(tokenKinds('blood', code)).toEqual([
+        ['let', 'keyword.declaration'],
+        ['s', 'variable'],
+        ['=', 'operator'],
+        [`${prefix}"first`, 'string'],
+        ['second"', 'string'],
+        [';', 'punctuation.delimiter'],
+        ['let', 'keyword.declaration'],
+        ['x', 'variable'],
+        ['=', 'operator'],
+        ['1', 'number'],
+      ]);
+      assertLineFedParity('blood', code + eol);
+    }
+  }
+});
+
+test('blood: raw ids, variants, and streaming', () => {
   expect(
     tokenKinds(
       'blood',

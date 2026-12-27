@@ -128,6 +128,46 @@ void t.test('LiveTokenizer: edits restore TOML stacks inside fences', () => {
   }
 });
 
+void t.test('LiveTokenizer: edits restore nested Blood interpolations', () => {
+  // The later string reuses the same stack slot with a brace depth of one.
+  // Resuming at x must restore the first string's depth of two.
+  const body = [
+    'let a = "outer ${if ok { "inner ${',
+    'x}" } else { fallback }}!"',
+    'let b = "outer ${"inner ${y}"}"',
+  ];
+  for (const lang of ['blood', 'markdown', 'mdx'] as const) {
+    const lines = lang === 'blood' ? body : ['```blood', ...body, '```'];
+    const line = lang === 'blood' ? 1 : 2;
+    const code = lines.join('\n');
+    const options = { lang, theme: distinctTheme };
+    const live = new LiveTokenizer({ ...options, code });
+    const fresh = new LiveTokenizer({
+      ...options,
+      code: code.replace('x', 'z'),
+    });
+    try {
+      live.applyEdits([
+        {
+          range: {
+            start: { line, character: 0 },
+            end: { line, character: 1 },
+          },
+          newText: 'z',
+        },
+      ]);
+      assert.deepEqual(
+        live.getLineTokens(line),
+        fresh.getLineTokens(line),
+        lang
+      );
+    } finally {
+      live.dispose();
+      fresh.dispose();
+    }
+  }
+});
+
 void t.test('LiveTokenizer: edits restore HTTP JSON body stacks', () => {
   // `b` is a key only while the innermost container is an object; the later
   // JSON body leaves an array in that stack slot
