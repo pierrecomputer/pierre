@@ -64,14 +64,14 @@ tasks:
   # fixture server serves the built dist and Playwright drives real Chromium.
   test-e2e:
     script:
-      '(bun ./test/e2e/check-playwright-binary.ts || pnpm exec playwright
-      install chromium) && pnpm exec playwright test -c
-      test/e2e/playwright.config.ts'
+      'bash ../../scripts/ensure-playwright.sh diffs && pnpm exec playwright
+      test -c test/e2e/playwright.config.ts'
     deps:
       - 'build'
     inputs:
       - 'src/**/*'
       - 'test/e2e/**/*'
+      - '/scripts/ensure-playwright.sh'
     options:
       envFile: '/.env.worktree'
 

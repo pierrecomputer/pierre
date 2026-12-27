@@ -60,14 +60,14 @@ tasks:
 
   test-e2e:
     script:
-      '(bun ./test/e2e/check-playwright-binary.ts || pnpm exec playwright
-      install chromium) && pnpm exec playwright test -c
-      test/e2e/playwright.config.ts --grep-invert @diagnostic'
+      'bash ../../scripts/ensure-playwright.sh trees && pnpm exec playwright
+      test -c test/e2e/playwright.config.ts --grep-invert @diagnostic'
     deps:
       - 'build'
     inputs:
       - 'src/**/*'
       - 'test/e2e/**/*'
+      - '/scripts/ensure-playwright.sh'
       - '$TREES_CROSS_BROWSER'
     options:
       envFile: '/.env.worktree'
