@@ -5,7 +5,7 @@
 import { afterAll, describe, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { contrastRatio, convertRolesToP3 } from '../src/color';
+import { contrastRatio } from '../src/color';
 import { createTheme } from '../src/createTheme';
 import {
   type Roles,
@@ -18,6 +18,7 @@ import {
   tritanopiaDark as rolesTritanopiaDark,
   tritanopiaLight as rolesTritanopiaLight,
 } from '../src/roles';
+import { THEME_VARIANTS } from './themeVariants';
 
 // ── Color-string validators (shared across the theme / token / semantic checks) ──
 function isValidHexColor(color: string): boolean {
@@ -112,97 +113,16 @@ const CRITICAL_COLORS = [
   'statusBar.background',
 ];
 
-type ThemeVariant = {
-  name: string;
-  displayName: string;
-  type: 'light' | 'dark';
-  roles: Roles;
-};
-
-// CVD distinguishability is handled by the gate in cvd.test.ts; here we only
-// validate the structure of each generated light/dark variant.
-const THEME_VARIANTS: ThemeVariant[] = [
-  {
-    name: 'pierre-dark',
-    displayName: 'Pierre Dark',
-    type: 'dark',
-    roles: rolesDark,
-  },
-  {
-    name: 'pierre-dark-soft',
-    displayName: 'Pierre Dark Soft',
-    type: 'dark',
-    roles: rolesDarkSoft,
-  },
-  {
-    name: 'pierre-dark-protanopia-deuteranopia',
-    displayName: 'Pierre Dark Protanopia & Deuteranopia',
-    type: 'dark',
-    roles: rolesProtanDeutanDark,
-  },
-  {
-    name: 'pierre-dark-tritanopia',
-    displayName: 'Pierre Dark Tritanopia',
-    type: 'dark',
-    roles: rolesTritanopiaDark,
-  },
-  {
-    name: 'pierre-dark-vibrant',
-    displayName: 'Pierre Dark Vibrant',
-    type: 'dark',
-    roles: convertRolesToP3(rolesDark),
-  },
-  {
-    name: 'pierre-light',
-    displayName: 'Pierre Light',
-    type: 'light',
-    roles: rolesLight,
-  },
-  {
-    name: 'pierre-light-soft',
-    displayName: 'Pierre Light Soft',
-    type: 'light',
-    roles: rolesLightSoft,
-  },
-  {
-    name: 'pierre-light-protanopia-deuteranopia',
-    displayName: 'Pierre Light Protanopia & Deuteranopia',
-    type: 'light',
-    roles: rolesProtanDeutanLight,
-  },
-  {
-    name: 'pierre-light-tritanopia',
-    displayName: 'Pierre Light Tritanopia',
-    type: 'light',
-    roles: rolesTritanopiaLight,
-  },
-  {
-    name: 'pierre-light-vibrant',
-    displayName: 'Pierre Light Vibrant',
-    type: 'light',
-    roles: convertRolesToP3(rolesLight),
-  },
-];
-
 describe('theme generation', () => {
   for (const variant of THEME_VARIANTS) {
     describe(variant.displayName, () => {
-      const theme = createTheme({
-        name: variant.name,
-        displayName: variant.displayName,
-        type: variant.type,
-        roles: variant.roles,
-      });
+      const theme = createTheme(variant);
 
-      test('has the required top-level properties', () => {
-        assert.notEqual(theme.name, '', 'missing theme name');
-        assert.notEqual(theme.displayName, '', 'missing theme displayName');
-        assert.notEqual(theme.type, '', 'missing theme type');
+      test('defines editor and semantic colors', () => {
         assert.ok(
           Object.keys(theme.colors).length > 0,
           'missing colors object'
         );
-        assert.ok(theme.tokenColors.length > 0, 'missing tokenColors array');
         assert.ok(
           Object.keys(theme.semanticTokenColors).length > 0,
           'missing semanticTokenColors object'

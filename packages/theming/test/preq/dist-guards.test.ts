@@ -44,11 +44,7 @@ beforeAll(() => {
 });
 
 describe('core dist guard', () => {
-  test('finds no violations in the current clean dist', () => {
-    const violations = findCoreViolations(DIST_DIR);
-    expect(violations).toEqual([]);
-  });
-
+  // theming:build runs the guard on dist. These fixtures verify the guard.
   // Positive-control: verify the guard actually flags a file that imports shiki.
   // We write a temp dir with a fake index.js that imports shiki and assert that
   // findCoreViolations reports the violation. This proves the guard detects
