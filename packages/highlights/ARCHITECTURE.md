@@ -496,24 +496,48 @@ until half of its functions are that small. They are not dead code.
 `wat-tools/wat/lexer.wat` as its driver. The host gives its names IDs from 256,
 so a custom lexer cannot take a built-in ID.
 
-To add a language, add its import and its `language-table` entry in
-`languages.wat`. The build then makes its module in `dist/langs/` too. Add the
-import at the end of the list: import order sets the memory addresses and
-byte-set numbers of every lexer, so an import in the middle changes the code of
-the lexers after it. If the new lexer calls a helper of another lexer, give it a
-copy with `(func-variant $copy $helper)`. Binaryen inlines a larger helper only
-while it has one caller. If the lexer must keep its locals between stream
-chunks, add its function to the `lexers` set in
-[`wat-tools/highlights.ts`](../wat-tools/highlights.ts). Add a language test and
-a sample in [`test/_samples.ts`](./test/_samples.ts). Markdown fences use the
-new names automatically.
+### Adding a language
 
-For changes to saved state, update the live capture, reset, and restore code.
+Add the import and the `language-table` entry in
+[`src/languages.wat`](./src/languages.wat). The build then makes the module in
+`dist/langs/` too. Append the import to keep the memory addresses and byte-set
+numbers of existing lexers stable. Markdown fences use the new names
+automatically. Add a language test and a sample in
+[`test/_samples.ts`](./test/_samples.ts).
+
+If the new lexer calls a helper of another lexer, give it a copy with
+`(func-variant $copy $helper)`. Binaryen inlines a larger helper only while it
+has one caller.
+
+If the lexer needs locals across lines, add its function to the `lexers` set in
+[`wat-tools/highlights.ts`](../wat-tools/highlights.ts). A
+[stream checkpoint](#streaming) saves a local stack depth. The entries in Wasm
+memory need separate handling for live edits because later lines can overwrite
+them.
+
+- Check the language's nesting limit. Bound each push and handle overflow
+  without dropping an outer frame or truncating its fields.
+- For a stack like [Blood's](./src/langs/blood.wat), publish the used byte count
+  in `$liveStackBytes` on exit, including zero. Register the stack in
+  `$lvLanguageStack` for both direct use and fenced code. Check the copy limit
+  in `$lvStackPrefix` and the capture, reset, and restore paths in
+  [`src/live.wat`](./src/live.wat).
+- Test the limit and one level beyond it. Check token kinds inside the nested
+  construct and on the next line. For example, the
+  [Blood tests](./test/blood_test.ts) put an escaped quote in an interpolated
+  expression and check that the next declaration is still code. Use
+  `assertLineFedParity` to compare streamed and whole input.
+- For [live edits](./test/live_embedded_stack_test.ts), make a later line reuse
+  the same stack slot with a different value. Edit the earlier line and compare
+  its tokens with a fresh run, both directly and in Markdown and MDX fences.
+
 Before you add entries to `$Token`, check the fixed capacities for themes and
 the emitter.
 
 Token IDs define the theme ABI. The enum lists names alphabetically and places
 rare tokens last. This keeps a one-byte constant for each common token.
+
+### Verification
 
 Most tests compile WAT directly and import `lib/`. The modular, custom-lexer,
 and workerd tests import the built package, so `moon run highlights:test` builds
