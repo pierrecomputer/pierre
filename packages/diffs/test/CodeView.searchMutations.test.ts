@@ -509,18 +509,24 @@ describe('CodeView incremental find', () => {
     );
   });
 
+  // Exercise the real match cap without allocating a separate line for every
+  // result in each mutation. The slicing suite covers one match per line.
+  const matchesPerLine = 100;
+  const matchLine = `${'target '.repeat(matchesPerLine)}\n`;
+
   for (const change of ['update', 'remove', 'add']) {
     test(`${change} at the match limit ${change === 'add' ? 'changes nothing' : 'searches on from where the limit stopped'}`, async () => {
+      const capped =
+        matchLine.repeat(Math.floor(MAX_SEARCH_MATCHES / matchesPerLine)) +
+        'target\n'.repeat(MAX_SEARCH_MATCHES % matchesPerLine);
       await withViewer(
-        [
-          fileItem('capped', 'target\n'.repeat(MAX_SEARCH_MATCHES)),
-          fileItem('later'),
-        ],
+        [fileItem('capped', capped), fileItem('later')],
         async ({ viewer, root, finish }) => {
           fillSearch(root, 'target');
           await finish();
           const before = getSearchState(viewer).matches;
           expect(before).toHaveLength(MAX_SEARCH_MATCHES);
+          expect(before.at(-1)?.itemId).toBe('capped');
           if (change === 'update')
             viewer.updateItem({ ...fileItem('capped', 'missing'), version: 1 });
           else if (change === 'remove') viewer.removeItem('capped');
@@ -541,16 +547,14 @@ describe('CodeView incremental find', () => {
   test('an edit at the match limit finds the rest of the item the limit cut short', async () => {
     // The first item holds about 60% of the limit and the second about 70%, so
     // the limit is reached part way through the second.
-    const matchesPerLine = 100;
-    const line = `${'target '.repeat(matchesPerLine)}\n`;
     const editedLines = Math.ceil((MAX_SEARCH_MATCHES * 0.6) / matchesPerLine);
     const cutLines = Math.ceil((MAX_SEARCH_MATCHES * 0.7) / matchesPerLine);
     const editedCount = editedLines * matchesPerLine;
     const cutCount = cutLines * matchesPerLine;
     await withViewer(
       [
-        fileItem('edited', line.repeat(editedLines)),
-        fileItem('cut', line.repeat(cutLines)),
+        fileItem('edited', matchLine.repeat(editedLines)),
+        fileItem('cut', matchLine.repeat(cutLines)),
         fileItem('later'),
       ],
       async ({ viewer, root, states, finish }) => {
@@ -726,7 +730,7 @@ describe('CodeView incremental find', () => {
           ).toHaveLength(2000);
           expect(matches).toHaveLength(3001);
         },
-        { diffStyle }
+        { diffStyle, parseDiffOptions: { preferredDiffLib: '@pierre/patches' } }
       );
     });
   }
