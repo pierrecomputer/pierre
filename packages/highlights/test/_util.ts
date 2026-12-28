@@ -202,6 +202,29 @@ export function loadSplitLang(name: Lang): TestSplitHl {
   };
 }
 
+// Run the lexer at every byte boundary, including inside multibyte characters.
+// If two consecutive cuts produce exactly the same HTML for the same input,
+// the preceding check already proved its text and tag balance.
+export function checkByteSplits(
+  split: TestSplitHl,
+  lang: string,
+  input: string
+): void {
+  const length = Buffer.byteLength(input);
+  let previous: string | undefined;
+  for (let at = 0; at <= length; at++) {
+    const html = split(input, at);
+    if (at > 0 && html === previous) continue;
+    assert.equal(
+      textOf(html),
+      input,
+      `${lang}: byte ${at}/${length} of ${JSON.stringify(input)}`
+    );
+    assertBalancedSpans(html);
+    previous = html;
+  }
+}
+
 const WRAPPER_RE =
   /^<pre class="highlights"( style="[^"<>]*")?><code>([\s\S]*)<\/code><\/pre>$/;
 
@@ -238,8 +261,15 @@ export interface TestSpan {
  * Return spans in source order and assert balanced tags.
  */
 export function spansOf(html: string): TestSpan[] {
-  const body = bodyOf(html);
   const out: TestSpan[] = [];
+  assertBalancedSpans(html, out);
+  return out;
+}
+
+// Most byte-boundary checks need only the nesting invariant. Decode and
+// allocate individual span contents only for callers inspecting the runs.
+export function assertBalancedSpans(html: string, out?: TestSpan[]): void {
+  const body = bodyOf(html);
   let depth = 0;
   let color: string | null = null;
   let font: string | null = null;
@@ -248,9 +278,9 @@ export function spansOf(html: string): TestSpan[] {
   let m;
   while ((m = re.exec(body)) !== null) {
     if (m[0] === '</span>') {
-      assert.equal(depth, 1, `unbalanced </span> in ${html}`);
+      if (depth !== 1) assert.fail(`unbalanced </span> in ${html}`);
       depth = 0;
-      out.push({
+      out?.push({
         color,
         font,
         text: body
@@ -260,15 +290,14 @@ export function spansOf(html: string): TestSpan[] {
           .replace(/&amp;/g, '&'),
       });
     } else {
-      assert.equal(depth, 0, `nested <span> in ${html}`);
+      if (depth !== 0) assert.fail(`nested <span> in ${html}`);
       depth = 1;
       color = m[1];
       font = m[2];
       start = m.index + m[0].length;
     }
   }
-  assert.equal(depth, 0, `unclosed <span> in ${html}`);
-  return out;
+  if (depth !== 0) assert.fail(`unclosed <span> in ${html}`);
 }
 
 /**
@@ -291,7 +320,7 @@ export function checkInvariants(
     input,
     `lossless invariant broken for ${JSON.stringify(input)}`
   );
-  spansOf(html); // asserts balance
+  assertBalancedSpans(html);
   return html;
 }
 

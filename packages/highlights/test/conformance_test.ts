@@ -15,7 +15,9 @@ import tokenTypes from '../lib/token-types';
 import { generateLanguages, listTokenTypes } from '../scripts/build';
 import { samples } from './_samples';
 import {
+  assertBalancedSpans,
   bodyOf,
+  checkByteSplits,
   distinctTheme as distinct,
   flatTokens as flat,
   fullModule,
@@ -23,7 +25,6 @@ import {
   kindOfColor,
   loadSplitLang,
   makeRand,
-  spansOf,
   textOf,
 } from './_util';
 
@@ -170,7 +171,7 @@ function htmlRuns(html: string): Run[] {
 function checkHtml(lang: Lang, code: string): string {
   const html = htmlOf(lang, code);
   assert.equal(textOf(html), code, `${lang}: lossless ${JSON.stringify(code)}`);
-  spansOf(html);
+  assertBalancedSpans(html);
   return html;
 }
 
@@ -413,7 +414,7 @@ for (const name of lexers) {
         dec.decode(cutBytes),
         `${name}: cut at ${cut}`
       );
-      spansOf(html);
+      assertBalancedSpans(html);
     }
     const head = sample.slice(0, Math.floor(sample.length / 3));
     for (const opener of openers) {
@@ -455,18 +456,7 @@ for (const name of lexers) {
         '// aé日本🙂z\nx',
         '<p aé="日本🙂">é</p>',
       ];
-      for (const input of inputs) {
-        const length = enc.encode(input).length;
-        for (let at = 0; at <= length; at++) {
-          const html = split(input, at);
-          assert.equal(
-            textOf(html),
-            input,
-            `${name}: byte ${at}/${length} of ${JSON.stringify(input.slice(0, 24))}`
-          );
-          spansOf(html);
-        }
-      }
+      for (const input of inputs) checkByteSplits(split, name, input);
     }
   );
 
