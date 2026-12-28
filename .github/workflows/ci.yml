@@ -41,6 +41,9 @@ jobs:
           key: ${{ github.repository }}-playwright-browsers-${{ runner.os }}
           path: ~/.cache/ms-playwright
 
+      - name: Check formatting and licenses
+        run: moon run root:format-check root:check-licenses
+
       # Note on targets: moon ci executes every affected runInCI-enabled
       # task — the target list adds entry points (so cold runs are explicit)
       # but never subtracts. Anything that must not run in CI is
@@ -59,14 +62,6 @@ jobs:
       # --summary detailed appends an end-of-log recap naming every action
       # with status, duration, and cache hash, so a failed target is readable
       # from the log tail without scrolling through interleaved task output.
-      - name: Run format
-        run: >-
-          moon run root:format-check
-
-      - name: Check licenses
-        run: >-
-          moon run root:check-licenses
-
       - name: Run affected tasks
         env:
           # Only an E2E cache miss needs to install system libraries. Both
