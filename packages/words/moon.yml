@@ -31,8 +31,19 @@ tasks:
     deps:
       - 'build'
 
+  # Run the Node and Bun suites independently once the same dist is ready.
   test:
-    script: 'node --test test/*_test.ts && bun test test/react_test.tsx'
+    command: 'noop'
+    deps:
+      - 'test-node'
+      - 'test-react'
+    options:
+      # Only the two runners have results to cache and replay.
+      cache: false
+      merge: 'replace'
+
+  test-node:
+    script: 'node --test test/*_test.ts'
     deps:
       - 'build'
     inputs:
@@ -40,10 +51,20 @@ tasks:
       - '!node_modules/**'
       - '!dist/**'
       - '!**/*.tsbuildinfo'
+      - '!test/react_test.tsx'
       # grow_test.ts enables two additional memory-growth cases on request.
       - '$WORDS_HUGE'
-    options:
-      merge: 'replace'
+
+  test-react:
+    command: 'bun test test/react_test.tsx'
+    deps:
+      - 'build'
+    inputs:
+      - 'test/react_test.tsx'
+      - 'test/spec/**/*'
+      - 'lib/**/*'
+      - 'html/**/*'
+      - 'react/**/*'
 
   # The full test target already runs spec_test.ts via test/*_test.ts.
   test-spec:
