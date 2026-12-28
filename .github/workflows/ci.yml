@@ -14,6 +14,9 @@ env:
   NO_COLOR: 1
   # The runners have network access. Avoid probing it on every proto launch.
   PROTO_OFFLINE: '0'
+  # The setup action installs the pinned tools and dependencies once per job.
+  MOON_SKIP_SETUP_TOOLCHAIN: 'true'
+  MOON_SKIP_INSTALL_DEPS: 'true'
   # Timing run for PR #1454. Execute every selected task, even on a cache hit.
   MOON_CACHE: write
 

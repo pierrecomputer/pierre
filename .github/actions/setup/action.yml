@@ -1,7 +1,7 @@
 name: Select affected tasks and set up caches
 description: >-
-  Restore the pinned toolchain and each job's Blacksmith caches. Moon runs pnpm
-  install with the frozen lockfile when a task requires dependencies.
+  Restore the pinned toolchain and each job's Blacksmith caches. Install the
+  locked dependencies only when this job has work.
 
 inputs:
   lane:
@@ -96,3 +96,10 @@ runs:
           ${{ github.repository }}-moon-outputs-${{ runner.os }}-${{ inputs.lane
           }}
         path: ${{ github.workspace }}/.moon/cache/outputs
+
+    # Run the frozen install once, even when Moon is asked to rebuild
+    # everything from scratch (write-only cache mode skips installation).
+    - name: Install dependencies
+      if: steps.select.outputs.targets != ''
+      shell: bash
+      run: pnpm install --frozen-lockfile
