@@ -88,9 +88,20 @@ moon run root:format root:lint
 moon exec :typecheck --affected
 ```
 
-plus the focused tests for whatever you changed (`moonx <project>:test`). CI
-runs the affected portion of the graph (`moon ci --include-relations`), so a
-green local baseline usually means a green PR.
+plus the focused tests for whatever you changed (`moonx <project>:test`).
+
+CI asks Moon for affected tasks and their dependents, then splits the work
+across Blacksmith runners. To inspect the jobs for local changes, run
+`moon query tasks --affected --downstream deep | bun scripts/ci-matrix.ts`. Each
+job builds its own prerequisites. The two docs builds use separate checkouts
+because they write the same public files.
+
+The browser jobs split each affected Playwright suite across three runners. To
+reproduce one shard locally, run
+`PIERRE_PLAYWRIGHT_SHARD=1/3 moon run diffs:test-e2e` or
+`TREES_CROSS_BROWSER=1 PIERRE_PLAYWRIGHT_SHARD=1/3 moon run trees:test-e2e`.
+When updating Playwright, update the matching Microsoft image tag and digest in
+`.github/workflows/ci.yml` too.
 
 ## Repo conventions
 

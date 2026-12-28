@@ -71,21 +71,20 @@ tasks:
   # the jsdom unit suite cannot exercise. Mirrors the trees E2E setup: a Vite
   # fixture server serves the built dist and Playwright drives real Chromium.
   test-e2e:
-    script:
-      'bash ../../scripts/ensure-playwright.sh diffs && pnpm exec playwright
-      test -c test/e2e/playwright.config.ts'
+    command: 'bash ../../scripts/run-playwright.sh'
     deps:
       - 'build'
     inputs:
       - 'src/**/*'
       - 'test/e2e/**/*'
-      - '/scripts/ensure-playwright.sh'
+      - '/scripts/run-playwright.sh'
       - '/scripts/load-worktree-env.mjs'
+      - '$PIERRE_PLAYWRIGHT_IMAGE'
+      - '$PIERRE_PLAYWRIGHT_SHARD'
     options:
       envFile: '/.env.worktree'
 
-  # Spawned by playwright's webServer (also under CI); DIFFS_E2E_PORT is
-  # provided by the caller, with a worktree-offset default for manual runs.
+  # Standalone fixture server for manual runs and profiling.
   test-e2e-server:
     script:
       'DIFFS_E2E_PORT=${DIFFS_E2E_PORT:-$(( ${PIERRE_PORT_OFFSET:-0} + 4175 ))}

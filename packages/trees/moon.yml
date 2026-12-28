@@ -73,16 +73,16 @@ tasks:
       runInCI: 'skip'
 
   test-e2e:
-    script:
-      'bash ../../scripts/ensure-playwright.sh trees && pnpm exec playwright
-      test -c test/e2e/playwright.config.ts --grep-invert @diagnostic'
+    command: 'bash ../../scripts/run-playwright.sh --grep-invert @diagnostic'
     deps:
       - 'build'
     inputs:
       - 'src/**/*'
       - 'test/e2e/**/*'
-      - '/scripts/ensure-playwright.sh'
+      - '/scripts/run-playwright.sh'
       - '/scripts/load-worktree-env.mjs'
+      - '$PIERRE_PLAYWRIGHT_IMAGE'
+      - '$PIERRE_PLAYWRIGHT_SHARD'
       - '$TREES_CROSS_BROWSER'
     options:
       envFile: '/.env.worktree'
@@ -100,9 +100,7 @@ tasks:
       runInCI: 'skip'
       envFile: '/.env.worktree'
 
-  # Spawned by playwright's webServer (also under CI) and by the profiler;
-  # FILE_TREE_E2E_PORT is provided by the caller, with a worktree-offset
-  # default for manual runs.
+  # Standalone fixture server for manual runs and profiling.
   test-e2e-server:
     script:
       'FILE_TREE_E2E_PORT=${FILE_TREE_E2E_PORT:-$(( ${PIERRE_PORT_OFFSET:-0} +
