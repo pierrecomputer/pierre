@@ -17,8 +17,6 @@ env:
   # The setup action installs the pinned tools and dependencies once per job.
   MOON_SKIP_SETUP_TOOLCHAIN: 'true'
   MOON_SKIP_INSTALL_DEPS: 'true'
-  # Timing run for PR #1454. Execute every selected task, even on a cache hit.
-  MOON_CACHE: write
 
 jobs:
   # Start every runner on the push. Each checks the same Moon graph against
