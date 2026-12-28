@@ -181,9 +181,9 @@ void test('resolves an exact module to one chunk on either path separator', () =
 
 void test('published coverage accounts for every installed Words lexer and real shared grammar', async () => {
   const coverage = await loadDownloadCoverage();
-  assert.equal(coverage.wordsLanguages.length, 191);
+  assert.equal(coverage.wordsLanguages.length, 192);
   assert.equal(coverage.streamdownLanguages.length, 242);
-  assert.equal(coverage.sharedLanguages.length, 186);
+  assert.equal(coverage.sharedLanguages.length, 187);
   assert.deepEqual(coverage.wordsOnlyLanguages, [
     'blood',
     'cuda',
@@ -191,7 +191,7 @@ void test('published coverage accounts for every installed Words lexer and real 
     'promql',
     'tsrx',
   ]);
-  assert.equal(coverage.shared.loadedStreamdownLanguages.length, 203);
+  assert.equal(coverage.shared.loadedStreamdownLanguages.length, 204);
   assert.ok(coverage.shared.loadedStreamdownLanguages.includes('regexp'));
   assert.ok(
     !coverage.shared.loadedStreamdownLanguages.includes('shellsession')
