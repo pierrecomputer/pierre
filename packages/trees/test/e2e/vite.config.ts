@@ -5,6 +5,17 @@ const defaultPort = 9221;
 const portFromEnv = Number(process.env.FILE_TREE_E2E_PORT);
 const port = Number.isFinite(portFromEnv) ? portFromEnv : defaultPort;
 
+// Prebundle the same dist entries for fresh Playwright contexts. The
+// standalone server keeps watching individual modules for manual profiling.
+const prebundle = process.env.PIERRE_E2E_PREBUNDLE === '1';
+const entries: Record<string, string> = prebundle
+  ? {
+      '/dist/index.js': '@pierre/trees',
+      '/dist/react/index.js': '@pierre/trees/react',
+      '/dist/wasm.js': '@pierre/trees/wasm',
+    }
+  : {};
+
 const config: UserConfig = defineConfig({
   publicDir: resolve(
     import.meta.dirname,
@@ -15,9 +26,12 @@ const config: UserConfig = defineConfig({
     'apps/docs/public'
   ),
   root: resolve(import.meta.dirname, '..', '..'),
-  // The context-menu fixture loads the built React adapter dynamically.
-  // Prebundle its imports so Vite won't reload other fixtures mid-test.
-  optimizeDeps: { include: ['react', 'react/jsx-runtime'] },
+  resolve: { alias: entries },
+  optimizeDeps: {
+    // Refresh the bundle even when a dist rebuild leaves the lockfile alone.
+    force: prebundle,
+    include: ['react', 'react/jsx-runtime', ...Object.values(entries)],
+  },
   server: {
     host: '127.0.0.1',
     port,

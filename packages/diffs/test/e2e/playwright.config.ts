@@ -36,6 +36,7 @@ const config: PlaywrightTestConfig = defineConfig({
   },
   webServer: {
     command: `DIFFS_E2E_PORT=${e2ePort} moon run diffs:test-e2e-server`,
+    env: { PIERRE_E2E_PREBUNDLE: '1' },
     url: `${e2eBaseUrl}/test/e2e/fixtures/diff-render.html`,
     reuseExistingServer: false,
     timeout: 60_000,

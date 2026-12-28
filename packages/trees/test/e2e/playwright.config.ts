@@ -36,6 +36,7 @@ const config: PlaywrightTestConfig = defineConfig({
   },
   webServer: {
     command: `FILE_TREE_E2E_PORT=${e2ePort} moon run trees:test-e2e-server`,
+    env: { PIERRE_E2E_PREBUNDLE: '1' },
     url: `${e2eBaseUrl}/test/e2e/fixtures/file-tree-style-isolation.html`,
     reuseExistingServer: false,
     timeout: 60_000,
