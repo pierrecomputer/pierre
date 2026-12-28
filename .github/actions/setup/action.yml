@@ -29,13 +29,19 @@ runs:
       id: tools
       shell: bash
       env:
-        PINS: ${{ hashFiles('.prototools', '.proto/plugins/**') }}
+        PINS:
+          ${{ hashFiles('.prototools', '.proto/plugins/**',
+          '.moon/toolchains.yml') }}
       run: |
         echo "MOON_HOME=$HOME/.proto/moon" >> "$GITHUB_ENV"
         echo "pins=$PINS" >> "$GITHUB_OUTPUT"
-        if [[ -n "$PINS" && -f ~/.proto/pierre-pins && "$(cat ~/.proto/pierre-pins)" == "$PINS" ]]; then
+        if [[ -n "$PINS" && -d ~/.proto/moon/plugins && -f ~/.proto/pierre-pins ]] &&
+            [[ "$(cat ~/.proto/pierre-pins)" == "$PINS" ]]; then
           echo "$HOME/.proto/bin" >> "$GITHUB_PATH"
           echo "$HOME/.proto/shims" >> "$GITHUB_PATH"
+          # Avoid resolving installed plugins over the network. This only
+          # affects proto and Moon. pnpm still runs a frozen install below.
+          echo 'PROTO_OFFLINE=1' >> "$GITHUB_ENV"
           echo 'ready=true' >> "$GITHUB_OUTPUT"
         fi
 

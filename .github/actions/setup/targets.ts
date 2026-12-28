@@ -5,26 +5,16 @@ interface Task {
   options: { runInCI: boolean | 'always' | 'only' | 'skip' };
 }
 
-// The two Next builds write different contents to the same public/llms*.txt
-// files, so they need separate checkouts to run at the same time.
-function jobFor(target: string): string {
-  switch (target) {
-    case 'docs:build':
-      return 'docs-diffs';
-    case 'docs:build-trees-site':
-      return 'docs-trees';
-    case 'highlights:test':
-      return 'highlights';
-    case 'diffs:test':
-      return 'diffs';
-    case 'diffs:test-e2e':
-      return 'diffs-e2e';
-    case 'trees:test-e2e':
-      return 'trees-e2e';
-    default:
-      return 'checks';
-  }
-}
+// Give slow suites their own runners. The two Next builds also need separate
+// checkouts because they write different contents to public/llms*.txt.
+const dedicated = new Map([
+  ['docs:build', 'docs-diffs'],
+  ['docs:build-trees-site', 'docs-trees'],
+  ['highlights:test', 'highlights'],
+  ['diffs:test', 'diffs'],
+  ['diffs:test-e2e', 'diffs-e2e'],
+  ['trees:test-e2e', 'trees-e2e'],
+]);
 
 // Only named root checks opt in to 'always'. Other tasks using that setting
 // include local formatters, benchmarks and dev servers with no CI entry point.
@@ -36,7 +26,7 @@ const groups = new Map<string, string[]>([
 for (const project of Object.values(tasks)) {
   for (const { target, options } of Object.values(project)) {
     if (options.runInCI !== true && options.runInCI !== 'only') continue;
-    const name = jobFor(target);
+    const name = dedicated.get(target) ?? 'checks';
     const targets = groups.get(name) ?? [];
     targets.push(target);
     groups.set(name, targets);
@@ -50,5 +40,8 @@ if (lane == null) {
   console.log(JSON.stringify(Object.fromEntries(groups), null, 2));
 } else {
   const name = lane.replace(/-\d+$/, '');
+  if (name !== 'checks' && ![...dedicated.values()].includes(name)) {
+    throw new Error(`Unknown CI job: ${lane}`);
+  }
   console.log(groups.get(name)?.join(' ') ?? '');
 }
