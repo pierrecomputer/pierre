@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { openSync, readFileSync } from 'node:fs';
+import { openSync } from 'node:fs';
 import { arch, cpus, totalmem, type } from 'node:os';
 import { WriteStream } from 'node:tty';
 import type { Language } from 'tree-sitter-highlight';
@@ -10,6 +10,14 @@ import { lineRecordsToTokens, resolveOptionThemes } from '../lib/tokens';
 import { optimizeWasm, transformWat, wat2wasm } from '../scripts/build';
 import pierreDark from '../themes/pierre-dark.json' with { type: 'json' };
 import pierreLight from '../themes/pierre-light.json' with { type: 'json' };
+import {
+  assertStream,
+  type FixtureLang,
+  FIXTURES,
+  STREAM_FIXTURES,
+  streamChunks,
+  TOKEN_FIXTURES,
+} from './highlight-fixtures';
 import { measure, type Measurement } from './measure';
 
 const enc = new TextEncoder();
@@ -24,51 +32,6 @@ const dim = (s: string) => `\x1b[90m${s}\x1b[0m`;
 const tokensOnly = process.argv.includes('--tokens');
 const tokenStages = tokensOnly && process.argv.includes('--stages');
 const streamOnly = process.argv.includes('--stream');
-
-/** The languages the benchmark fixtures cover in every contender. */
-type FixtureLang = 'ts' | 'jsonc' | 'css' | 'html';
-
-interface Fixture {
-  name: string;
-  lang: FixtureLang;
-  input: string;
-}
-
-const FIXTURES: Fixture[] = [
-  { name: 'tiny.css.txt', lang: 'css', input: loadFixture('tiny.css') },
-  { name: 'tiny.html.txt', lang: 'html', input: loadFixture('tiny.html') },
-  { name: 'tiny.jsonc.txt', lang: 'jsonc', input: loadFixture('tiny.jsonc') },
-  { name: 'tiny.ts.txt', lang: 'ts', input: loadFixture('tiny.ts') },
-
-  { name: 'small.css.txt', lang: 'css', input: loadFixture('small.css') },
-  { name: 'small.html.txt', lang: 'html', input: loadFixture('small.html') },
-  { name: 'small.jsonc.txt', lang: 'jsonc', input: loadFixture('small.jsonc') },
-  { name: 'small.ts.txt', lang: 'ts', input: loadFixture('small.ts') },
-
-  { name: 'large.css.txt', lang: 'css', input: loadFixture('large.css') },
-  { name: 'large.html.txt', lang: 'html', input: loadFixture('large.html') },
-  { name: 'large.jsonc.txt', lang: 'jsonc', input: loadFixture('large.jsonc') },
-  { name: 'large.ts.txt', lang: 'ts', input: loadFixture('large.ts') },
-];
-const TOKEN_FIXTURES: Fixture[] = [
-  ...FIXTURES.filter((f) => f.lang === 'ts'),
-  {
-    name: 'unicode-lines.ts',
-    lang: 'ts',
-    input: 'const greeting = "日本語 🎈"; // naïve résumé\n'.repeat(10_000),
-  },
-];
-const STREAM_FIXTURES: Fixture[] = [
-  ...FIXTURES,
-  TOKEN_FIXTURES[TOKEN_FIXTURES.length - 1],
-];
-
-function loadFixture(name: string): string {
-  return readFileSync(
-    new URL(`./fixtures/${name}.txt`, import.meta.url),
-    'utf8'
-  );
-}
 
 interface Column {
   title: string;
@@ -310,30 +273,12 @@ function benchmarkStream(contenders: Contender[]) {
   ];
 
   // Validate every fixture before starting the slower timing runs.
-  const fixtures = STREAM_FIXTURES.map(({ name, lang, input }) => {
-    const chunks: string[] = [];
-    for (let at = 0; at < input.length; at += 4096) {
-      chunks.push(input.slice(at, at + 4096));
-    }
-    const lines = input.split(/\r?\n/);
+  const fixtures = STREAM_FIXTURES.map((fixture) => {
+    const chunks = streamChunks(fixture.input);
     for (const stream of streams) {
-      const tokens = stream(chunks, lang);
-      assert.equal(tokens.length, lines.length, `${name}: streamed line count`);
-      for (const [i, line] of tokens.entries()) {
-        assert.ok(
-          line.map((token) => token.content).join('') === lines[i],
-          `${name}: streamed content on line ${i}`
-        );
-        for (const token of line) {
-          assert.ok(
-            input.slice(token.offset, token.offset + token.content.length) ===
-              token.content,
-            `${name}: streamed offset on line ${i}`
-          );
-        }
-      }
+      assertStream(fixture, stream(chunks, fixture.lang));
     }
-    return { name, lang, input, chunks };
+    return { ...fixture, chunks };
   });
   const rows = [];
   for (const { name, lang, input, chunks } of fixtures) {

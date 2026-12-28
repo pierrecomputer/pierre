@@ -3,11 +3,18 @@ import {
   codeToTokens,
   LiveTokenizer,
   pierreDark,
+  StreamTokenizer,
+  type ThemedToken,
 } from '@pierre/highlights';
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 
+import {
+  assertStream,
+  loadFixture,
+  STREAM_FIXTURES,
+  streamChunks,
+} from '../benchmark/highlight-fixtures';
 import {
   editScenarios,
   lineEdits,
@@ -26,10 +33,7 @@ for (const [name, repeat] of [
   ['large', 10],
 ] as const) {
   test(`HTML and token output cover ${name}.ts ×${repeat}`, () => {
-    const input = readFileSync(
-      new URL(`../benchmark/fixtures/${name}.ts.txt`, import.meta.url),
-      'utf8'
-    ).repeat(repeat);
+    const input = loadFixture(`${name}.ts`).repeat(repeat);
     const html = codeToHtml(input, options);
     assert.ok(html.length > Buffer.byteLength(input));
     assert.equal(decoder.decode(html.subarray(0, 4)), '<pre');
@@ -41,6 +45,21 @@ for (const [name, repeat] of [
     for (const [index, row] of tokens.entries()) {
       assert.equal(row.map((token) => token.content).join(''), lines[index]);
     }
+  });
+}
+
+for (const fixture of STREAM_FIXTURES) {
+  test(`streamed text and offsets survive 4096-character batches in ${fixture.name}`, () => {
+    const stream = new StreamTokenizer({
+      lang: fixture.lang,
+      theme: pierreDark,
+    });
+    const tokens: ThemedToken[][] = [];
+    for (const chunk of streamChunks(fixture.input)) {
+      tokens.push(...stream.pushCode(chunk));
+    }
+    tokens.push(...stream.end());
+    assertStream(fixture, tokens);
   });
 }
 
