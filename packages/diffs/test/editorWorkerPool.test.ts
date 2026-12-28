@@ -1934,7 +1934,7 @@ describe('an editor attaching while the pool is highlighting', () => {
       expect(() => editor.edit(instance)).toThrow('not ready to edit');
       const ready = instance.prepareForEditing();
       // Preparing joins the request already in flight.
-      await wait(20);
+      await dom.flushFrames();
       expect(worker.fileRequestCount).toBe(1);
       expect(
         fileContainer.shadowRoot?.querySelector('[data-line="1"]')?.innerHTML ??
@@ -1995,7 +1995,7 @@ describe('an editor attaching while the pool is highlighting', () => {
       expect(instance.isReadyToEdit()).toBe(false);
       expect(() => editor.edit(instance)).toThrow('not ready to edit');
       const ready = instance.prepareForEditing();
-      await wait(20);
+      await dom.flushFrames();
       expect(worker.diffRequestCount).toBe(1);
 
       respondWithHighlightedDiff(manager, worker, request, fileDiff);
@@ -2210,7 +2210,7 @@ describe('an editor attaching while the pool is highlighting', () => {
       // as any read-only render of an unhighlighted file does; the session
       // asks no further.
       instance.rerender();
-      await wait(20);
+      await dom.flushFrames();
       expect(worker.fileRequestCount).toBe(2);
       expect(consoleError).toHaveBeenCalled();
       instance.cleanUp();
@@ -2408,7 +2408,7 @@ describe('rendering when an editor attaches', () => {
       const lineBefore =
         fileContainer.shadowRoot?.querySelector('[data-line="1"]');
       const detach = instance.__attachEditor(createEditorInstance('file'));
-      await wait(50);
+      await dom.flushFrames();
 
       expect(updates).toBe(updatesBefore);
       expect(
@@ -2478,7 +2478,7 @@ describe('rendering when an editor attaches', () => {
         await withTimeout(worker.waitForFileRequest()),
         plainFileCode(FILE_CONTENTS)
       );
-      await wait(50);
+      await dom.flushFrames();
 
       const updatesBefore = updates;
       const siblingUpdatesBefore = siblingUpdates;
@@ -2544,7 +2544,7 @@ describe('rendering when an editor attaches', () => {
           children: [],
         },
       ]);
-      await wait(50);
+      await dom.flushFrames();
       expect(fileContainer.shadowRoot?.innerHTML ?? '').toContain('data-char');
       expect(fileContainer.shadowRoot?.innerHTML ?? '').not.toContain(
         'data-pool-result'
@@ -2647,7 +2647,7 @@ describe('rendering when an editor attaches', () => {
       // keeps the rows on screen by key and adds the row for the editor's
       // empty last line after the file's final newline.
       await waitFor(() => expect(attaches).toBe(1));
-      await wait(50);
+      await dom.flushFrames();
 
       expect(instanceChangedCalls).toBe(callsBefore + 1);
       expect(fileContainer.shadowRoot?.querySelector('[data-content]')).toBe(
@@ -2698,7 +2698,7 @@ describe('rendering when an editor attaches', () => {
       const lineBefore =
         fileContainer.shadowRoot?.querySelector('[data-line="1"]');
       const detach = instance.__attachEditor(createEditorInstance('file'));
-      await wait(50);
+      await dom.flushFrames();
 
       expect(updates).toBe(updatesBefore);
       expect(
@@ -2740,7 +2740,7 @@ describe('rendering when an editor attaches', () => {
 
       const updatesBefore = updates;
       const detach = instance.__attachEditor(createEditorInstance('file'));
-      await wait(50);
+      await dom.flushFrames();
 
       expect(updates).toBe(updatesBefore);
       expect(instance.options.useTokenTransformer).toBeUndefined();

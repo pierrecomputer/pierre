@@ -5,7 +5,7 @@ import { File } from '../src/components/File';
 import { FileDiff } from '../src/components/FileDiff';
 import { Editor } from '../src/editor/editor';
 import { disposeHighlighter } from '../src/highlighter/shared_highlighter';
-import { installDom, wait } from './domHarness';
+import { installDom, waitForEditableContent } from './domHarness';
 import {
   createInitializedManager,
   installAnimationFramePolyfill,
@@ -28,24 +28,6 @@ afterAll(async () => {
   restoreAnimationFrame?.();
   await disposeHighlighter();
 });
-
-async function waitForEditable(container: HTMLElement): Promise<HTMLElement> {
-  for (let attempt = 0; attempt < 200; attempt++) {
-    const content = Array.from(
-      container.shadowRoot?.querySelectorAll<HTMLElement>('[data-content]') ??
-        []
-    ).find(
-      (element) =>
-        element.contentEditable === 'true' ||
-        element.getAttribute('contenteditable') === 'true'
-    );
-    if (content != null) {
-      return content;
-    }
-    await wait(10);
-  }
-  throw new Error('editor content did not become editable');
-}
 
 test('File edit mode works when the pool theme differs from component options', async () => {
   const dom = installDom();
@@ -75,7 +57,7 @@ test('File edit mode works when the pool theme differs from component options', 
     });
     await instance.prepareForEditing();
     editor.edit(instance);
-    const content = await waitForEditable(fileContainer);
+    const content = await waitForEditableContent(fileContainer);
     expect(content.getAttribute('role')).toBe('textbox');
   } finally {
     editor.cleanUp();
@@ -114,7 +96,7 @@ test('FileDiff edit mode works when the pool theme differs from component option
     instance.render({ fileDiff, fileContainer, forceRender: true });
     await instance.prepareForEditing();
     editor.edit(instance);
-    const content = await waitForEditable(fileContainer);
+    const content = await waitForEditableContent(fileContainer);
     expect(content.getAttribute('role')).toBe('textbox');
   } finally {
     editor.cleanUp();

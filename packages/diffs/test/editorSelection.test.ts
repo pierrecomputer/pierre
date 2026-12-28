@@ -48,7 +48,7 @@ import type {
 } from '../src/editor/types';
 import { disposeHighlighter } from '../src/highlighter/shared_highlighter';
 import type { FileContents } from '../src/types';
-import { installDom, wait } from './domHarness';
+import { installDom, wait, waitForEditableContent } from './domHarness';
 
 afterAll(async () => {
   await disposeHighlighter();
@@ -4112,24 +4112,6 @@ describe('per-range replacements of different lengths on one line', () => {
 // Public Editor.setSelections scenarios: these need the real Editor, mounted
 // through the same File-backed harness the editorPublicApi suite uses.
 // ---------------------------------------------------------------------------
-
-async function waitForEditableContent(
-  container: HTMLElement
-): Promise<HTMLElement> {
-  for (let attempt = 0; attempt < 20; attempt++) {
-    const content = container.shadowRoot?.querySelector('[data-content]');
-    if (
-      content instanceof HTMLElement &&
-      (content.contentEditable === 'true' ||
-        content.getAttribute('contenteditable') === 'true')
-    ) {
-      return content;
-    }
-    await wait(0);
-  }
-
-  throw new Error('editor content did not become editable');
-}
 
 interface EditorFixture {
   cleanup(): void;
