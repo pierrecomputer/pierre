@@ -26,6 +26,8 @@ export interface InstallDomOptions {
 
 export interface DomHandle {
   window: JSDOM['window'];
+  /** Wait for pending animation frames, including frames queued by a render. */
+  flushFrames(): Promise<void>;
   cleanup(): void;
   /**
    * Registers the element that document.elementFromPoint(x, y) returns for an
@@ -311,6 +313,13 @@ export function installDom(options: InstallDomOptions = {}): DomHandle {
 
   return {
     window: dom.window,
+    async flushFrames() {
+      await wait();
+      await waitFor(() => frames.size === 0, { interval: 1 });
+      if (frames.size !== 0) {
+        throw new Error(`Still waiting for ${frames.size} animation frames`);
+      }
+    },
     setElementFromPoint(x: number, y: number, element: Element): void {
       pointTargets.set(`${x},${y}`, element);
     },
