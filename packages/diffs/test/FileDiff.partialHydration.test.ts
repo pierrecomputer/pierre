@@ -901,7 +901,7 @@ describe('FileDiff partial hydration', () => {
     }
   });
 
-  test('rendering a partial diff after a full diff replaces the rendered metadata', () => {
+  test('rendering a partial diff after a full diff replaces the rendered metadata', async () => {
     const { cleanup } = installDom();
     let instance: TestFileDiff | undefined;
     try {
@@ -913,12 +913,15 @@ describe('FileDiff partial hydration', () => {
         disableFileHeader: true,
       });
 
-      instance.render({
+      await instance.initializeHighlighterForTest();
+      const didRenderFull = instance.render({
         fileContainer,
         fileDiff: fullDiff,
         deferManagers: true,
         preventEmit: true,
       });
+      expect(didRenderFull).toBe(true);
+      expect(instance.getInputDiffForTest()).toBe(fullDiff);
 
       const didRender = instance.render({
         fileContainer,

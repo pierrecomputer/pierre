@@ -1,5 +1,6 @@
 import { findSimdCallersWithoutSimd } from '@pierre/wat-tools';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { HighlightsHighlighter, langIdOf } from '../lib/highlighter';
@@ -13,6 +14,14 @@ import {
 } from '../scripts/build';
 import { cssVariables, pierreDark } from '../themes/index';
 import { samples } from './_samples';
+import { fullModule, fullSource } from './_util';
+
+// highlights:test depends on the build. Check the exact optimized bytes we
+// ship against the source and disassemble them once for both structural checks.
+const optimized = readFileSync(
+  new URL('../dist/highlights.wasm', import.meta.url)
+);
+const optimizedText = wasmToText(optimized);
 
 const words = Array.from({ length: 30 }, (_, i) =>
   'abcdefghijklmnopqrstuvwxyzabcde'.slice(0, i + 2)
@@ -39,29 +48,39 @@ const common = transformWat(
 const commonModule = new WebAssembly.Module(
   wat2wasm(commonUrl.pathname, common.code)
 );
-const instance = new WebAssembly.Instance(commonModule);
-const {
-  memory,
-  lookup,
-  lower,
-  scratch,
-  input: inputAt,
-} = instance.exports as {
-  memory: WebAssembly.Memory;
-  lookup: (length: number) => number;
-  lower: (length: number) => number;
-  scratch: WebAssembly.Global;
-  input: WebAssembly.Global;
-};
-const bytes = new Uint8Array(memory.buffer);
-const inputPtr = Number(inputAt.value);
+// The lowercase scratch guard deliberately overwrites neighboring bytes.
+// Keep it separate from the keyword table used by the lookup test.
+function commonFixture() {
+  const instance = new WebAssembly.Instance(commonModule);
+  const {
+    memory,
+    lookup,
+    lower,
+    scratch,
+    input: inputAt,
+  } = instance.exports as {
+    memory: WebAssembly.Memory;
+    lookup: (length: number) => number;
+    lower: (length: number) => number;
+    scratch: WebAssembly.Global;
+    input: WebAssembly.Global;
+  };
+  const bytes = new Uint8Array(memory.buffer);
+  const inputPtr = Number(inputAt.value);
+  return { bytes, inputPtr, lookup, lower, scratch };
+}
+
 const enc = new TextEncoder();
 
 void test('lib/highlighter.ts writes input at $mem.input', () => {
-  assert.equal(new HighlightsHighlighter(commonModule).inputPtr, inputPtr);
+  assert.equal(
+    new HighlightsHighlighter(commonModule).inputPtr,
+    commonFixture().inputPtr
+  );
 });
 
 void test('keyword SIMD compares every byte at lengths 2 through 31', () => {
+  const { bytes, inputPtr, lookup } = commonFixture();
   for (const word of words) {
     const input = enc.encode(word);
     for (const padding of [0, 0xff]) {
@@ -81,6 +100,7 @@ void test('keyword SIMD compares every byte at lengths 2 through 31', () => {
 });
 
 void test('lowercase SIMD preserves non-letters and stays inside scratch', () => {
+  const { bytes, inputPtr, lower, scratch } = commonFixture();
   const dst = Number(scratch.value);
   for (let length = 0; length <= 32; length++) {
     for (let first = 0; first < 256; first += 16) {
@@ -105,12 +125,10 @@ void test(
   'optimized Wasm preserves every language in all output modes',
   { timeout: 60_000 },
   () => {
-    const url = new URL('../src/highlights.wat', import.meta.url);
-    const wasm = wat2wasm(url.pathname, transformWat(url).code);
-    const optimized = optimizeWasm(wasm);
-    const highlighters = [wasm, optimized].map(
-      (binary) => new HighlightsHighlighter(new WebAssembly.Module(binary))
-    );
+    const highlighters = [
+      new HighlightsHighlighter(fullModule()),
+      new HighlightsHighlighter(new WebAssembly.Module(optimized)),
+    ];
     for (const [lang, { code }] of Object.entries(samples)) {
       for (const theme of [pierreDark, cssVariables]) {
         const output = highlighters.map((hl) =>
@@ -129,7 +147,7 @@ void test(
 void test('live state hashing and comparison ignore bytes beyond the state', () => {
   const url = new URL('../src/highlights.wat', import.meta.url);
   // Public highlighter exports would keep every lexer alive during optimization.
-  const code = transformWat(url)
+  const code = fullSource()
     .code.replace(/\(export "(?!memory")[^"]+"\)/g, '')
     .replace(
       /\)\s*$/,
@@ -210,12 +228,9 @@ void test(
   'every caller of a SIMD function uses SIMD itself, before and after Binaryen',
   { timeout: 60_000 },
   () => {
-    const url = new URL('../src/highlights.wat', import.meta.url);
-    const { code } = transformWat(url);
-    const optimized = wasmToText(optimizeWasm(wat2wasm(url.pathname, code)));
     for (const [label, text] of [
-      ['preprocessed source', code],
-      ['optimized module', optimized],
+      ['preprocessed source', fullSource().code],
+      ['optimized module', optimizedText],
     ] as const) {
       const { functions, simd, violations } = findSimdCallersWithoutSimd(text);
       assert.ok(functions > 300, `${label}: found the module functions`);
@@ -252,15 +267,16 @@ void test(
   'no i32.eqz negates a compound condition, before or after Binaryen',
   { timeout: 60_000 },
   () => {
-    const url = new URL('../src/highlights.wat', import.meta.url);
-    const { code } = transformWat(url);
     const compound = /\(\s*i32\.eqz\s*\(\s*i32\.(?:and|or)\b/;
-    assert.equal(code.match(compound), null, 'preprocessed source');
-    const optimized = wasmToText(optimizeWasm(wat2wasm(url.pathname, code)));
-    assert.equal(optimized.match(compound), null, 'optimized module');
+    assert.equal(
+      fullSource().code.match(compound),
+      null,
+      'preprocessed source'
+    );
+    assert.equal(optimizedText.match(compound), null, 'optimized module');
     // the rewrite must not have removed the negations themselves
     assert.ok(
-      /\(i32\.shr_u\s*\(i32\.clz/.test(optimized),
+      /\(i32\.shr_u\s*\(i32\.clz/.test(optimizedText),
       'rewritten form present'
     );
   }

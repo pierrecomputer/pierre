@@ -7,33 +7,17 @@ import { Editor } from '../src/editor/editor';
 import { disposeHighlighter } from '../src/highlighter/shared_highlighter';
 import type { DiffsHighlighter, FileContents } from '../src/types';
 import { parseDiffFromFile } from '../src/utils/parseDiffFromFile';
-import { installDom, wait, waitFor } from './domHarness';
+import {
+  findAdditionContent,
+  installDom,
+  wait,
+  waitFor,
+  waitForEditableContent,
+} from './domHarness';
 
 afterAll(async () => {
   await disposeHighlighter();
 });
-
-// The editor attaches to the additions (new-file) side of a diff. That column
-// is the `[data-code]` element without `data-deletions`; its editable lines
-// live in the child marked `data-content`.
-function findAdditionContent(container: HTMLElement): HTMLElement | undefined {
-  const shadow = container.shadowRoot;
-  if (shadow == null) {
-    return undefined;
-  }
-  for (const code of shadow.querySelectorAll<HTMLElement>('[data-code]')) {
-    if (code.dataset.deletions !== undefined) {
-      continue;
-    }
-    for (const child of code.children) {
-      const el = child as HTMLElement;
-      if (el.dataset.content !== undefined) {
-        return el;
-      }
-    }
-  }
-  return undefined;
-}
 
 // Reads the on-screen text of a 1-based line on the additions side.
 function lineText(
@@ -384,16 +368,7 @@ describe('diff editor: display-option toggle mid-edit', () => {
       forceRender: true,
     });
     editor.edit(fileDiff);
-    for (let attempt = 0; attempt < 40; attempt++) {
-      const content = findAdditionContent(container);
-      if (
-        content != null &&
-        content.getAttribute('contenteditable') === 'true'
-      ) {
-        break;
-      }
-      await wait(0);
-    }
+    await waitForEditableContent(container);
 
     try {
       typeAt(editor, 0, 5, '\nINSERTED');
@@ -421,17 +396,6 @@ describe('diff editor: display-option toggle mid-edit', () => {
     }
   });
 });
-
-// Waits for the editor to mark the additions column editable after an attach.
-async function waitForEditable(container: HTMLElement): Promise<void> {
-  for (let attempt = 0; attempt < 40; attempt++) {
-    const content = findAdditionContent(container);
-    if (content != null && content.getAttribute('contenteditable') === 'true') {
-      return;
-    }
-    await wait(0);
-  }
-}
 
 describe('file editor: theme toggle mid-edit', () => {
   // The plain-file twin of "keeps focus when replacement does not emit blur":
@@ -532,7 +496,7 @@ describe('diff editor: detach then re-attach', () => {
       editor.cleanUp('recycle');
       await wait(0);
       editor.edit(fileDiff);
-      await waitForEditable(container);
+      await waitForEditableContent(container);
 
       // A keystroke typed after the re-attach must paint into the DOM, not just
       // land in the model. Pre-fix the re-attach reused the stale document and
@@ -584,7 +548,7 @@ describe('diff editor: detach then re-attach', () => {
         forceRender: true,
       });
       editor.edit(fileDiff);
-      await waitForEditable(container);
+      await waitForEditableContent(container);
 
       typeAt(editor, 0, 5, 'X');
       await wait(0);
@@ -633,7 +597,7 @@ describe('diff editor: detach then re-attach', () => {
         forceRender: true,
       });
       editor.edit(remountedFileDiff);
-      await waitForEditable(remountedContainer);
+      await waitForEditableContent(remountedContainer);
       expect(lineText(remountedContainer, 1)).toBe('alpha');
 
       resolveStaleSync?.(highlighter);

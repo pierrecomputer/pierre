@@ -4,8 +4,8 @@ import type { SupportedLanguages } from '../../types';
 import { isWorkerContext } from '../../utils/isWorkerContext';
 import type { ResolvedLanguage } from '../../worker';
 import {
+  PLAIN_TEXT_ALIASES,
   RegisteredCustomLanguages,
-  RegisteredHighlightsLanguages,
   ResolvedLanguages,
   ResolvingLanguages,
 } from './constants';
@@ -33,18 +33,23 @@ export async function resolveLanguage(
       if (Object.prototype.hasOwnProperty.call(bundledLanguages, lang))
         loader = bundledLanguages[lang as BundledLanguage];
     }
-    if (loader == null && !RegisteredHighlightsLanguages.has(lang))
-      throw new Error(
-        `resolveLanguage: "${lang}" not found in bundled or custom languages`
+    if (
+      loader == null &&
+      !PLAIN_TEXT_ALIASES.has(lang) &&
+      !ResolvedLanguages.has(lang)
+    ) {
+      console.error(
+        `Shiki does not support language "${lang}". Rendering as plain text.`
       );
-    // Shiki ignores Highlights lexers: a name with only a Highlights lexer
-    // gets an empty grammar and renders as plain text.
+    }
+    // Keep the requested ID for editors and workers. Give empty grammars
+    // their own scope so e.g. "html.basic" can't shadow Shiki's HTML grammar.
     const data =
       loader == null
         ? [
             {
               name: lang,
-              scopeName: `text.${lang}`,
+              scopeName: `text.diffs-fallback.${lang}`,
               patterns: [],
               repository: {},
             },

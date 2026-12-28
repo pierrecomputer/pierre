@@ -3,14 +3,14 @@ import t from 'node:test';
 
 import type { ThemedToken } from '../lib/core';
 import { codeToTokens, init, StreamTokenizer } from '../lib/core';
-import { transformWat, wat2wasm } from '../scripts/build';
 import pierreDark from '../themes/pierre-dark.json' with { type: 'json' };
 import {
   assertLineFedParity,
   checkInvariants,
   colorOf,
   flatTokens,
-  loadLang,
+  fullModule,
+  loadEmbeddedLang,
   spansOf,
   type TestLang,
   themeColor,
@@ -19,11 +19,9 @@ import {
 
 let mdx: TestLang;
 t.before(() => {
-  mdx = loadLang('mdx', '$hlMdx');
+  mdx = loadEmbeddedLang('mdx');
   // streaming tests go through the stream driver in highlights.wat
-  const url = new URL('../src/highlights.wat', import.meta.url);
-  const { code } = transformWat(url);
-  init(new WebAssembly.Module(wat2wasm(url.pathname, code)));
+  init(fullModule());
 });
 
 const TITLE = themeColor('title');
@@ -87,7 +85,7 @@ void t.test('mdx: malformed JSX and split ranges stay bounded', () => {
   ]) {
     checkInvariants(mdx.hl, src);
   }
-  const split = loadLang('mdx', '$hlMdx', 10);
+  const split = loadEmbeddedLang('mdx', 10);
   checkInvariants(split.hl, '# hi\n<Card>{value}</Card>\n');
 });
 

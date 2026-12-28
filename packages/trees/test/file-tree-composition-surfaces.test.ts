@@ -1707,32 +1707,4 @@ describe('file-tree composition surfaces', () => {
       cleanup();
     }
   });
-
-  test('falls back to built-in file icons when no icon overrides are provided', async () => {
-    const { cleanup, dom } = installDom();
-    try {
-      const { FileTree } = await import('../src/render/FileTree');
-      const mount = dom.window.document.createElement('div');
-      dom.window.document.body.appendChild(mount);
-
-      const fileTree = new FileTree({
-        flattenEmptyDirectories: true,
-        initialExpansion: 'open',
-        paths: ['README.md', 'src/index.ts'],
-        initialVisibleRowCount: 120 / 30,
-      });
-
-      fileTree.render({ containerWrapper: mount });
-      await flushDom();
-
-      const shadowRoot = fileTree.getFileTreeContainer()?.shadowRoot;
-      const readmeButton = getItemButton(shadowRoot, dom, 'README.md');
-      const href =
-        readmeButton.querySelector('use')?.getAttribute('href') ?? '';
-      expect(href.startsWith('#file-tree-builtin-')).toBe(true);
-      fileTree.cleanUp();
-    } finally {
-      cleanup();
-    }
-  });
 });

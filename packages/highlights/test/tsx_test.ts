@@ -11,7 +11,8 @@ import {
   bodyOf,
   checkInvariants,
   colorOf,
-  loadLang,
+  fullModule,
+  loadEmbeddedLang,
   spansOf,
   type TestHlOptions,
   type TestLang,
@@ -23,11 +24,9 @@ import {
 let tsx: TestLang;
 
 t.before(() => {
-  tsx = loadLang('tsx', '$hlTsx');
+  tsx = loadEmbeddedLang('tsx');
   // the full module drives the chunked StreamTokenizer parity checks below
-  const url = new URL('../src/highlights.wat', import.meta.url);
-  const { code } = transformWat(url);
-  init(new WebAssembly.Module(wat2wasm(url.pathname, code)));
+  init(fullModule());
 });
 
 void t.test(

@@ -13,43 +13,17 @@ import type { SelectionActionContext } from '../src/editor/selectionAction';
 import type { EditorSelection } from '../src/editor/types';
 import { disposeHighlighter } from '../src/highlighter/shared_highlighter';
 import type { FileContents, RenderRange } from '../src/types';
-import { installDom, wait } from './domHarness';
+import { installDom, wait, waitForEditableContent } from './domHarness';
 
 afterAll(async () => {
   await disposeHighlighter();
 });
-
-async function waitForEditableContent(
-  container: HTMLElement
-): Promise<HTMLElement> {
-  for (let attempt = 0; attempt < 20; attempt++) {
-    const content = container.shadowRoot?.querySelector('[data-content]');
-    if (
-      content instanceof HTMLElement &&
-      (content.contentEditable === 'true' ||
-        content.getAttribute('contenteditable') === 'true')
-    ) {
-      return content;
-    }
-    await wait(0);
-  }
-
-  throw new Error('editor content did not become editable');
-}
 
 interface SelectionActionFixture {
   cleanup(): void;
   content: HTMLElement;
   editor: Editor<'file', undefined>;
   triggerResizeObserver(target: Element): void;
-  window: Window & {
-    CompositionEvent: {
-      new (
-        type: string,
-        eventInitDict?: CompositionEventInit
-      ): CompositionEvent;
-    };
-  };
 }
 
 async function createSelectionActionFixture(
@@ -88,7 +62,6 @@ async function createSelectionActionFixture(
     content,
     editor,
     triggerResizeObserver: dom.triggerResizeObserver,
-    window: dom.window as unknown as SelectionActionFixture['window'],
   };
 }
 
@@ -690,7 +663,6 @@ describe('Editor selection action', () => {
       }
     );
 
-    const originalGetSelection = document.getSelection.bind(document);
     try {
       // Focus before selecting so #contentHasFocus is set without the focus
       // handler re-syncing a not-yet-existing selection.
@@ -720,15 +692,15 @@ describe('Editor selection action', () => {
       const lineElement1 = lineElements.find((el) => el.dataset.line === '2')!;
       // A direction-less, bounds-identical range, mirroring what a refocus
       // selectionchange reports through getComposedRanges.
-      const refocusRange = {
+      const refocusRange = new window.StaticRange({
         startContainer: lineElement0,
         startOffset: 0,
         endContainer: lineElement1,
         endOffset: 0,
-      } as unknown as StaticRange;
-      document.getSelection = (() => ({
+      });
+      Object.assign(document.getSelection()!, {
         getComposedRanges: () => [refocusRange],
-      })) as unknown as typeof document.getSelection;
+      });
 
       document.dispatchEvent(new Event('selectionchange'));
 
@@ -739,7 +711,6 @@ describe('Editor selection action', () => {
         character: 0,
       });
     } finally {
-      document.getSelection = originalGetSelection;
       cleanup();
     }
   });
@@ -750,15 +721,16 @@ describe('Editor selection action', () => {
   // these must be ignored outright rather than reaching the bounds-comparison
   // branch — confirms the two fixes don't interact badly.
   test('composition-time selectionchange does not affect a backward selection', async () => {
-    const { cleanup, editor, content, window } =
-      await createSelectionActionFixture('hello\nworld', {
+    const { cleanup, editor, content } = await createSelectionActionFixture(
+      'hello\nworld',
+      {
         enabledSelectionAction: true,
         renderSelectionAction() {
           return document.createElement('div');
         },
-      });
+      }
+    );
 
-    const originalGetSelection = document.getSelection.bind(document);
     try {
       content.dispatchEvent(new Event('focus'));
 
@@ -792,15 +764,15 @@ describe('Editor selection action', () => {
       // different bounds from the current selection's start ({0, 0}).
       // Reaching the bounds-comparison branch at all would collapse the
       // selection there; only ignoring the event outright keeps it intact.
-      const compositionRange = {
+      const compositionRange = new window.StaticRange({
         startContainer: lineElement1,
         startOffset: 0,
         endContainer: lineElement1,
         endOffset: 0,
-      } as unknown as StaticRange;
-      document.getSelection = (() => ({
+      });
+      Object.assign(document.getSelection()!, {
         getComposedRanges: () => [compositionRange],
-      })) as unknown as typeof document.getSelection;
+      });
 
       document.dispatchEvent(new Event('selectionchange'));
 
@@ -818,7 +790,6 @@ describe('Editor selection action', () => {
         })
       );
     } finally {
-      document.getSelection = originalGetSelection;
       cleanup();
     }
   });

@@ -8,13 +8,13 @@ import {
   LiveTokenizer,
   StreamTokenizer,
 } from '../lib/core';
-import { transformWat, wat2wasm } from '../scripts/build';
 import pierreDark from '../themes/pierre-dark.json' with { type: 'json' };
 import {
   assertLineFedParity,
   bodyOf,
   checkInvariants,
   colorOf,
+  fullModule,
   loadLang,
   spansOf,
   type TestLang,
@@ -28,9 +28,7 @@ let json: TestLang;
 t.before(() => {
   json = loadLang('json', '$hlJson');
   // the streaming tests below run StreamTokenizer over the whole module
-  const url = new URL('../src/highlights.wat', import.meta.url);
-  const { code } = transformWat(url);
-  init(new WebAssembly.Module(wat2wasm(url.pathname, code)));
+  init(fullModule());
 });
 
 /** Tokens for `code` fed one line per chunk - the LiveTokenizer's shape. */

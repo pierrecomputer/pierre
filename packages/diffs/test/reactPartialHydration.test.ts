@@ -222,7 +222,10 @@ describe('React partial diff hydration', () => {
         thenSpy.mockRestore();
       }
 
-      finishLoading?.({ oldFile, newFile });
+      await act(async () => {
+        finishLoading?.({ oldFile, newFile });
+        await wait(0);
+      });
       await waitFor(() => attachedText === newFile.contents);
       expect(editorsCreated).toBe(1);
     } finally {
@@ -278,7 +281,10 @@ describe('React partial diff hydration', () => {
         root!.render(renderDiff(false));
         await wait(0);
       });
-      finishLoading?.({ oldFile, newFile });
+      await act(async () => {
+        finishLoading?.({ oldFile, newFile });
+        await wait(0);
+      });
       await waitForHydratedMetadata(partial);
       await wait(0);
       expect(editorsCreated).toBe(0);

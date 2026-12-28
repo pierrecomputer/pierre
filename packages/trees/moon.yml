@@ -50,6 +50,20 @@ tasks:
       persistent: true
       runInCI: 'skip'
 
+  # Run independent DOM fixtures in separate processes while sharing the
+  # loaded package and jsdom within each worker.
+  test:
+    args: '--parallel=2 --no-isolate'
+    # Bun imports the profile fixture, but only Playwright runs .pw.ts files.
+    inputs:
+      - '**/*'
+      - '!node_modules/**'
+      - '!dist/**'
+      - '!**/*.tsbuildinfo'
+      - '!test/e2e/**/*.pw.ts'
+      - '!test/e2e/playwright.config.ts'
+      - '!test/e2e/vite.config.ts'
+
   coverage:
     command: 'bun test --coverage'
     deps:
@@ -59,15 +73,16 @@ tasks:
       runInCI: 'skip'
 
   test-e2e:
-    script:
-      '(bun ./test/e2e/check-playwright-binary.ts || pnpm exec playwright
-      install chromium) && pnpm exec playwright test -c
-      test/e2e/playwright.config.ts --grep-invert @diagnostic'
+    command: 'bash ../../scripts/run-playwright.sh --grep-invert @diagnostic'
     deps:
       - 'build'
     inputs:
       - 'src/**/*'
       - 'test/e2e/**/*'
+      - '/scripts/run-playwright.sh'
+      - '/scripts/load-worktree-env.mjs'
+      - '$PIERRE_PLAYWRIGHT_IMAGE'
+      - '$PIERRE_PLAYWRIGHT_SHARD'
       - '$TREES_CROSS_BROWSER'
     options:
       envFile: '/.env.worktree'
@@ -85,9 +100,7 @@ tasks:
       runInCI: 'skip'
       envFile: '/.env.worktree'
 
-  # Spawned by playwright's webServer (also under CI) and by the profiler;
-  # FILE_TREE_E2E_PORT is provided by the caller, with a worktree-offset
-  # default for manual runs.
+  # Standalone fixture server for manual runs and profiling.
   test-e2e-server:
     script:
       'FILE_TREE_E2E_PORT=${FILE_TREE_E2E_PORT:-$(( ${PIERRE_PORT_OFFSET:-0} +

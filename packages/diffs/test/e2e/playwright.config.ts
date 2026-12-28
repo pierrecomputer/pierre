@@ -35,7 +35,9 @@ const config: PlaywrightTestConfig = defineConfig({
     viewport: { width: 1200, height: 800 },
   },
   webServer: {
-    command: `DIFFS_E2E_PORT=${e2ePort} moon run diffs:test-e2e-server`,
+    // Run the installed Vite directly so the browser image needs no Moon setup.
+    command: 'node ../../node_modules/vite/bin/vite.js --config vite.config.ts',
+    env: { DIFFS_E2E_PORT: String(e2ePort), PIERRE_E2E_PREBUNDLE: '1' },
     url: `${e2eBaseUrl}/test/e2e/fixtures/diff-render.html`,
     reuseExistingServer: false,
     timeout: 60_000,

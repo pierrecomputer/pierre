@@ -73,6 +73,9 @@ async function withViewer(
   const states: SearchPanelState[] = [];
   const viewer = new CodeView({
     ...options,
+    // Edited diffs are recomputed on detach. Use the same engine that
+    // created these large all-lines-changed fixtures during setup.
+    parseDiffOptions: { preferredDiffLib: '@pierre/patches' },
     useTokenTransformer: true,
     createEditor: (type, settings, key) => new Editor(type, settings, key),
     onSearchStateChange: (state) => {
@@ -125,7 +128,8 @@ describe('CodeView sliced find', () => {
       const after = before.replaceAll('old', 'new');
       const fileDiff = parseDiffFromFile(
         { name: 'd.txt', contents: before },
-        { name: 'd.txt', contents: after }
+        { name: 'd.txt', contents: after },
+        { preferredDiffLib: '@pierre/patches' }
       );
       const items: CodeViewItem<undefined>[] = [
         fileItem('edited', undefined, true),
@@ -897,7 +901,8 @@ describe('CodeView sliced find', () => {
       const contents = original.replaceAll('old', 'new');
       const fileDiff = parseDiffFromFile(
         { name: 'scoped.txt', contents: original },
-        { name: 'scoped.txt', contents }
+        { name: 'scoped.txt', contents },
+        { preferredDiffLib: '@pierre/patches' }
       );
       const item: CodeViewItem<undefined> =
         kind === 'file'
@@ -1044,12 +1049,15 @@ describe('CodeView sliced find', () => {
   });
 
   test('a hidden match can fill the last place at the cap', async () => {
-    const cutLength = 'target '.length * (MAX_SEARCH_MATCHES - 1);
+    // Keep the first match on screen so the search visits the full long
+    // line without creating a DOM Range for each of its 900,000 matches.
+    const prefix = 'target\n' + 'blank\n'.repeat(200);
+    const cutLength = 'target '.length * (MAX_SEARCH_MATCHES - 2);
     await withViewer(
       [
         fileItem(
           'long',
-          'target '.repeat(MAX_SEARCH_MATCHES + 100) + '\ntarget'
+          prefix + 'target '.repeat(MAX_SEARCH_MATCHES + 100) + '\ntarget'
         ),
       ],
       async ({ viewer, root, finish }) => {
@@ -1057,7 +1065,12 @@ describe('CodeView sliced find', () => {
         await finish();
         const { matches } = getSearchState(viewer);
         expect(matches).toHaveLength(MAX_SEARCH_MATCHES);
-        expect(matches.at(-1)?.startCharacter).toBe(cutLength);
+        expect(matches.at(-2)?.cutOff).toBeUndefined();
+        expect(matches.at(-1)).toMatchObject({
+          startCharacter: cutLength,
+          endCharacter: cutLength + 'target'.length,
+          cutOff: true,
+        });
       },
       { tokenizeMaxLineLength: cutLength }
     );

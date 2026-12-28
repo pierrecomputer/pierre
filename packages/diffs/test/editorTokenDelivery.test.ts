@@ -8,7 +8,8 @@ import {
   getSharedHighlighter,
 } from '../src/highlighter/shared_highlighter';
 import type { HighlighterTypes, RenderRange, ThemeTypes } from '../src/types';
-import { installDom, wait, waitFor } from './domHarness';
+import { installDom, waitFor } from './domHarness';
+import { installTokenizerDom } from './tokenizerDom';
 
 // Each test loads its backend fresh: only one highlighter type can be loaded.
 beforeEach(disposeHighlighter);
@@ -32,7 +33,8 @@ interface Scenario {
   run(
     editor: Editor<'file'>,
     file: File,
-    root: HTMLDivElement
+    root: HTMLDivElement,
+    settle: () => Promise<void>
   ): void | Promise<void>;
 }
 
@@ -100,20 +102,20 @@ const scenarios: Record<string, Scenario> = {
   },
   'a background pass that runs while recycled': {
     themeType: 'dark',
-    async run(editor, file, root) {
+    async run(editor, file, root, settle) {
       editor.applyEdits([edit(0, '/*')]);
       recycle(file, root);
-      await wait(100);
+      await settle();
       reattach(editor, file, root, 25);
     },
   },
   'an edit while recycled': {
     themeType: 'dark',
-    async run(editor, file, root) {
+    async run(editor, file, root, settle) {
       recycle(file, root);
-      await wait(100);
+      await settle();
       editor.applyEdits([edit(10, '/*')]);
-      await wait(100);
+      await settle();
       reattach(editor, file, root, 10);
     },
   },
@@ -235,18 +237,7 @@ for (const backend of backends) {
         themes: ['pierre-dark', 'pierre-light'],
         langs: ['typescript'],
       });
-      const dom = installDom();
-      // Shiki schedules its background pass through window messages.
-      const saved = {
-        addEventListener: globalThis.addEventListener,
-        removeEventListener: globalThis.removeEventListener,
-        postMessage: globalThis.postMessage,
-      };
-      const { window } = dom;
-      globalThis.addEventListener = window.addEventListener.bind(window);
-      globalThis.removeEventListener = window.removeEventListener.bind(window);
-      globalThis.postMessage = (message: unknown) =>
-        window.postMessage(message, '*');
+      const dom = installTokenizerDom();
       const root = document.createElement('div');
       const expectedRoot = document.createElement('div');
       document.body.append(root, expectedRoot);
@@ -270,9 +261,10 @@ for (const backend of backends) {
         editor.edit(file);
         await waitFor(() => editor.getText() === contents);
         // Let the attach pass finish before the scenario edits.
-        await wait(200);
+        await dom.settle();
 
-        await scenario.run(editor, file, root);
+        await scenario.run(editor, file, root, dom.settle);
+        await dom.settle();
 
         const { themeType } = scenario;
         const theme = highlighter.getTheme(
@@ -288,30 +280,20 @@ for (const backend of backends) {
         const expected = rows(expectedRoot).map((row) =>
           rowColors(row, themeType, foreground)
         );
-        const mismatches = (): number[] => {
-          file.render({
-            file: source,
-            renderRange: viewport(0, lineCount + 1),
-            forceRender: true,
-          });
-          const actual = rows(root).map((row) =>
-            rowColors(row, themeType, foreground)
-          );
-          const lines: number[] = [];
-          for (const [line, colors] of actual.entries()) {
-            if (colors !== expected[line]) lines.push(line);
-          }
-          return lines;
-        };
-        // The background pass delivers the rest of the lines on its own time.
-        await wait(100);
-        await waitFor(() => mismatches().length === 0, { timeout: 2000 });
-        expect(mismatches()).toEqual([]);
+        expect(expected).toHaveLength(editor.getText().split('\n').length);
+        file.render({
+          file: source,
+          renderRange: viewport(0, lineCount + 1),
+          forceRender: true,
+        });
+        const actual = rows(root).map((row) =>
+          rowColors(row, themeType, foreground)
+        );
+        expect(actual).toEqual(expected);
       } finally {
         editor.cleanUp();
         file.cleanUp();
         expectedFile.cleanUp();
-        Object.assign(globalThis, saved);
         dom.cleanup();
       }
     });

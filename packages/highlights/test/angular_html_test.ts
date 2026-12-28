@@ -4,7 +4,7 @@ import t from 'node:test';
 import {
   assertLineFedParity,
   checkInvariants,
-  loadLang,
+  loadEmbeddedLang,
   tokenKinds,
 } from './_util';
 
@@ -152,7 +152,7 @@ void t.test(
 );
 
 void t.test('angular-html: malformed and split input stays lossless', () => {
-  const angular = loadLang('angular-html', '$hlAngularHtml');
+  const angular = loadEmbeddedLang('angular-html');
   for (const code of [
     '<',
     '<p [',
@@ -171,7 +171,7 @@ void t.test('angular-html: malformed and split input stays lossless', () => {
   ]) {
     checkInvariants(angular.hl, code);
   }
-  const split = loadLang('angular-html', '$hlAngularHtml', 17);
+  const split = loadEmbeddedLang('angular-html', 17);
   checkInvariants(split.hl, '<p [title]="name">{{ name }}</p>');
 });
 

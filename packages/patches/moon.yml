@@ -22,10 +22,10 @@ tasks:
     outputs:
       - 'dist'
 
-  # The suite compiles the wasm from the WAT sources itself and imports the
-  # glue straight from lib/, so it needs no build.
+  # Run the memory limits and jsdiff fuzz cases in parallel. Each worker
+  # compiles the WAT once and imports the glue straight from lib/.
   test:
-    command: 'bun test'
+    command: 'bun test --parallel=2 --no-isolate'
     options:
       merge: 'replace'
 

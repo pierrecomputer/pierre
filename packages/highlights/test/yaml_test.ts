@@ -3,7 +3,6 @@ import t from 'node:test';
 
 import type { Lang, ThemedToken } from '../lib/core';
 import { codeToTokens, init, StreamTokenizer } from '../lib/core';
-import { transformWat, wat2wasm } from '../scripts/build';
 import pierreDark from '../themes/pierre-dark.json' with { type: 'json' };
 import {
   assertLineFedParity,
@@ -12,6 +11,7 @@ import {
   distinctColor,
   distinctTheme,
   exactColor,
+  fullModule,
   loadLang,
   spansOf,
   type TestLang,
@@ -25,9 +25,7 @@ t.before(() => {
   yaml = loadLang('yaml', '$hlYaml');
   // the streaming tests below need the whole module: yaml is also embedded
   // as markdown front matter, and StreamTokenizer runs the shared driver
-  const url = new URL('../src/highlights.wat', import.meta.url);
-  const { code } = transformWat(url);
-  init(new WebAssembly.Module(wat2wasm(url.pathname, code)));
+  init(fullModule());
 });
 
 /** Tokens for `code` fed one line per chunk - the LiveTokenizer's shape. */

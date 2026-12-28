@@ -3,7 +3,6 @@ import t from 'node:test';
 
 import type { Lang, ThemedToken } from '../lib/core';
 import { codeToTokens, init, StreamTokenizer } from '../lib/core';
-import { transformWat, wat2wasm } from '../scripts/build';
 import pierreDark from '../themes/pierre-dark.json' with { type: 'json' };
 import {
   assertLineFedParity,
@@ -12,6 +11,7 @@ import {
   distinctColor,
   distinctTheme,
   exactColor,
+  fullModule,
   loadLang,
   makeRand,
   spansOf,
@@ -26,9 +26,7 @@ let rust: TestLang;
 t.before(() => {
   rust = loadLang('rust', '$hlRust');
   // the streaming tests below need the full module behind codeToTokens
-  const url = new URL('../src/highlights.wat', import.meta.url);
-  const { code } = transformWat(url);
-  init(new WebAssembly.Module(wat2wasm(url.pathname, code)));
+  init(fullModule());
 });
 
 /**

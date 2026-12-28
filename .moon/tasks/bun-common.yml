@@ -10,12 +10,16 @@ inheritedBy:
 # Inputs added to every task of every inheriting project (including tasks
 # defined in project moon.yml files):
 # - package.json: manifest changes (deps, exports) must re-trigger tasks.
+# - The pnpm lockfile and workspace catalog can change transitive dependencies
+#   or overrides without changing any package's own manifest.
 # - /tsconfig.options.json: every package tsconfig extends the shared root
 #   options, and several builds emit type declarations (tsc --build, tsdown
 #   dts, next build), so compiler-option changes must re-key everything or
 #   stale declarations get restored from cache.
 implicitInputs:
   - 'package.json'
+  - '/pnpm-lock.yaml'
+  - '/pnpm-workspace.yaml'
   - '/tsconfig.options.json'
 
 tasks:

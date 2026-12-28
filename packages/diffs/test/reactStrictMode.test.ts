@@ -120,7 +120,10 @@ async function mountAndMeasure(
       root!.render(strict ? createElement(StrictMode, null, element) : element);
       await wait(0);
     });
-    await waitFor(() => measure(container) > 0, { timeout: 3000 });
+    // Loading a cold grammar can update the header after the mount commits.
+    await act(async () => {
+      await waitFor(() => measure(container) > 0, { timeout: 3000 });
+    });
     return measure(container);
   } finally {
     await act(async () => {

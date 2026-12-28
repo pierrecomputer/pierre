@@ -113,10 +113,12 @@ function foldLexerForms(source: string): string {
   return output.filter(Boolean).join(' ');
 }
 
-export function transformLexer(
-  names?: readonly string[],
-  regions = false
-): TransformedWat {
+/** All standalone lexers in one worker start with the same unpruned module. */
+function readLexerSource(): {
+  url: URL;
+  forms: ReturnType<typeof splitTopLevelForms>;
+  imports: string[];
+} {
   const url = new URL('../src/lexer.wat', import.meta.url);
   const tools = new URL(
     '.',
@@ -137,15 +139,24 @@ export function transformLexer(
     ],
   ]);
   const flattened = flattenWat(url, readFileSync(url, 'utf-8'), { overrides });
-  const selected = names === undefined ? undefined : new Set(names);
-  const exported =
-    /\(export "(?:inputPtr|lex|lexStream|recordBytes|reserve)"\)/;
   const forms = splitTopLevelForms(
     flattened.code
       .replace(/^\s*\(module/, '')
       .trimEnd()
       .slice(0, -1)
   );
+  return { url, forms, imports: flattened.imports };
+}
+
+export function transformLexer(
+  names?: readonly string[],
+  regions = false,
+  source: ReturnType<typeof readLexerSource> = readLexerSource()
+): TransformedWat {
+  const { url, forms, imports } = source;
+  const selected = names === undefined ? undefined : new Set(names);
+  const exported =
+    /\(export "(?:inputPtr|lex|lexStream|recordBytes|reserve)"\)/;
   // A pattern that no longer matches the WAT source would silently leave
   // dead lexers in every standalone module.
   const remove = (text: string, pattern: RegExp): string => {
@@ -267,7 +278,7 @@ export function transformLexer(
     '(import "env" "embed" (func $hostEmbed (param i32 i32 i32 i32 i32 i32 i32) (result i32)))',
     '(import "env" "language" (func $hostLanguage (param i32 i32) (result i32)))'
   );
-  entries.push(...flattened.imports);
+  entries.push(...imports);
   const definitions = new Map<string, string[]>();
   for (const text of entries) {
     const name =
@@ -316,7 +327,7 @@ export function transformLexer(
     used.has('$streamSetRegion') &&
     !selected.has('shaderlab')
   )
-    return transformLexer(names, true);
+    return transformLexer(names, true, source);
   return transformWat(url, `(module\n${entries.join('\n')}\n)`);
 }
 
@@ -354,6 +365,7 @@ function writeIfChanged(url: URL, content: string): void {
 // This file is also its own build worker. A worker compiles the lexer modules
 // named in `workerData`; `all` is the bundle of every lexer.
 if (!isMainThread && Array.isArray(workerData)) {
+  const lexerSource = readLexerSource();
   const languageDir = new URL('../dist/langs/', import.meta.url);
   const languageDts =
     "import type { Language } from '../index.js';\n\n" +
@@ -365,7 +377,7 @@ if (!isMainThread && Array.isArray(workerData)) {
         : name === 'typescript'
           ? ['javascript', 'jsx', 'typescript', 'tsx']
           : [name];
-    const source = transformLexer(selected);
+    const source = transformLexer(selected, false, lexerSource);
     const ids = new Set(selected?.map((name) => source.languages[name]));
     // A lexer takes an alias with ID 0 as a name of its own, so the plain-text
     // names must stay out.
@@ -439,7 +451,9 @@ if (isMainThread && import.meta.main) {
     (name) =>
       languages[name] !== 0 && !['javascript', 'jsx', 'tsx'].includes(name)
   );
-  const workerCount = Math.max(1, availableParallelism() - 2);
+  // Leave two cores for the full modules. Every additional worker loads its
+  // own Binaryen instance, so large pools can use more memory and run slower.
+  const workerCount = Math.min(6, Math.max(1, availableParallelism() - 2));
   const workers = Array.from(
     { length: workerCount + 1 },
     (_, index) =>

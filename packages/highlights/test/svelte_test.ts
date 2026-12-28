@@ -8,14 +8,14 @@ import {
   distinctColor,
   distinctTheme,
   exactColor,
-  loadLang,
+  loadEmbeddedLang,
   type TestLang,
   themeColor,
   tokenKinds,
 } from './_util';
 
 let svelte: TestLang;
-t.before(() => (svelte = loadLang('svelte', '$hlSvelte')));
+t.before(() => (svelte = loadEmbeddedLang('svelte')));
 
 /** Highlight under the distinct theme after checking the lexer invariants. */
 const hl = (src: string) =>
@@ -257,7 +257,7 @@ void t.test(
     ]) {
       checkInvariants(svelte.hl, src);
     }
-    const split = loadLang('svelte', '$hlSvelte', 16);
+    const split = loadEmbeddedLang('svelte', 16);
     checkInvariants(split.hl, '{#if ok}<p>{value}</p>{/if}');
   }
 );

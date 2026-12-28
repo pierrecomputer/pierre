@@ -844,9 +844,7 @@ describe('CodeView worker rendering', () => {
       await waitFor(() => worker.fileRequestCount === 2);
       const tallRequest = await withTimeout(worker.waitForFileRequest());
       expect(getRenderedText(viewer, shortItem.id)).toContain('shortValue');
-      expect(getRenderedText(viewer, shortItem.id)).not.toContain(
-        'tallValue120'
-      );
+      expect(getRenderedText(viewer, shortItem.id)).not.toContain('tallValue');
       expect(viewer.getScrollHeight()).toBe(shortScrollHeight);
       expect(getItemTop(viewer, follower.id)).toBe(followerTopWithShortFile);
       const pendingItem = viewer
@@ -870,11 +868,14 @@ describe('CodeView worker rendering', () => {
         options: renderOptions,
         sentAt: Date.now(),
       });
+      // The end of the replacement is outside this 120px viewport.
       await waitFor(
         () =>
-          getRenderedText(viewer, shortItem.id)?.includes('tallValue120') ===
+          getRenderedText(viewer, shortItem.id)?.includes('tallValue1 =') ===
           true
       );
+      expect(getRenderedText(viewer, shortItem.id)).toContain('tallValue1 =');
+      expect(getRenderedText(viewer, shortItem.id)).not.toContain('shortValue');
 
       const replacementItem = viewer
         .getRenderedItems()

@@ -5,16 +5,23 @@ layer: 'library'
 tags: ['tsdown', 'publishable']
 
 tasks:
-  # Bun's default per-test timeout (5s) is the same as the domHarness waitFor
-  # budget, so a stalled wait would hit Bun's generic timeout before the
-  # caller's informative expect fires. Keep the per-test limit comfortably
-  # above the wait budget.
+  # Give each worker its own DOM globals and reuse the highlighter imports
+  # across files. Tests within a worker still run serially. Leave room on
+  # the 8-core runner for the browser suites and the other packages.
   test:
-    args: '--timeout 15000'
+    args: '--parallel=6 --no-isolate --timeout 15000'
+    # Only Playwright runs .pw.ts files. Keep fixtures in both cache keys.
+    inputs:
+      - '**/*'
+      - '!node_modules/**'
+      - '!dist/**'
+      - '!**/*.tsbuildinfo'
+      - '!test/e2e/**/*.pw.ts'
+      - '!test/e2e/playwright.config.ts'
+      - '!test/e2e/vite.config.ts'
 
-  # No preset: presets force `runInCI: skip` and moon refuses to run such
-  # tasks in CI-detected shells (agent harnesses export CI=1). Never
-  # targeted by the CI lanes.
+  # Only benchmarks without build dependencies can use 'always'. For the
+  # others, use moonx <target> --ignore-ci-checks in a CI-marked shell.
   benchmark-parse-merge-conflict:
     command: 'bun scripts/benchmarkParseMergeConflictDiffFromFile.ts'
     options:
@@ -39,7 +46,7 @@ tasks:
       - '^:build'
     options:
       cache: false
-      runInCI: 'always'
+      runInCI: 'skip'
 
   # Rendering pipeline timings in jsdom: first paint, scroll windows, hunk
   # expansion, annotation changes, editor edits and CodeView scrolling.
@@ -58,26 +65,26 @@ tasks:
       - 'build'
     options:
       cache: false
-      runInCI: 'always'
+      runInCI: 'skip'
 
   # Browser E2E for shadow-DOM rendering and contentEditable edit mode, which
   # the jsdom unit suite cannot exercise. Mirrors the trees E2E setup: a Vite
   # fixture server serves the built dist and Playwright drives real Chromium.
   test-e2e:
-    script:
-      '(bun ./test/e2e/check-playwright-binary.ts || pnpm exec playwright
-      install chromium) && pnpm exec playwright test -c
-      test/e2e/playwright.config.ts'
+    command: 'bash ../../scripts/run-playwright.sh'
     deps:
       - 'build'
     inputs:
       - 'src/**/*'
       - 'test/e2e/**/*'
+      - '/scripts/run-playwright.sh'
+      - '/scripts/load-worktree-env.mjs'
+      - '$PIERRE_PLAYWRIGHT_IMAGE'
+      - '$PIERRE_PLAYWRIGHT_SHARD'
     options:
       envFile: '/.env.worktree'
 
-  # Spawned by playwright's webServer (also under CI); DIFFS_E2E_PORT is
-  # provided by the caller, with a worktree-offset default for manual runs.
+  # Standalone fixture server for manual runs and profiling.
   test-e2e-server:
     script:
       'DIFFS_E2E_PORT=${DIFFS_E2E_PORT:-$(( ${PIERRE_PORT_OFFSET:-0} + 4175 ))}

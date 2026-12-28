@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  jest,
+  spyOn,
+  test,
+} from 'bun:test';
 
 import { VirtualizedFile } from '../src/components/VirtualizedFile';
 import { VirtualizedFileDiff } from '../src/components/VirtualizedFileDiff';
@@ -617,6 +625,8 @@ describe.each(['file', 'split', 'unified'] as const)(
           const baselineTop = 10_000 + baselineHeight;
           expect(following.instance.top).toBe(baselineTop);
 
+          // The prediction debounce is independent of the controlled frames.
+          jest.useFakeTimers();
           editor.setSelections([
             { start: anchor, end: anchor, direction: 'none' },
           ]);
@@ -662,6 +672,7 @@ describe.each(['file', 'split', 'unified'] as const)(
             expect(following.instance.top).toBe(baselineTop);
           }
         } finally {
+          jest.useRealTimers();
           editor.cleanUp();
           following?.instance.cleanUp();
           fixture.cleanup();

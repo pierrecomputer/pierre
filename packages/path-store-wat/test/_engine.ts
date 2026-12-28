@@ -1,10 +1,10 @@
-import { optimizeWasm, transformWat, wat2wasm } from '../scripts/build';
+import { readFileSync } from 'node:fs';
 
-const sourceUrl = new URL('../src/path-store.wat', import.meta.url);
+const engine = readFileSync(
+  new URL('../dist/path-store.wasm', import.meta.url)
+);
 
-/** Compile the engine from the WAT sources, with or without Binaryen. */
-export function compileEngine(optimize = true): WebAssembly.Module {
-  const { code } = transformWat(sourceUrl);
-  const raw = wat2wasm(sourceUrl.pathname, code);
-  return new WebAssembly.Module(optimize ? optimizeWasm(raw) : raw);
+/** Give each caller a fresh module compiled from the optimized package bytes. */
+export function compileEngine(): WebAssembly.Module {
+  return new WebAssembly.Module(engine);
 }

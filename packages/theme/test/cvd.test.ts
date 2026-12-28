@@ -32,7 +32,7 @@
  *       badge) and extended syntax (bold/italic + position carry it). Reported
  *       via test diagnostics so regressions stay visible without blocking the build.
  */
-import { describe, test } from 'bun:test';
+import { afterAll, describe, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
 import { contrastRatio, cvdSelfChecks, type CVDType } from '../src/color';
@@ -312,7 +312,7 @@ describe('CVD theme gate', () => {
 
         // Report-only: worst contrast seen for the intrinsically-bright / brand
         // colors, surfaced as a diagnostic (never fails the build).
-        test('report-only contrast (intrinsically-bright / brand colors)', () => {
+        afterAll(() => {
           const reportOnlyForegrounds: [string, string][] = [
             ['accent.primary', roles.accent.primary],
             ['states.warn', roles.states.warn],
@@ -332,6 +332,7 @@ describe('CVD theme gate', () => {
             }
           }
           console.log(
+            `${name} brand color contrast`,
             Object.entries(reportOnlyMin)
               .map(([k, v]) => `${k} ${v.toFixed(2)}`)
               .join(', ')
@@ -364,7 +365,7 @@ describe('CVD theme gate', () => {
 
         // Tier 3 is advisory: reported via diagnostics so regressions stay visible
         // without blocking the build.
-        test('Tier 3 (advisory — reported, never fails)', () => {
+        afterAll(() => {
           for (const p of DISTINGUISHABILITY_PAIRS.filter(
             (p) => p.tier === 3
           )) {
@@ -374,7 +375,7 @@ describe('CVD theme gate', () => {
               cvds
             );
             console.log(
-              `[${p.group}] ${p.label} - DeltaE ${worst.toFixed(1)} (${worstCvd}, ${worstConvention})`
+              `${name} Tier 3 [${p.group}] ${p.label} - DeltaE ${worst.toFixed(1)} (${worstCvd}, ${worstConvention})`
             );
           }
         });

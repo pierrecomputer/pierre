@@ -10,12 +10,13 @@ import {
 } from '../lib/core';
 import { samples, zonSample } from './_samples';
 import {
+  assertBalancedSpans,
   assertLineFedParity,
+  checkByteSplits,
   distinctTheme,
   initFullModule,
   loadSplitLang,
   makeRand,
-  spansOf,
   textOf,
 } from './_util';
 
@@ -1904,16 +1905,7 @@ for (const { lang, code, delimiter, fragments, open } of fixtures) {
   test(`${lang}: every byte scan boundary preserves Unicode and HTML specials`, () => {
     const split = loadSplitLang(lang);
     for (const input of [code, `${open}<>&\0`, ...fragments]) {
-      const length = encoder.encode(input).length;
-      for (let cut = 0; cut <= length; cut++) {
-        const html = split(input, cut);
-        assert.equal(
-          textOf(html),
-          input,
-          `${lang}: byte ${cut} of ${JSON.stringify(input)}`
-        );
-        spansOf(html);
-      }
+      checkByteSplits(split, lang, input);
     }
   });
 
@@ -1927,7 +1919,7 @@ for (const { lang, code, delimiter, fragments, open } of fixtures) {
       const normalized = decoder.decode(input);
       const html = decoder.decode(codeToHtml(input, options));
       assert.equal(textOf(html), normalized, `${lang}: EOF byte ${end}`);
-      spansOf(html);
+      assertBalancedSpans(html);
       const tokens = codeToTokens(input, options).tokens;
       assert.equal(
         tokens

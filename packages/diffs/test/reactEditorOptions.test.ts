@@ -1355,7 +1355,7 @@ describe('React editor factory lifecycle', () => {
             root = undefined;
           }
 
-          expect(() => frames.flush()).not.toThrow();
+          act(() => frames.flush());
           expect(onAttach).not.toHaveBeenCalled();
           expect(editors[0]?.cleanUpCount).toBeGreaterThan(0);
         } finally {

@@ -1,4 +1,12 @@
-import { afterAll, describe, expect, jest, spyOn, test } from 'bun:test';
+import {
+  afterAll,
+  afterEach,
+  describe,
+  expect,
+  jest,
+  spyOn,
+  test,
+} from 'bun:test';
 
 import { File } from '../src/components/File';
 import { FileDiff } from '../src/components/FileDiff';
@@ -18,6 +26,10 @@ import type { EditorType } from '../src/editor/types';
 import { disposeHighlighter } from '../src/highlighter/shared_highlighter';
 import type { RenderRange } from '../src/types';
 import { installDom, wait, waitFor } from './domHarness';
+
+afterEach(() => {
+  jest.useRealTimers();
+});
 
 afterAll(async () => {
   await disposeHighlighter();
@@ -187,6 +199,9 @@ async function createPredictionFixture({
     throw new Error(`${surface} did not become editable`);
   }
 
+  // Let the highlighter load in real time, then drive prediction debounces
+  // and render frames with the test clock.
+  jest.useFakeTimers();
   return {
     async cleanup() {
       editor.cleanUp();
@@ -403,7 +418,6 @@ describe('Editor edit prediction', () => {
     });
 
     try {
-      jest.useFakeTimers();
       setCaret(fixture.editor, 0, 3);
       dispatchTextInput(fixture.content, 'X');
 
@@ -425,7 +439,6 @@ describe('Editor edit prediction', () => {
       });
       expect(calls[0].context.signal.aborted).toBe(false);
     } finally {
-      jest.useRealTimers();
       await fixture.cleanup();
     }
   });
@@ -599,7 +612,6 @@ describe('Editor edit prediction', () => {
     });
 
     try {
-      jest.useFakeTimers();
       setCaret(fixture.editor, 0, 0);
       const event = dispatchKey(fixture.content, 'ArrowRight');
       expect(event.defaultPrevented).toBe(true);
@@ -614,7 +626,6 @@ describe('Editor edit prediction', () => {
         version: 0,
       });
     } finally {
-      jest.useRealTimers();
       await fixture.cleanup();
     }
   });
@@ -2625,13 +2636,11 @@ describe('Editor edit prediction', () => {
       });
 
       try {
-        jest.useFakeTimers();
         setCaret(fixture.editor, 0, 1);
         dispatchTextInput(fixture.content, 'b');
         jest.advanceTimersByTime(EDIT_PREDICTION_DEBOUNCE_MS);
         expect(calls).toHaveLength(allowed ? 1 : 0);
       } finally {
-        jest.useRealTimers();
         await fixture.cleanup();
       }
     });

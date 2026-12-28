@@ -8,29 +8,11 @@ import { DirectionForward, DirectionNone } from '../src/editor/selection';
 import { disposeHighlighter } from '../src/highlighter/shared_highlighter';
 import { clearRenderQueue } from '../src/managers/UniversalRenderingManager';
 import type { FileContents } from '../src/types';
-import { installDom, wait } from './domHarness';
+import { installDom, wait, waitForEditableContent } from './domHarness';
 
 afterAll(async () => {
   await disposeHighlighter();
 });
-
-async function waitForEditableContent(
-  container: HTMLElement
-): Promise<HTMLElement> {
-  for (let attempt = 0; attempt < 20; attempt++) {
-    const content = container.shadowRoot?.querySelector('[data-content]');
-    if (
-      content instanceof HTMLElement &&
-      (content.contentEditable === 'true' ||
-        content.getAttribute('contenteditable') === 'true')
-    ) {
-      return content;
-    }
-    await wait(0);
-  }
-
-  throw new Error('editor content did not become editable');
-}
 
 interface EditorFixture {
   cleanup(): void;

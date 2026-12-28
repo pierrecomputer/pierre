@@ -12,16 +12,19 @@ import {
 } from '../lib/core';
 import { LANGS } from '../lib/highlighter';
 import tokenTypes from '../lib/token-types';
-import { generateLanguages, transformWat, wat2wasm } from '../scripts/build';
+import { generateLanguages, listTokenTypes } from '../scripts/build';
 import { samples } from './_samples';
 import {
+  assertBalancedSpans,
   bodyOf,
+  checkByteSplits,
   distinctTheme as distinct,
   flatTokens as flat,
+  fullModule,
+  fullSource,
   kindOfColor,
   loadSplitLang,
   makeRand,
-  spansOf,
   textOf,
 } from './_util';
 
@@ -42,9 +45,8 @@ const enc = new TextEncoder();
 // the enum is read at load time so the per-language tests can be declared
 // in a loop; the shared highlighter is initialized right away for the same
 // reason
-const watUrl = new URL('../src/highlights.wat', import.meta.url);
-const compiled = transformWat(watUrl);
-init(new WebAssembly.Module(wat2wasm(watUrl.pathname, compiled.code)));
+const compiled = fullSource();
+init(fullModule());
 
 /** `$Language` members by name, `plain` included. */
 const languageEnum = compiled.enumMap.get('$Language') as Record<
@@ -169,7 +171,7 @@ function htmlRuns(html: string): Run[] {
 function checkHtml(lang: Lang, code: string): string {
   const html = htmlOf(lang, code);
   assert.equal(textOf(html), code, `${lang}: lossless ${JSON.stringify(code)}`);
-  spansOf(html);
+  assertBalancedSpans(html);
   return html;
 }
 
@@ -273,6 +275,7 @@ void t.test(
   'conformance: generated language lookup matches WAT registration',
   () => {
     assert.deepEqual(LANGS, compiled.languages);
+    assert.deepEqual(tokenTypes, listTokenTypes(compiled.enumMap));
     assert.equal(
       readFileSync(new URL('../lib/languages.ts', import.meta.url), 'utf8'),
       generateLanguages(compiled.languages),
@@ -411,7 +414,7 @@ for (const name of lexers) {
         dec.decode(cutBytes),
         `${name}: cut at ${cut}`
       );
-      spansOf(html);
+      assertBalancedSpans(html);
     }
     const head = sample.slice(0, Math.floor(sample.length / 3));
     for (const opener of openers) {
@@ -453,18 +456,7 @@ for (const name of lexers) {
         '// aé日本🙂z\nx',
         '<p aé="日本🙂">é</p>',
       ];
-      for (const input of inputs) {
-        const length = enc.encode(input).length;
-        for (let at = 0; at <= length; at++) {
-          const html = split(input, at);
-          assert.equal(
-            textOf(html),
-            input,
-            `${name}: byte ${at}/${length} of ${JSON.stringify(input.slice(0, 24))}`
-          );
-          spansOf(html);
-        }
-      }
+      for (const input of inputs) checkByteSplits(split, name, input);
     }
   );
 

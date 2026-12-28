@@ -9,7 +9,8 @@ import {
   disposeHighlighter,
   getSharedHighlighter,
 } from '../src/highlighter/shared_highlighter';
-import { createRoot, installDom, wait, waitFor } from './domHarness';
+import { createRoot, installDom, waitFor } from './domHarness';
+import { installTokenizerDom } from './tokenizerDom';
 
 // Each test loads its backend fresh: only one highlighter type can be loaded.
 beforeEach(disposeHighlighter);
@@ -125,7 +126,7 @@ test('Highlights finishes every visible line an edit recolors in the same pass',
     themes: ['pierre-dark'],
     langs: ['typescript'],
   });
-  const dom = installDom();
+  const dom = installTokenizerDom();
   const fileContainer = document.createElement('div');
   document.body.appendChild(fileContainer);
   const contents = Array.from(
@@ -156,7 +157,7 @@ test('Highlights finishes every visible line an edit recolors in the same pass',
     });
     editor.edit(file);
     await waitFor(() => editor.getText() === contents);
-    await wait(100);
+    await dom.settle();
     const before = content();
     // Opening a comment recolors every line below it.
     withExhaustedTimeBudget(() =>
@@ -173,7 +174,7 @@ test('Highlights finishes every visible line an edit recolors in the same pass',
     const afterEdit = content();
     expect(afterEdit).not.toBe(before);
     // Nothing visible may change once background tokenizing finishes.
-    await wait(200);
+    await dom.settle();
     expect(content()).toBe(afterEdit);
   } finally {
     editor.cleanUp();
@@ -350,7 +351,7 @@ test('Highlights colors lines an edit brings into view in the same pass', async 
     themes: ['pierre-dark'],
     langs: ['typescript'],
   });
-  const dom = installDom();
+  const dom = installTokenizerDom();
   const fileContainer = document.createElement('div');
   document.body.appendChild(fileContainer);
   const rest = Array.from(
@@ -388,7 +389,7 @@ test('Highlights colors lines an edit brings into view in the same pass', async 
     });
     editor.edit(fileDiff);
     await waitFor(() => editor.getText() === `/x\n${rest}`);
-    await wait(100);
+    await dom.settle();
     // Turning '/x' back into '/*' removes the old line's row, so one more
     // line comes into view, and comments out every line below it.
     withExhaustedTimeBudget(() =>
@@ -405,7 +406,7 @@ test('Highlights colors lines an edit brings into view in the same pass', async 
     const afterEdit = content();
     expect(afterEdit).toHaveLength(3);
     // Nothing visible may change once background tokenizing finishes.
-    await wait(200);
+    await dom.settle();
     expect(content()).toEqual(afterEdit);
   } finally {
     editor.cleanUp();
@@ -420,7 +421,7 @@ test('Highlights colors lines scrolled into view before background tokenizing re
     themes: ['pierre-dark'],
     langs: ['typescript'],
   });
-  const dom = installDom();
+  const dom = installTokenizerDom();
   const fileContainer = document.createElement('div');
   document.body.appendChild(fileContainer);
   const contents = Array.from(
@@ -452,7 +453,7 @@ test('Highlights colors lines scrolled into view before background tokenizing re
     renderWindow(0);
     editor.edit(file);
     await waitFor(() => editor.getText() === contents);
-    await wait(100);
+    await dom.settle();
     // Opening a comment at the top recolors every line below it, but only the
     // visible ones are finished right away.
     withExhaustedTimeBudget(() =>
@@ -469,7 +470,7 @@ test('Highlights colors lines scrolled into view before background tokenizing re
     renderWindow(100);
     const afterScroll = content();
     // Nothing visible may change once background tokenizing finishes.
-    await wait(200);
+    await dom.settle();
     expect(content()).toBe(afterScroll);
   } finally {
     editor.cleanUp();

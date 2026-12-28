@@ -2,8 +2,7 @@ import assert from 'node:assert';
 import t from 'node:test';
 
 import type { ThemedToken } from '../lib/core';
-import { codeToTokens, init, StreamTokenizer } from '../lib/core';
-import { transformWat, wat2wasm } from '../scripts/build';
+import { codeToTokens, StreamTokenizer } from '../lib/core';
 import pierreDark from '../themes/pierre-dark.json' with { type: 'json' };
 import {
   assertLineFedParity,
@@ -12,6 +11,7 @@ import {
   distinctColor,
   distinctTheme,
   exactColor,
+  initFullModule,
   loadLang,
   type TestLang,
   themeColor,
@@ -21,21 +21,6 @@ import {
 
 let lua: TestLang;
 t.before(() => (lua = loadLang('lua', '$hlLua')));
-
-/**
- * Compile the whole module once for the streaming checks: StreamTokenizer and
- * codeToTokens run on the shared highlighter rather than the single-lexer
- * harness. Lazy, so the lexer-only tests still run while another language
- * file is mid-edit.
- */
-let fullModuleReady = false;
-function initFullModule(): void {
-  if (fullModuleReady) return;
-  const url = new URL('../src/highlights.wat', import.meta.url);
-  const { code } = transformWat(url);
-  init(new WebAssembly.Module(wat2wasm(url.pathname, code)));
-  fullModuleReady = true;
-}
 
 /** Tokens for `code` fed to StreamTokenizer one line per push. */
 function lineStreamed(code: string): ThemedToken[][] {

@@ -1,3 +1,4 @@
+import { jest } from 'bun:test';
 import { JSDOM } from 'jsdom';
 
 import type { CodeView } from '../src/components/CodeView';
@@ -25,6 +26,8 @@ export interface InstallDomOptions {
 
 export interface DomHandle {
   window: JSDOM['window'];
+  /** Wait for pending animation frames, including frames queued by a render. */
+  flushFrames(): Promise<void>;
   cleanup(): void;
   /**
    * Registers the element that document.elementFromPoint(x, y) returns for an
@@ -310,6 +313,10 @@ export function installDom(options: InstallDomOptions = {}): DomHandle {
 
   return {
     window: dom.window,
+    async flushFrames() {
+      await wait();
+      await waitFor(() => frames.size === 0, { interval: 1 });
+    },
     setElementFromPoint(x: number, y: number, element: Element): void {
       pointTargets.set(`${x},${y}`, element);
     },
@@ -439,13 +446,18 @@ export function createRoot(options: CreateRootOptions = {}): HTMLDivElement {
   return root;
 }
 
+// Poll the same clock as the code under test. In fake time the timeout
+// below would never resolve unless the test advanced the clock itself.
 export function wait(ms = 0): Promise<void> {
+  if (jest.isFakeTimers()) {
+    jest.advanceTimersByTime(ms);
+    return Promise.resolve();
+  }
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-// Poll `predicate` every `interval` ms until it returns true or `timeout`
-// elapses, then return. On timeout it simply returns so the caller's `expect`
-// fires with the real, informative failure rather than a generic timeout.
+// A missed readiness condition can leave later assertions inspecting stale
+// rows. Report the predicate that expired, even if those assertions would pass.
 export async function waitFor(
   predicate: () => boolean,
   { timeout = 1000, interval = 5 }: { timeout?: number; interval?: number } = {}
@@ -453,10 +465,44 @@ export async function waitFor(
   const deadline = Date.now() + timeout;
   while (!predicate()) {
     if (Date.now() >= deadline) {
-      return;
+      throw new Error(
+        `Timed out after ${timeout}ms waiting for ${String(predicate)}`
+      );
     }
     await wait(interval);
   }
+}
+
+// A file or unified diff has one column. A split diff edits the new file.
+const editableColumn = '[data-code]:not([data-deletions]) > [data-content]';
+
+export function findAdditionContent(
+  container: HTMLElement
+): HTMLElement | undefined {
+  return (
+    container.shadowRoot?.querySelector<HTMLElement>(editableColumn) ??
+    undefined
+  );
+}
+
+// The editor assigns contentEditable. jsdom does not mirror that property to
+// the attribute, so an attribute-only poll always consumes its entire budget.
+export async function waitForEditableContent(
+  container: HTMLElement,
+  selector: string = editableColumn
+): Promise<HTMLElement> {
+  let content: HTMLElement | null | undefined;
+  await waitFor(
+    () => {
+      content = container.shadowRoot?.querySelector<HTMLElement>(selector);
+      return (
+        content?.contentEditable === 'true' ||
+        content?.getAttribute('contenteditable') === 'true'
+      );
+    },
+    { timeout: 2000, interval: 1 }
+  );
+  return content!;
 }
 
 export function dispatchScroll(root: HTMLElement): void {

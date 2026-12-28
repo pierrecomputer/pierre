@@ -45,6 +45,9 @@ describe('highlighter type lock', () => {
     const { tokens } = highlighter.codeToTokens(code, {
       lang: 'typescript',
       theme: 'pierre-dark',
+      // Shiki can return a single partial token if cold grammar compilation
+      // exhausts its line budget. This checks backend selection and coloring.
+      tokenizeTimeLimit: 0,
     });
     expect(
       tokens
@@ -53,6 +56,9 @@ describe('highlighter type lock', () => {
         .join('')
     ).toBe(code);
     expect(tokens[0].length).toBeGreaterThan(1);
+    expect(new Set(tokens[0].map((token) => token.color)).size).toBeGreaterThan(
+      1
+    );
   });
 
   test('concurrent requests for one type share a single instance', async () => {

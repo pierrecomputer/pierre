@@ -6,7 +6,7 @@ import { Editor, type EditorOptions } from '../src/editor/editor';
 import type { EditorCaret } from '../src/editor/types';
 import { disposeHighlighter } from '../src/highlighter/shared_highlighter';
 import type { FileContents } from '../src/types';
-import { installDom, wait } from './domHarness';
+import { installDom, waitForEditableContent } from './domHarness';
 
 afterAll(async () => {
   await disposeHighlighter();
@@ -15,23 +15,6 @@ afterAll(async () => {
 interface CaretMetadata {
   id: string;
   color: string;
-}
-
-async function waitForEditableContent(
-  container: HTMLElement
-): Promise<HTMLElement> {
-  for (let attempt = 0; attempt < 20; attempt++) {
-    const content = container.shadowRoot?.querySelector('[data-content]');
-    if (
-      content instanceof HTMLElement &&
-      (content.contentEditable === 'true' ||
-        content.getAttribute('contenteditable') === 'true')
-    ) {
-      return content;
-    }
-    await wait(0);
-  }
-  throw new Error('editor content did not become editable');
 }
 
 async function createEditorFixture(

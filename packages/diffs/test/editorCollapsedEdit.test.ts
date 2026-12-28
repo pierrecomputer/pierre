@@ -8,36 +8,17 @@ import { PieceTable } from '../src/editor/pieceTable';
 import { disposeHighlighter } from '../src/highlighter/shared_highlighter';
 import type { FileDiffMetadata, ParseDiffOptions } from '../src/types';
 import {
+  findAdditionContent,
   getSearchHighlightRanges,
   installDom,
   wait,
   waitFor,
+  waitForEditableContent,
 } from './domHarness';
 
 afterAll(async () => {
   await disposeHighlighter();
 });
-
-// The editor attaches to the additions (new-file) side of a diff: the
-// [data-code] element without data-deletions, lines under data-content.
-function findAdditionContent(container: HTMLElement): HTMLElement | undefined {
-  const shadow = container.shadowRoot;
-  if (shadow == null) {
-    return undefined;
-  }
-  for (const code of shadow.querySelectorAll<HTMLElement>('[data-code]')) {
-    if (code.dataset.deletions !== undefined) {
-      continue;
-    }
-    for (const child of code.children) {
-      const el = child as HTMLElement;
-      if (el.dataset.content !== undefined) {
-        return el;
-      }
-    }
-  }
-  return undefined;
-}
 
 function findAdditionGutter(container: HTMLElement): HTMLElement | undefined {
   const content = findAdditionContent(container);
@@ -64,6 +45,7 @@ interface CollapsedEditFixture {
   container: HTMLElement;
   editor: Editor<'file-diff', undefined>;
   fileDiff: FileDiff<undefined>;
+  flushFrames(): Promise<void>;
   cleanup(): Promise<void>;
 }
 
@@ -102,29 +84,27 @@ async function createCollapsedEditFixture(
     forceRender: true,
   });
   editor.edit(fileDiff);
-  for (let attempt = 0; attempt < 40; attempt++) {
-    const content = findAdditionContent(container);
-    if (content != null && content.getAttribute('contenteditable') === 'true') {
-      break;
-    }
-    await wait(0);
-  }
+  await waitForEditableContent(container);
 
   // Re-enable collapse mid-session: allowed for standalone instances, and
   // Editor.edit's option forcing only runs once at attach.
   fileDiff.setOptions({ ...fileDiff.options, expandUnchanged: false });
   fileDiff.rerender();
-  await wait(10);
+  await dom.flushFrames();
 
   return {
     container,
     editor,
     fileDiff,
+    flushFrames: dom.flushFrames,
     async cleanup() {
-      await wait(10);
-      editor.cleanUp();
-      fileDiff.cleanUp();
-      dom.cleanup();
+      try {
+        await dom.flushFrames();
+      } finally {
+        editor.cleanUp();
+        fileDiff.cleanUp();
+        dom.cleanup();
+      }
     },
   };
 }
@@ -151,7 +131,7 @@ describe('diff editor: parsing options', () => {
     });
     try {
       typeAt(fixture.editor, 10, 0, '  ');
-      await wait(10);
+      await fixture.flushFrames();
       // Inspect the session's change blocks: editor markup can retain the
       // previous row styling while a same-line-count edit updates metadata.
       const lineIsChanged = () => {
@@ -174,7 +154,7 @@ describe('diff editor: parsing options', () => {
         parseDiffOptions: { ignoreWhitespace: false, context: 1 },
       });
       typeAt(fixture.editor, 10, 0, '  ');
-      await wait(10);
+      await fixture.flushFrames();
       expect(lineIsChanged()).toBe(true);
       expect(fixture.editor.getText()).toContain('    line 11\n');
     } finally {
@@ -243,7 +223,6 @@ describe('diff editor: attach-time markup normalization', () => {
       // Rendering without the transformer and then editing is reported.
       expect(consoleError).toHaveBeenCalledTimes(1);
     } finally {
-      await wait(10);
       editor.cleanUp();
       fileDiff.cleanUp();
       dom.cleanup();
@@ -418,7 +397,7 @@ describe('diff editor: collapsed regions during edit', () => {
       expandButton!.dispatchEvent(
         new MouseEventCtor('click', { bubbles: true, composed: true })
       );
-      await wait(10);
+      await fixture.flushFrames();
 
       // The gap between the hunks is fully revealed (expansionLineCount
       // clamps to the gap), and the pre-expansion edit survives.
@@ -438,7 +417,7 @@ describe('diff editor: collapsed regions during edit', () => {
     const { container, editor, fileDiff } = fixture;
     try {
       fileDiff.handleExpandHunk(1, 'both');
-      await wait(10);
+      await fixture.flushFrames();
       expect(
         findAdditionContent(container)!.querySelector('[data-line="30"]')
       ).not.toBeNull();
@@ -446,7 +425,7 @@ describe('diff editor: collapsed regions during edit', () => {
       // A new first line is a hunk of its own, so every hunk below moves to
       // the next index and the expansion keyed by index must move with it.
       typeAt(editor, 0, 0, 'inserted\n');
-      await wait(30);
+      await fixture.flushFrames();
 
       const content = findAdditionContent(container)!;
       expect(content.querySelector('[data-line="1"]')?.textContent).toBe(
@@ -468,14 +447,14 @@ describe('diff editor: collapsed regions during edit', () => {
     try {
       // Reveal the gap through the same flow a separator click uses.
       fileDiff.handleExpandHunk(1, 'both');
-      await wait(10);
+      await fixture.flushFrames();
       const content = findAdditionContent(container)!;
       expect(content.querySelector('[data-line="30"]')).not.toBeNull();
 
       // Type into the revealed context line: a gap edit that synthesizes a
       // session region.
       typeAt(editor, 29, 0, 'typed ');
-      await wait(30);
+      await fixture.flushFrames();
 
       expect(editor.getFile()?.contents).toContain('typed line 30');
       const rows =
@@ -487,7 +466,7 @@ describe('diff editor: collapsed regions during edit', () => {
 
       // Undo restores the context text; the row stays rendered.
       editor.undo();
-      await wait(30);
+      await fixture.flushFrames();
       expect(editor.getFile()?.contents).not.toContain('typed line 30');
       const restored =
         findAdditionContent(container)!.querySelectorAll('[data-line="30"]');
@@ -505,11 +484,11 @@ describe('diff editor: collapsed regions during edit', () => {
     let firstCleaned = false;
     try {
       first.fileDiff.handleExpandHunk(1, 'both');
-      await wait(10);
+      await first.flushFrames();
       typeAt(first.editor, 29, 0, 'typed ');
-      await wait(30);
+      await first.flushFrames();
       first.editor.undo();
-      await wait(30);
+      await first.flushFrames();
       expect(first.fileDiff.isLineInCollapsedContext(30)).toBe(false);
 
       await first.cleanup();
@@ -526,7 +505,7 @@ describe('diff editor: collapsed regions during edit', () => {
         ).toBe('line 30');
 
         second.editor.redo();
-        await wait(30);
+        await second.flushFrames();
         expect(second.editor.getText()).toContain('typed line 30');
         expect(second.fileDiff.isLineInCollapsedContext(30)).toBe(false);
       } finally {
@@ -547,11 +526,11 @@ describe('diff editor: collapsed regions during edit', () => {
     let firstCleaned = false;
     try {
       first.fileDiff.handleExpandHunk(1, 'both');
-      await wait(10);
+      await first.flushFrames();
       typeAt(first.editor, 29, 0, 'typed ');
-      await wait(30);
+      await first.flushFrames();
       first.editor.undo();
-      await wait(30);
+      await first.flushFrames();
       expect(first.fileDiff.isLineInCollapsedContext(30)).toBe(false);
 
       await first.cleanup();
@@ -581,15 +560,15 @@ describe('diff editor: collapsed regions during edit', () => {
       // Reveal five lines at the start of the gap (lines 15-19), then make
       // an edit so a genuine exit recompute runs.
       fileDiff.handleExpandHunk(1, 'up', 5);
-      await wait(10);
+      await fixture.flushFrames();
       expect(fileDiff.isLineInCollapsedContext(15)).toBe(false);
       typeAt(editor, 49, 0, 'X');
-      await wait(10);
+      await fixture.flushFrames();
 
       // Genuine session end: the recompute runs, and the expansion remaps
       // onto the recomputed hunks via old-side anchors.
       editor.cleanUp();
-      await wait(20);
+      await fixture.flushFrames();
 
       expect(fileDiff.fileDiff?.editSessionDirty).toBeUndefined();
       expect(fileDiff.isLineInCollapsedContext(15)).toBe(false);
@@ -609,7 +588,7 @@ describe('diff editor: collapsed regions during edit', () => {
     const { container, editor } = fixture;
     try {
       typeAt(editor, 49, 'line 50 changed'.length + 1, '\nNEW LINE');
-      await wait(20);
+      await fixture.flushFrames();
 
       expect(editor.getFile()?.contents).toContain('line 50 changed\nNEW LINE');
       const lineNumbers = renderedLineNumbers(container);
