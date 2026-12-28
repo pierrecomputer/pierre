@@ -5,7 +5,12 @@ import { DEFAULT_THEMES } from '../src/constants';
 import { Editor } from '../src/editor/editor';
 import { disposeHighlighter } from '../src/highlighter/shared_highlighter';
 import type { FileContents, FileDiffMetadata } from '../src/types';
-import { installDom, wait } from './domHarness';
+import {
+  findAdditionContent,
+  installDom,
+  wait,
+  waitForEditableContent,
+} from './domHarness';
 
 class TestFileDiff extends FileDiff<undefined> {
   getInputDiffForTest(): FileDiffMetadata | undefined {
@@ -26,28 +31,6 @@ afterAll(async () => {
 beforeEach(async () => {
   await disposeHighlighter();
 });
-
-// The editor attaches to the additions (new-file) side of a diff. That column
-// is the `[data-code]` element without `data-deletions`; its editable lines
-// live in the child marked `data-content`.
-function findAdditionContent(container: HTMLElement): HTMLElement | undefined {
-  const shadow = container.shadowRoot;
-  if (shadow == null) {
-    return undefined;
-  }
-  for (const code of shadow.querySelectorAll<HTMLElement>('[data-code]')) {
-    if (code.dataset.deletions !== undefined) {
-      continue;
-    }
-    for (const child of code.children) {
-      const el = child as HTMLElement;
-      if (el.dataset.content !== undefined) {
-        return el;
-      }
-    }
-  }
-  return undefined;
-}
 
 function countEditableLineEls(content: HTMLElement): number {
   let count = 0;
@@ -104,13 +87,7 @@ async function createDiffEditorFixture(
   });
   editor.edit(fileDiff);
 
-  for (let attempt = 0; attempt < 40; attempt++) {
-    const content = findAdditionContent(container);
-    if (content != null && content.getAttribute('contenteditable') === 'true') {
-      break;
-    }
-    await wait(0);
-  }
+  await waitForEditableContent(container);
 
   return {
     container,

@@ -6,30 +6,16 @@ import { DEFAULT_THEMES } from '../src/constants';
 import { Editor } from '../src/editor/editor';
 import { disposeHighlighter } from '../src/highlighter/shared_highlighter';
 import type { FileContents } from '../src/types';
-import { installDom, wait } from './domHarness';
+import {
+  installDom,
+  preloadTestHighlighter,
+  wait,
+  waitForEditableContent,
+} from './domHarness';
 
 afterAll(async () => {
   await disposeHighlighter();
 });
-
-async function waitForEditableContent(
-  container: HTMLElement,
-  selector = '[data-content]'
-): Promise<HTMLElement> {
-  for (let attempt = 0; attempt < 20; attempt++) {
-    const content = container.shadowRoot?.querySelector(selector);
-    if (
-      content instanceof HTMLElement &&
-      (content.contentEditable === 'true' ||
-        content.getAttribute('contenteditable') === 'true')
-    ) {
-      return content;
-    }
-    await wait(0);
-  }
-
-  throw new Error('editor content did not become editable');
-}
 
 interface EditorTestWindow extends Window {
   KeyboardEvent: {
@@ -785,6 +771,8 @@ describe('WebKit wrap boundary fragments', () => {
 
 describe('split wrap overlay offset', () => {
   test('does not add the shared grid top padding twice', async () => {
+    // The additions column must exist synchronously to install its geometry.
+    await preloadTestHighlighter();
     const dom = installDom();
     const wrapMeasurement = installWrapMeasurement(10);
     const fileContainer = document.createElement('div');

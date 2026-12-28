@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, describe, expect, jest, test } from 'bun:test';
 
 import {
   CodeView,
@@ -26,6 +26,10 @@ import {
   waitFor,
 } from './domHarness';
 import { assertDefined, createDeferred, type Deferred } from './testUtils';
+
+afterEach(() => {
+  jest.useRealTimers();
+});
 
 afterAll(async () => {
   await disposeHighlighter();
@@ -314,6 +318,9 @@ async function createFixture({
   const editorA = viewer.getEditor('a');
   assertDefined(editorA, 'expected an editor for item A');
 
+  // Let the highlighter load in real time, then drive prediction debounces
+  // and render frames with the test clock.
+  jest.useFakeTimers();
   return {
     async cleanup() {
       viewer.cleanUp();

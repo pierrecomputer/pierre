@@ -6,7 +6,12 @@ import { Editor } from '../src/editor/editor';
 import { isMoveCursorShortcut } from '../src/editor/platform';
 import { disposeHighlighter } from '../src/highlighter/shared_highlighter';
 import type { FileDiffMetadata } from '../src/types';
-import { installDom, wait } from './domHarness';
+import {
+  findAdditionContent,
+  installDom,
+  wait,
+  waitForEditableContent,
+} from './domHarness';
 
 class TestFileDiff extends FileDiff<undefined> {
   getInputDiffForTest(): FileDiffMetadata | undefined {
@@ -21,25 +26,6 @@ class TestFileDiff extends FileDiff<undefined> {
 afterAll(async () => {
   await disposeHighlighter();
 });
-
-function findAdditionContent(container: HTMLElement): HTMLElement | undefined {
-  const shadow = container.shadowRoot;
-  if (shadow == null) {
-    return undefined;
-  }
-  for (const code of shadow.querySelectorAll<HTMLElement>('[data-code]')) {
-    if (code.dataset.deletions !== undefined) {
-      continue;
-    }
-    for (const child of code.children) {
-      const el = child as HTMLElement;
-      if (el.dataset.content !== undefined) {
-        return el;
-      }
-    }
-  }
-  return undefined;
-}
 
 function getEditSessionDiff(
   fileDiff: FileDiff<undefined>
@@ -85,13 +71,7 @@ async function createFoldFixture(platform?: string): Promise<FoldFixture> {
     forceRender: true,
   });
   editor.edit(fileDiff);
-  for (let attempt = 0; attempt < 40; attempt++) {
-    const content = findAdditionContent(container);
-    if (content != null && content.getAttribute('contenteditable') === 'true') {
-      break;
-    }
-    await wait(0);
-  }
+  await waitForEditableContent(container);
 
   fileDiff.setOptions({ ...fileDiff.options, expandUnchanged: false });
   fileDiff.rerender();

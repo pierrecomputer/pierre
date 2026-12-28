@@ -1,17 +1,11 @@
 import { expect, test } from 'bun:test';
 
+import sharedEngine from '../dist/path-store.wasm.shared.wasm.mjs';
 import { encodePreorder } from '../lib/encodeCompact';
 import { PathStore } from '../lib/store';
-import { handoffEngine, sharedEngine, transformWat } from '../scripts/build';
 import { compileEngine } from './_engine';
 
-const compiled = new WebAssembly.Module(
-  sharedEngine(
-    handoffEngine(
-      transformWat(new URL('../src/path-store.wat', import.meta.url)).code
-    )
-  )
-);
+const compiled = new WebAssembly.Module(Buffer.from(sharedEngine, 'base64'));
 const paths = ['one/a', 'two/folder/', 'two/z🍂'];
 const listing = { pathCount: 3, nodeCount: 5, version: 1 } as const;
 

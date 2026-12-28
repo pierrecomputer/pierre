@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, jest, test } from 'bun:test';
 import { JSDOM } from 'jsdom';
 
 import type {
@@ -218,6 +218,25 @@ async function renderFileTree(options: FileTreeOptions) {
   };
 }
 
+// Check both sides of the touch threshold, then return to real timers for
+// the DOM updates and any later drag events.
+function longPress(
+  source: HTMLButtonElement,
+  { dom, shadowRoot }: Awaited<ReturnType<typeof renderFileTree>>
+): void {
+  jest.useFakeTimers();
+  try {
+    dispatchTouchEvent(source, dom, 'touchstart', {
+      touches: [{ clientX: 12, clientY: 12 }],
+    });
+    jest.advanceTimersByTime(399);
+    expect(getDraggingPaths(shadowRoot)).toEqual([]);
+    jest.advanceTimersByTime(1);
+  } finally {
+    jest.useRealTimers();
+  }
+}
+
 const BASE_PATHS = [
   'README.md',
   'package.json',
@@ -356,10 +375,7 @@ describe('file-tree drag and drop', () => {
         setAttribute(name, value);
       };
 
-      dispatchTouchEvent(sourceButton, rendered.dom, 'touchstart', {
-        touches: [{ clientX: 12, clientY: 12 }],
-      });
-      await new Promise((resolve) => setTimeout(resolve, 450));
+      longPress(sourceButton, rendered);
       await flushDom();
 
       expect(draggableWrites).not.toContain('true');
@@ -429,10 +445,7 @@ describe('file-tree drag and drop', () => {
         }) as DOMRect;
       rendered.dom.window.document.elementFromPoint = () => host;
 
-      dispatchTouchEvent(sourceButton, rendered.dom, 'touchstart', {
-        touches: [{ clientX: 12, clientY: 12 }],
-      });
-      await new Promise((resolve) => setTimeout(resolve, 450));
+      longPress(sourceButton, rendered);
       await flushDom();
       dispatchTouchEvent(
         rendered.dom.window.document,

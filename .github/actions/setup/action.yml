@@ -1,49 +1,111 @@
-name: Set up moon and caches
+name: Select affected tasks and set up caches
 description: >-
-  Install the proto-pinned toolchain (.prototools is the single source of truth
-  for bun, pnpm, node, and moon versions) and mount Blacksmith sticky disks for
-  everything cacheable: the proto toolchain, pnpm's store, and moon's workspace
-  cache. moon installs workspace dependencies itself with pnpm and a frozen
-  lockfile when a task requires them, so there is no explicit install step.
+  Restore the pinned toolchain and each job's Blacksmith caches. Install the
+  locked dependencies only when this job has work.
+
+inputs:
+  lane:
+    description: Name of this job in the CI matrix
+    required: true
+
+outputs:
+  targets:
+    description: Space-separated list of Moon targets for this job
+    value: ${{ steps.select.outputs.targets }}
 
 runs:
   using: composite
   steps:
-    # Sticky disks restore in seconds and persist per-key across runs, which
-    # is what makes moon's local cache behave like a warm remote cache in CI.
+    # Each mount is an independent copy. Only the checks job publishes the
+    # shared pinned tools and pnpm store.
     - name: Mount proto toolchain cache
       uses: useblacksmith/stickydisk@4c034ba57b706cf0e3b4b0ce098c2a3b1071580c # v1.4.0
       with:
         key: ${{ github.repository }}-proto-${{ runner.os }}
         path: ~/.proto
+        commit: ${{ inputs.lane == 'checks' }}
 
-    - name: Mount pnpm store cache
-      uses: useblacksmith/stickydisk@4c034ba57b706cf0e3b4b0ce098c2a3b1071580c # v1.4.0
-      with:
-        key: ${{ github.repository }}-pnpm-store-${{ runner.os }}
-        path: ~/.local/share/pnpm/store
+    - name: Check installed toolchain
+      id: tools
+      shell: bash
+      env:
+        PINS:
+          ${{ hashFiles('.prototools', '.proto/plugins/**',
+          '.moon/toolchains.yml') }}
+      run: |
+        echo "MOON_HOME=$HOME/.proto/moon" >> "$GITHUB_ENV"
+        echo "pins=$PINS" >> "$GITHUB_OUTPUT"
+        if [[ -n "$PINS" && -d ~/.proto/moon/plugins && -f ~/.proto/pierre-pins ]] &&
+            [[ "$(cat ~/.proto/pierre-pins)" == "$PINS" ]]; then
+          echo "$HOME/.proto/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.proto/shims" >> "$GITHUB_PATH"
+          # Avoid resolving installed plugins over the network. This only
+          # affects proto and Moon. pnpm still runs a frozen install below.
+          echo 'PROTO_OFFLINE=1' >> "$GITHUB_ENV"
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+        fi
 
-    # Persist only the portable parts of moon's cache: moon documents
-    # `hashes` and `outputs` as safe to share between environments, while
-    # `states` holds machine-specific run state that must be rebuilt per run.
-    - name: Mount moon hash cache
-      uses: useblacksmith/stickydisk@4c034ba57b706cf0e3b4b0ce098c2a3b1071580c # v1.4.0
-      with:
-        key: ${{ github.repository }}-moon-hashes-${{ runner.os }}
-        path: ${{ github.workspace }}/.moon/cache/hashes
-
-    - name: Mount moon output cache
-      uses: useblacksmith/stickydisk@4c034ba57b706cf0e3b4b0ce098c2a3b1071580c # v1.4.0
-      with:
-        key: ${{ github.repository }}-moon-outputs-${{ runner.os }}
-        path: ${{ github.workspace }}/.moon/cache/outputs
-
-    # Installs proto, then `proto install` provisions every tool pinned in
-    # .prototools (bun runtime, pnpm package manager, node, moon, gh). The
-    # action's own actions/cache layer is disabled because the sticky disk above
-    # already owns ~/.proto.
     - name: Install proto and moon
+      if: steps.tools.outputs.ready != 'true'
       uses: moonrepo/setup-toolchain@261c62cb5b0f580c7be7c8cd0f023a2e96756095 # v0.6.4
       with:
         auto-install: true
         cache: false
+
+    - name: Record installed pins
+      if: inputs.lane == 'checks' && steps.tools.outputs.ready != 'true'
+      shell: bash
+      run: echo "${{ steps.tools.outputs.pins }}" > ~/.proto/pierre-pins
+
+    - name: Select affected tasks
+      id: select
+      shell: bash
+      env:
+        LANE: ${{ inputs.lane }}
+        MOON_BASE:
+          ${{ github.event.pull_request.base.sha || github.event.before }}
+      run: |
+        # If the base is unavailable after a branch rewrite, check everything.
+        args=()
+        if git cat-file -e "$MOON_BASE^{commit}" 2>/dev/null; then
+          args=(--affected --downstream deep)
+        fi
+        targets=$(moon query tasks "${args[@]}" | bun .github/actions/setup/targets.ts "$LANE")
+        echo "targets=$targets" | tee -a "$GITHUB_OUTPUT"
+
+    - name: Mount pnpm store cache
+      if: steps.select.outputs.targets != ''
+      uses: useblacksmith/stickydisk@4c034ba57b706cf0e3b4b0ce098c2a3b1071580c # v1.4.0
+      with:
+        key: ${{ github.repository }}-pnpm-store-${{ runner.os }}
+        path: ~/.local/share/pnpm/store
+        commit: ${{ inputs.lane == 'checks' }}
+
+    # Persist only the portable parts of moon's cache: moon documents
+    # `hashes` and `outputs` as safe to share between environments, while
+    # `states` holds machine-specific run state. Give parallel jobs separate
+    # disks so finishing last cannot discard another job's cached results.
+    - name: Mount moon hash cache
+      if: steps.select.outputs.targets != ''
+      uses: useblacksmith/stickydisk@4c034ba57b706cf0e3b4b0ce098c2a3b1071580c # v1.4.0
+      with:
+        key:
+          ${{ github.repository }}-moon-hashes-${{ runner.os }}-${{ inputs.lane
+          }}
+        path: ${{ github.workspace }}/.moon/cache/hashes
+
+    - name: Mount moon output cache
+      if: steps.select.outputs.targets != ''
+      uses: useblacksmith/stickydisk@4c034ba57b706cf0e3b4b0ce098c2a3b1071580c # v1.4.0
+      with:
+        key:
+          ${{ github.repository }}-moon-outputs-${{ runner.os }}-${{ inputs.lane
+          }}
+        path: ${{ github.workspace }}/.moon/cache/outputs
+
+    # Run the frozen install once, even when Moon is asked to rebuild
+    # everything from scratch (write-only cache mode skips installation).
+    - name: Install dependencies
+      if: steps.select.outputs.targets != ''
+      shell: bash
+      run: pnpm install --frozen-lockfile

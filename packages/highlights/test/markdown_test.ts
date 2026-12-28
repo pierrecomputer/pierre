@@ -4,7 +4,6 @@ import t from 'node:test';
 import type { Lang, ThemedToken } from '../lib/core';
 import { codeToTokens, init, StreamTokenizer } from '../lib/core';
 import languages from '../lib/languages';
-import { transformWat, wat2wasm } from '../scripts/build';
 import pierreDark from '../themes/pierre-dark.json' with { type: 'json' };
 import { samples } from './_samples';
 import {
@@ -13,8 +12,9 @@ import {
   colorOf,
   distinctTheme,
   flatTokens,
+  fullModule,
   kindOfColor,
-  loadLang,
+  loadEmbeddedLang,
   loadSplitLang,
   spansOf,
   type TestLang,
@@ -25,12 +25,10 @@ import {
 
 let markdown: TestLang;
 t.before(() => {
-  markdown = loadLang('markdown', '$hlMarkdown');
+  markdown = loadEmbeddedLang('markdown');
   // streaming tests need the whole module: fence bodies delegate to every
   // other lexer and the stream driver lives in highlights.wat
-  const url = new URL('../src/highlights.wat', import.meta.url);
-  const { code } = transformWat(url);
-  init(new WebAssembly.Module(wat2wasm(url.pathname, code)));
+  init(fullModule());
 });
 
 const TITLE = themeColor('title');

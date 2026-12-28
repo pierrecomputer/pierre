@@ -4,13 +4,13 @@ import t from 'node:test';
 import type { Lang, Theme, ThemedToken } from '../lib/core';
 import { codeToTokens, init, StreamTokenizer } from '../lib/core';
 import tokenTypes from '../lib/token-types';
-import { transformWat, wat2wasm } from '../scripts/build';
 import pierreDark from '../themes/pierre-dark.json' with { type: 'json' };
 import {
   assertLineFedParity,
   checkInvariants,
   distinctColor as distinctColorOf,
   exactColor,
+  fullModule,
   loadLang,
   makeRand,
   spansOf,
@@ -47,9 +47,7 @@ let lexer: TestLang;
 t.before(() => {
   lexer = loadLang('gleam', '$hlGleam');
   // the streaming tests below need the full module behind codeToTokens
-  const url = new URL('../src/highlights.wat', import.meta.url);
-  const { code } = transformWat(url);
-  init(new WebAssembly.Module(wat2wasm(url.pathname, code)));
+  init(fullModule());
 });
 
 /**

@@ -4,7 +4,7 @@ import { samples } from './_samples';
 import {
   assertLineFedParity,
   checkInvariants,
-  loadLang,
+  loadEmbeddedLang,
   makeRand,
   tokenKinds,
 } from './_util';
@@ -209,7 +209,7 @@ test('hack: heredocs, comments, and strings resume line-fed', () => {
 });
 
 test('hack: malformed and random input remains total, balanced and lossless', () => {
-  const lexer = loadLang('hack', '$hlHack');
+  const lexer = loadEmbeddedLang('hack');
   const rand = makeRand(0x4ac4);
   const alphabet = Array.from('abT_09 $"\'\\\n\r\t{}[]()<>?.,:;=-|#/*@λ😀');
   for (const code of ['', '<', '<?', '<?h', '<<', '<<a', '<<<', '?>', '$']) {

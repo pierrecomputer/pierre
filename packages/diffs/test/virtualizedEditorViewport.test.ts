@@ -79,6 +79,17 @@ async function renderFileDiff(
     '[data-code][data-deletions]'
   );
   expect(additions).toBeInstanceOf(HTMLElement);
+  // jsdom lacks scrollTo. Let ScrollSyncManager copy the offset to the other
+  // column before the test dispatches that column's own scroll event.
+  for (const column of [additions, deletions]) {
+    if (!(column instanceof HTMLElement)) continue;
+    column.scrollTo = (options?: number | ScrollToOptions) => {
+      column.scrollLeft =
+        typeof options === 'number'
+          ? options
+          : (options?.left ?? column.scrollLeft);
+    };
+  }
   return {
     additions: additions as HTMLElement,
     deletions: deletions instanceof HTMLElement ? deletions : undefined,
@@ -405,6 +416,7 @@ describe('virtualized editor viewport', () => {
         code.additions.scrollLeft = 40;
         dispatchScroll(code.additions);
         if (code.deletions !== undefined) {
+          expect(code.deletions.scrollLeft).toBe(40);
           code.deletions.scrollLeft = 60;
           dispatchScroll(code.deletions);
         }
@@ -439,6 +451,7 @@ describe('virtualized editor viewport', () => {
       // shorter lines clamp it lower, and its scroll event lands last.
       code.deletions!.scrollLeft = 1000;
       dispatchScroll(code.deletions!);
+      expect(code.additions.scrollLeft).toBe(1000);
       code.additions.scrollLeft = 374;
       dispatchScroll(code.additions);
 
@@ -512,6 +525,7 @@ describe('virtualized editor viewport', () => {
       fileDiff.__attachEditor(editor);
       code.deletions!.scrollLeft = 64;
       dispatchScroll(code.deletions!);
+      expect(code.additions.scrollLeft).toBe(64);
       fileDiff.cleanUp(true);
       expect(recyclePosition).toBe(64);
     } finally {

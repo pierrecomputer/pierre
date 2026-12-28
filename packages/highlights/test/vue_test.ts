@@ -8,14 +8,14 @@ import {
   distinctColor,
   distinctTheme,
   exactColor,
-  loadLang,
+  loadEmbeddedLang,
   type TestLang,
   themeColor,
   tokenKinds,
 } from './_util';
 
 let vue: TestLang;
-t.before(() => (vue = loadLang('vue', '$hlVue')));
+t.before(() => (vue = loadEmbeddedLang('vue')));
 
 /** Highlight under the distinct theme after checking the lexer invariants. */
 const hl = (src: string) =>
@@ -230,7 +230,7 @@ void t.test('vue: malformed and split ranges remain bounded', () => {
   ]) {
     checkInvariants(vue.hl, src);
   }
-  const split = loadLang('vue', '$hlVue', 17);
+  const split = loadEmbeddedLang('vue', 17);
   checkInvariants(split.hl, '<template><p v-if="ok">{{ msg }}</p></template>');
 });
 

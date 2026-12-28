@@ -7,7 +7,12 @@ import { PieceTable } from '../src/editor/pieceTable';
 import { DirectionForward } from '../src/editor/selection';
 import { disposeHighlighter } from '../src/highlighter/shared_highlighter';
 import type { FileContents, RenderRange } from '../src/types';
-import { getSearchHighlightRanges, installDom, wait } from './domHarness';
+import {
+  getSearchHighlightRanges,
+  installDom,
+  wait,
+  waitForEditableContent,
+} from './domHarness';
 
 afterAll(async () => {
   await disposeHighlighter();
@@ -21,23 +26,6 @@ function makeContents(lineCount: number): string {
 
 function makeRange(startingLine: number, totalLines: number): RenderRange {
   return { startingLine, totalLines, bufferBefore: 0, bufferAfter: 0 };
-}
-
-async function waitForEditableContent(
-  container: HTMLElement
-): Promise<HTMLElement> {
-  for (let attempt = 0; attempt < 40; attempt++) {
-    const content = container.shadowRoot?.querySelector('[data-content]');
-    if (
-      content instanceof HTMLElement &&
-      (content.contentEditable === 'true' ||
-        content.getAttribute('contenteditable') === 'true')
-    ) {
-      return content;
-    }
-    await wait(0);
-  }
-  throw new Error('editor content did not become editable');
 }
 
 // 1-indexed line numbers of the editable rows currently in the rendered window.

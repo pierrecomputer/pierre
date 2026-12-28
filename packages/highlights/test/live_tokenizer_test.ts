@@ -2517,22 +2517,26 @@ void t.test(
         }
       },
     });
-    const update = live.applyEdits(
-      [
-        {
-          range: {
-            start: { line: 0, character: 0 },
-            end: { line: 0, character: 0 },
+    // The real 1 ms slice can expire before delivery on a loaded runner.
+    // Force the callback to run inside the update, where re-entry is illegal.
+    withSliceClock(() => {
+      const update = live.applyEdits(
+        [
+          {
+            range: {
+              start: { line: 0, character: 0 },
+              end: { line: 0, character: 0 },
+            },
+            newText: '`',
           },
-          newText: '`',
-        },
-      ],
-      { renderRange: [10, 12] }
-    );
-    assert.match(seen ?? '', /cannot be called from onDeferTokenize/);
-    // the outer update still describes its own edit
-    assert.equal(update.lineCount, 60);
-    assert.equal(update.previousLineCount, 60);
+        ],
+        { renderRange: [10, 12] }
+      );
+      assert.match(seen ?? '', /cannot be called from onDeferTokenize/);
+      // the outer update still describes its own edit
+      assert.equal(update.lineCount, 60);
+      assert.equal(update.previousLineCount, 60);
+    });
     live.flush();
     live.dispose();
   }

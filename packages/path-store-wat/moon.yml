@@ -21,15 +21,14 @@ tasks:
     outputs:
       - 'dist'
 
-  # The suite compiles the wasm from the WAT sources itself and imports the
-  # glue straight from lib/, so it needs no build of its own. Workspace deps
-  # (path-store ships src) still come from the inherited `^:build`.
+  # Compile and optimize both engines once in the build, before Bun creates
+  # isolated test globals for the JS and Wasm conformance cases.
   test:
     # The conformance suite replaces an export. Keep the genuine JS store
     # available to the other suites for comparisons against Wasm.
     command: 'bun test --isolate --timeout 60000'
     deps:
-      - '^:build'
+      - 'build'
     # path-store ships source and the conformance suite imports its tests
     # directly. Neither has a build task to invalidate this test's cache.
     inputs:

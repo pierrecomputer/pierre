@@ -1,3 +1,4 @@
+import type { TransformedWat } from '@pierre/wat-tools';
 import assert from 'node:assert';
 
 import type { Lang, Theme, ThemedToken, ThemeFamily } from '../lib/core';
@@ -71,8 +72,7 @@ export function loadLang(
         ? 'rdf'
         : name;
   let highlighter: HighlightsHighlighter;
-  let enumMap: Map<string, Record<string, number>>;
-  let setSplit: ((splitBytes: number) => void) | undefined;
+  let enumMap: TransformedWat['enumMap'];
   if (splitBytes === undefined) {
     const watUrl = new URL(`./test_${name}.wat`, import.meta.url);
     const src = `(module
@@ -89,18 +89,27 @@ export function loadLang(
       new WebAssembly.Module(wat2wasm(watUrl.href, transformed.code))
     );
   } else {
-    ({ highlighter, enumMap, setSplit } = compileSplitLexer(
-      name,
-      file,
-      funcName
-    ));
+    ({ highlighter, enumMap } = getSplitLexer(file, funcName));
   }
+  return testLang(name, highlighter, enumMap, splitBytes);
+}
+
+/**
+ * Each split call writes its own offset below the theme table. Memory
+ * growth replaces the DataView, so it must be read from the instance.
+ */
+function testLang(
+  name: Lang,
+  highlighter: HighlightsHighlighter,
+  enumMap: TransformedWat['enumMap'],
+  splitBytes?: number
+): TestLang {
   return {
     tokenTypes: listTokenTypes(enumMap),
     enumMap,
     hl: (input, options) => {
-      // Shared lexers need this harness's split offset restored on each call.
-      if (splitBytes !== undefined) setSplit?.(splitBytes);
+      if (splitBytes !== undefined)
+        highlighter.dv.setUint32(32, splitBytes, true);
       return dec.decode(
         highlighter.codeToHtml(input as string, {
           lang: name,
@@ -115,7 +124,6 @@ export function loadLang(
 interface SplitLexer {
   highlighter: HighlightsHighlighter;
   enumMap: Map<string, Record<string, number>>;
-  setSplit(splitBytes: number): void;
 }
 
 const splitLexers = new Map<string, SplitLexer>();
@@ -124,17 +132,22 @@ const splitLexers = new Map<string, SplitLexer>();
  * Reuse one module per lexer; compiling each split offset can time out tests.
  * Byte 32 of Wasm memory stores the split offset, below the theme table.
  */
-function compileSplitLexer(
-  name: Lang,
-  file: string,
-  entry: string
-): SplitLexer {
-  const key = `${name}:${entry}`;
+function getSplitLexer(file: string, entry: string): SplitLexer {
+  const key = `${file}:${entry}`;
   const cached = splitLexers.get(key);
   if (cached !== undefined) return cached;
-  const watUrl = new URL(`./split_${name}.wat`, import.meta.url);
+  const { module, enumMap } = compileSplitModule(`langs/${file}`, entry);
+  const highlighter = new HighlightsHighlighter(module);
+  const lexer = { highlighter, enumMap };
+  splitLexers.set(key, lexer);
+  return lexer;
+}
+
+/** Trap if the first scan runs past the boundary, then resume up to EOF. */
+function compileSplitModule(file: string, entry: string) {
+  const watUrl = new URL('./split.wat', import.meta.url);
   const src = `(module
-  (import "../src/langs/${file}.wat")
+  (import "../src/${file}.wat")
   (func (export "highlight")
     (call $hlBegin)
     (global.set $end (i32.add (global.get $ptr) (i32.load (i32.const 32))))
@@ -144,17 +157,10 @@ function compileSplitLexer(
     (call ${entry})
     (call $hlEnd)))`;
   const { code, enumMap } = transformWat(watUrl, src);
-  const highlighter = new HighlightsHighlighter(
-    new WebAssembly.Module(wat2wasm(watUrl.href, code))
-  );
-  // Read dv on every call because memory growth replaces the DataView.
-  const lexer: SplitLexer = {
-    highlighter,
+  return {
+    module: new WebAssembly.Module(wat2wasm(watUrl.href, code)),
     enumMap,
-    setSplit: (splitBytes) => highlighter.dv.setUint32(32, splitBytes, true),
   };
-  splitLexers.set(key, lexer);
-  return lexer;
 }
 
 /** A lexer harness whose scan is cut at a byte offset chosen per call. */
@@ -163,71 +169,60 @@ export type TestSplitHl = (
   splitBytes: number
 ) => string;
 
-// A language ID that differs from the name of its lexer file and
-// function needs an entry here, or loadSplitLang finds no lexer.
-const lexerNames: Record<string, string> = {
-  bat: 'batch',
-  'common-lisp': 'lisp',
-  docker: 'dockerfile',
-  'fortran-free-form': 'fortran',
-  javascript: 'js',
-  make: 'makefile',
-  'objective-c': 'objc',
-  shellscript: 'bash',
-  typescript: 'ts',
-  wasm: 'wat',
-};
+let splitModule: ReturnType<typeof compileSplitModule> | undefined;
 
-// A language that shares another language's file needs an entry
-// here, or loadSplitLang looks for a file that does not exist.
-const splitLexerFiles: Record<string, string> = {
-  js: 'tsx',
-  jsx: 'tsx',
-  ts: 'tsx',
-  less: 'css',
-  sass: 'css',
-  scss: 'css',
-  stylus: 'css',
-  'fortran-fixed-form': 'fortran',
-  json5: 'json',
-  jsonl: 'json',
-  tsv: 'csv',
-  sparql: 'rdf',
-  turtle: 'rdf',
-  cue: 'schema',
-  pkl: 'schema',
-  smithy: 'schema',
-  wit: 'schema',
-  zenscript: 'schema',
-  sdbl: 'bsl',
-  ballerina: 'curly',
-  cadence: 'curly',
-  chapel: 'curly',
-  move: 'curly',
-  v: 'curly',
-  cairo: 'rust',
-  'glimmer-js': 'glimmer',
-  'glimmer-ts': 'glimmer',
-};
+/** Exercise every split through the language table used by highlights.wat. */
+function fullSplitModule() {
+  return (splitModule ??= compileSplitModule(
+    'languages',
+    '$highlightLang (i32.load8_u (i32.const 0))'
+  ));
+}
 
 /**
- * Scan [0, splitBytes) and then the remainder to detect lost bytes or
- * unbalanced spans at chunk and embedded-language boundaries.
+ * Lexers that embed other languages already import the full language table.
+ * Compile it once and give each harness its own memory and globals.
  */
+export function loadEmbeddedLang(name: Lang, splitBytes?: number): TestLang {
+  const { module, enumMap } =
+    splitBytes === undefined
+      ? { module: fullModule(), enumMap: fullSource().enumMap }
+      : fullSplitModule();
+  return testLang(name, new HighlightsHighlighter(module), enumMap, splitBytes);
+}
+
+/** Scan both sides of a byte boundary and return their combined HTML. */
 export function loadSplitLang(name: Lang): TestSplitHl {
-  const lexer = lexerNames[name] ?? name;
-  const entry =
-    name === 'fortran-fixed-form'
-      ? '$hlFortranFixed'
-      : `$hl${lexer.replace(/(?:^|-)(\w)/g, (_, c: string) => c.toUpperCase())}`;
-  const file = splitLexerFiles[lexer] ?? lexer;
-  const { highlighter, setSplit } = compileSplitLexer(name, file, entry);
+  const highlighter = new HighlightsHighlighter(fullSplitModule().module);
   return (input, splitBytes) => {
-    setSplit(splitBytes);
+    highlighter.dv.setUint32(32, splitBytes, true);
     return dec.decode(
       highlighter.codeToHtml(input, { lang: name, theme: pierreDark })
     );
   };
+}
+
+// Run the lexer at every byte boundary, including inside multibyte characters.
+// If two consecutive cuts produce exactly the same HTML for the same input,
+// the preceding check already proved its text and tag balance.
+export function checkByteSplits(
+  split: TestSplitHl,
+  lang: string,
+  input: string
+): void {
+  const length = Buffer.byteLength(input);
+  let previous: string | undefined;
+  for (let at = 0; at <= length; at++) {
+    const html = split(input, at);
+    if (at > 0 && html === previous) continue;
+    assert.equal(
+      textOf(html),
+      input,
+      `${lang}: byte ${at}/${length} of ${JSON.stringify(input)}`
+    );
+    assertBalancedSpans(html);
+    previous = html;
+  }
 }
 
 const WRAPPER_RE =
@@ -266,8 +261,15 @@ export interface TestSpan {
  * Return spans in source order and assert balanced tags.
  */
 export function spansOf(html: string): TestSpan[] {
-  const body = bodyOf(html);
   const out: TestSpan[] = [];
+  assertBalancedSpans(html, out);
+  return out;
+}
+
+// Most byte-boundary checks need only the nesting invariant. Decode and
+// allocate individual span contents only for callers inspecting the runs.
+export function assertBalancedSpans(html: string, out?: TestSpan[]): void {
+  const body = bodyOf(html);
   let depth = 0;
   let color: string | null = null;
   let font: string | null = null;
@@ -276,9 +278,9 @@ export function spansOf(html: string): TestSpan[] {
   let m;
   while ((m = re.exec(body)) !== null) {
     if (m[0] === '</span>') {
-      assert.equal(depth, 1, `unbalanced </span> in ${html}`);
+      if (depth !== 1) assert.fail(`unbalanced </span> in ${html}`);
       depth = 0;
-      out.push({
+      out?.push({
         color,
         font,
         text: body
@@ -288,15 +290,14 @@ export function spansOf(html: string): TestSpan[] {
           .replace(/&amp;/g, '&'),
       });
     } else {
-      assert.equal(depth, 0, `nested <span> in ${html}`);
+      if (depth !== 0) assert.fail(`nested <span> in ${html}`);
       depth = 1;
       color = m[1];
       font = m[2];
       start = m.index + m[0].length;
     }
   }
-  assert.equal(depth, 0, `unclosed <span> in ${html}`);
-  return out;
+  if (depth !== 0) assert.fail(`unclosed <span> in ${html}`);
 }
 
 /**
@@ -319,7 +320,7 @@ export function checkInvariants(
     input,
     `lossless invariant broken for ${JSON.stringify(input)}`
   );
-  spansOf(html); // asserts balance
+  assertBalancedSpans(html);
   return html;
 }
 
@@ -422,18 +423,31 @@ export function wordColor(
 
 // ---- whole-module helpers ----
 
+const fullUrl = new URL('../src/highlights.wat', import.meta.url);
+let source: TransformedWat | undefined;
+let compiled: WebAssembly.Module | undefined;
 let fullModuleReady = false;
 
+/** Expand all lexers once, only when a test needs the complete language table. */
+export function fullSource(): TransformedWat {
+  return (source ??= transformWat(fullUrl));
+}
+
+/** Share compiled code. Each init() still creates its own Wasm memory and globals. */
+export function fullModule(): WebAssembly.Module {
+  return (compiled ??= new WebAssembly.Module(
+    wat2wasm(fullUrl.pathname, fullSource().code)
+  ));
+}
+
 /**
- * Compile src/highlights.wat once and install it as the shared highlighter, so
+ * Install the full module as the shared highlighter, so
  * `codeToTokens` and `StreamTokenizer` work. Lazy: single-lexer tests still
  * run while another language file is mid-edit.
  */
 export function initFullModule(): void {
   if (fullModuleReady) return;
-  const url = new URL('../src/highlights.wat', import.meta.url);
-  const { code } = transformWat(url);
-  init(new WebAssembly.Module(wat2wasm(url.pathname, code)));
+  init(fullModule());
   fullModuleReady = true;
 }
 

@@ -80,7 +80,7 @@ const annotationsB: DiffLineAnnotation<string>[] = [
   { side: 'additions', lineNumber: 2, metadata: 'annotation B' },
 ];
 
-// jsdom has no layout. Give just the CodeView scroll root a visible viewport.
+// jsdom has no layout. Give the CodeView scroll root a visible viewport.
 function mockViewport(root: HTMLDivElement | null) {
   if (root != null) {
     root.getBoundingClientRect = () => new window.DOMRect(0, 0, 1000, 800);
@@ -90,6 +90,14 @@ function mockViewport(root: HTMLDivElement | null) {
 // Worker responses drive React updates without another parent render.
 async function createFixture() {
   const dom = installDom();
+  // Annotated rows must have a height. A zero measurement tells CodeView
+  // that layout was lost, so it retries on every subsequent frame.
+  const measure = HTMLElement.prototype.getBoundingClientRect;
+  HTMLElement.prototype.getBoundingClientRect = function () {
+    return this.hasAttribute('data-line-index')
+      ? new window.DOMRect(0, 0, 1000, 20)
+      : measure.call(this);
+  };
   const previousActEnvironment = Reflect.get(
     globalThis,
     'IS_REACT_ACT_ENVIRONMENT'
@@ -116,12 +124,12 @@ async function createFixture() {
     },
   };
   const render = async (element: ReactElement) => {
-    await act(async () => {
+    act(() => {
       root.render(
         createElement(WorkerPoolContext.Provider, { value: manager }, element)
       );
-      await wait(20);
     });
+    await act(dom.flushFrames);
   };
   const respond = async (
     type: 'file' | 'diff',
@@ -167,7 +175,7 @@ async function createFixture() {
           sentAt: Date.now(),
         });
       }
-      await wait(30);
+      await dom.flushFrames();
     });
   };
   return {
@@ -394,7 +402,7 @@ for (const type of ['file', 'diff'] as const) {
         } else {
           await act(async () => {
             ref.current?.updateItem(item);
-            await wait(30);
+            await fixture.dom.flushFrames();
           });
         }
       };
@@ -502,7 +510,7 @@ for (const type of ['file', 'diff'] as const) {
             newText: 'pad\n',
           },
         ]);
-        await wait(30);
+        await fixture.dom.flushFrames();
       });
       expect(container.textContent).toContain('note:2');
       expect(annotationRenderCount).toBe(renderCountBeforeEdit);
@@ -591,7 +599,7 @@ for (const type of ['file', 'diff'] as const) {
             newText: 'pad\n',
           },
         ]);
-        await wait(30);
+        await fixture.dom.flushFrames();
       });
       const editingCount = renderCounts.get('editing');
       expect(editingCount).toBeGreaterThan(0);
@@ -602,7 +610,7 @@ for (const type of ['file', 'diff'] as const) {
       if (sibling == null) throw new Error('Expected the sibling to render');
       await act(async () => {
         sibling.instance.rerender();
-        await wait(30);
+        await fixture.dom.flushFrames();
       });
       expect(renderCounts.get('editing')).toBe(editingCount);
       expect(container.textContent).toContain('editing:2');
@@ -684,7 +692,7 @@ for (const type of ['file', 'diff'] as const) {
             sentAt: Date.now(),
           });
         }
-        await wait(30);
+        await fixture.dom.flushFrames();
       });
     };
     const slotPrefix =
@@ -777,7 +785,7 @@ for (const type of ['file', 'diff'] as const) {
       // B is still highlighting in the pool; the editor attaches once that
       // result has rendered and shows B from the session.
       await render(element('B', true));
-      await wait(30);
+      await act(fixture.dom.flushFrames);
       expect(editor).toBeUndefined();
       await respond(type, 'B', 2);
       await waitFor(() => editor?.getText() === files.B.contents);
@@ -873,7 +881,7 @@ for (const type of ['file', 'diff'] as const) {
       restoreRects();
       await act(async () => {
         fixture.dom.triggerIntersectionObserver(fileContainer, true);
-        await wait(30);
+        await fixture.dom.flushFrames();
       });
       await waitFor(() => editor?.getText() === files.A.contents);
       expect(editorCreations).toBe(1);
@@ -968,7 +976,7 @@ for (const custom of [false, true]) {
           options: renderOptions,
           sentAt: Date.now(),
         });
-        await wait(30);
+        await fixture.dom.flushFrames();
       });
     };
     const respond = async (count: number) => {
@@ -980,7 +988,7 @@ for (const custom of [false, true]) {
       if (button == null) throw new Error(`Missing conflict ${index}`);
       await act(async () => {
         button.click();
-        await wait(20);
+        await fixture.dom.flushFrames();
       });
     };
     const getButton = (index: number) =>
@@ -1007,9 +1015,6 @@ for (const custom of [false, true]) {
       await click(1);
       await respondRequest(pendingRequest);
       await respond(pendingCount + 1);
-      await act(async () => {
-        await wait(60);
-      });
       expect(getButton(0)).toBeNull();
       expect(getButton(1)).toBeNull();
       if (custom) {

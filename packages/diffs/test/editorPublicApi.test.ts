@@ -2,6 +2,7 @@ import {
   afterAll,
   describe,
   expect,
+  jest,
   type Mock,
   mock,
   spyOn,
@@ -36,32 +37,12 @@ import {
   installDom,
   wait,
   waitFor,
+  waitForEditableContent,
 } from './domHarness';
 
 afterAll(async () => {
   await disposeHighlighter();
 });
-
-async function waitForEditableContent(
-  container: HTMLElement
-): Promise<HTMLElement> {
-  for (let attempt = 0; attempt < 20; attempt++) {
-    const content = Array.from(
-      container.shadowRoot?.querySelectorAll<HTMLElement>('[data-content]') ??
-        []
-    ).find(
-      (element) =>
-        element.contentEditable === 'true' ||
-        element.getAttribute('contenteditable') === 'true'
-    );
-    if (content != null) {
-      return content;
-    }
-    await wait(0);
-  }
-
-  throw new Error('editor content did not become editable');
-}
 
 interface EditorFixture {
   cleanup(): void;
@@ -2146,14 +2127,16 @@ describe('Editor.setMarkers', () => {
         },
       ];
       editor.setMarkers(markers);
+      jest.useFakeTimers();
       hoverMarkerLine(content, 4);
-      await wait(350);
+      jest.advanceTimersByTime(300);
       expect(markerPopover(content)).not.toBeNull();
 
       // Clearing markers disposes the renderer and removes its popover.
       editor.setMarkers([]);
       expect(markerPopover(content)).toBeNull();
     } finally {
+      jest.useRealTimers();
       cleanup();
     }
   });

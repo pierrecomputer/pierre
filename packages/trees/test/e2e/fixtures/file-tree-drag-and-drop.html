@@ -92,6 +92,9 @@
           openOnDropDelay: 800,
         },
         flattenEmptyDirectories: true,
+        itemHeight:
+          Number(new URLSearchParams(location.search).get('itemHeight')) ||
+          undefined,
         initialExpandedPaths: [
           'assets/images/social/',
           'src/',

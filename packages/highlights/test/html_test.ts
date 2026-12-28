@@ -9,7 +9,7 @@ import {
   distinctColor,
   distinctTheme,
   exactColor,
-  loadLang,
+  loadEmbeddedLang,
   spansOf,
   type TestLang,
   themeColor,
@@ -20,7 +20,7 @@ import {
 let html: TestLang;
 
 t.before(() => {
-  html = loadLang('html', '$hlHtml');
+  html = loadEmbeddedLang('html');
 });
 
 // pierre-dark colors resolved from themes/pierre-dark.json (see themeColor)
@@ -196,7 +196,7 @@ void t.test('html: embedded bodies stay bounded at their close tag', () => {
 
 void t.test('html: partial embedded close tags do not cross $end', () => {
   const prefix = '<script>x</scr';
-  const ranged = loadLang('html', '$hlHtml', prefix.length);
+  const ranged = loadEmbeddedLang('html', prefix.length);
   const out = checkInvariants(ranged.hl, prefix + 'ipt>z');
   assert.equal(colorOf(out, '/scr'), colorOf(html.hl(prefix), '/scr'));
 });

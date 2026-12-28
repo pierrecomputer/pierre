@@ -9,14 +9,14 @@ import {
   distinctTheme,
   exactColor,
   lineFedTokens,
-  loadLang,
+  loadEmbeddedLang,
   type TestLang,
   themeColor,
   tokenKinds,
 } from './_util';
 
 let astro: TestLang;
-t.before(() => (astro = loadLang('astro', '$hlAstro')));
+t.before(() => (astro = loadEmbeddedLang('astro')));
 
 /** Highlight under the distinct theme after checking the lexer invariants. */
 const hl = (src: string) =>
@@ -276,7 +276,7 @@ void t.test('astro: malformed and split ranges remain bounded', () => {
   ]) {
     checkInvariants(astro.hl, src);
   }
-  const split = loadLang('astro', '$hlAstro', 21);
+  const split = loadEmbeddedLang('astro', 21);
   checkInvariants(split.hl, '---\nconst a = 1;\n---\n<div>{value}</div>');
 });
 

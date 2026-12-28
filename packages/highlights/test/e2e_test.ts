@@ -16,6 +16,8 @@ import {
   assertLineFedParity,
   checkInvariants,
   distinctTheme,
+  fullModule,
+  fullSource,
   kindOfColor,
   loadLang,
   makeRand,
@@ -25,8 +27,7 @@ import {
 } from './_util';
 
 const decoder = new TextDecoder();
-const watUrl = new URL('../src/highlights.wat', import.meta.url);
-const compiled = transformWat(watUrl);
+const compiled = fullSource();
 const languageEnum = compiled.enumMap.get('$Language') as Record<
   string,
   number
@@ -38,9 +39,7 @@ const canonical = Object.keys(languageEnum).filter(
 let highlighter: Highlighter;
 
 t.before(() => {
-  highlighter = init(
-    new WebAssembly.Module(wat2wasm(watUrl.pathname, compiled.code))
-  );
+  highlighter = init(fullModule());
 });
 
 /**

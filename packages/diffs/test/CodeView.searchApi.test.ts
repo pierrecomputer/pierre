@@ -86,6 +86,14 @@ describe('CodeView search API', () => {
       ]);
       const content = getEditorContent(viewer, 'a');
       content.focus();
+      // The editor needs a visible caret to reclaim focus from the panel.
+      viewer.getEditor('a')!.setSelections([
+        {
+          start: { line: 0, character: 0 },
+          end: { line: 0, character: 0 },
+          direction: 'forward',
+        },
+      ]);
       dispatchPrimaryFind(content);
       expect(document.activeElement).toBe(input);
       expect(input.assignedSlot?.name).toBe('search-panel');
@@ -108,6 +116,7 @@ describe('CodeView search API', () => {
       expect(input.isConnected).toBe(false);
       const editorRoot = content.getRootNode() as ShadowRoot;
       await waitFor(() => editorRoot.activeElement === content);
+      expect(editorRoot.activeElement).toBe(content);
     } finally {
       viewer.cleanUp();
       dom.cleanup();

@@ -118,6 +118,8 @@ async function openMeasuredFixture(
     `/test/e2e/fixtures/code-view-annotations.html?type=${type}&fileAnnotation=${fileAnnotation}${query}`
   );
   await expect(page.locator('[data-line="1"]').first()).toBeVisible();
+  // React can paint the line a frame before the fixture publishes its handle.
+  await page.waitForFunction(() => window.__annotationScroll != null);
   if (fileAnnotation) {
     await page.waitForFunction(
       () => (window.__annotationScroll?.getFirstLineTop() ?? 0) >= 100

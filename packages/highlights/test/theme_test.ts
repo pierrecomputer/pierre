@@ -14,7 +14,7 @@ import {
 import tokenTypes from '../lib/token-types';
 import { transformWat, wat2wasm } from '../scripts/build';
 import * as themes from '../themes/index';
-import { checkInvariants, loadLang, spansOf } from './_util';
+import { checkInvariants, loadEmbeddedLang, loadLang, spansOf } from './_util';
 
 const {
   cssVariables,
@@ -25,7 +25,7 @@ const {
   toCSS,
 } = themes;
 const json = loadLang('json', '$hlJson');
-const tsx = loadLang('tsx', '$hlTsx');
+const tsx = loadEmbeddedLang('tsx');
 const emitterUrl = new URL('./theme_cache.wat', import.meta.url);
 const emitterWat = transformWat(
   emitterUrl,

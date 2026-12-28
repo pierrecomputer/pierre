@@ -3030,7 +3030,7 @@ describe('CodeView item edit mode', () => {
       }
     });
 
-    test('returning nextItem accepts the edit and routes through updateItem', async () => {
+    test('accepting the edit routes the next item through updateItem', async () => {
       const { cleanup } = installDom();
       const { editors, createEditor } = createEditorHarness();
       const viewer = new CodeView({
@@ -3069,13 +3069,15 @@ describe('CodeView item edit mode', () => {
       }
     });
 
-    test('returning null reverts the instance to the item file', async () => {
+    test('rejecting an edit restores the original file and clears the session', async () => {
       const { cleanup } = installDom();
       const { editors, createEditor } = createEditorHarness();
+      let completions = 0;
       const viewer = new CodeView({
         useTokenTransformer: true,
         createEditor,
         onItemEditComplete() {
+          completions++;
           return 'reject';
         },
       });
@@ -3088,36 +3090,7 @@ describe('CodeView item edit mode', () => {
         setSessionText(editors[0], 'rejected');
         await applyItemUpdate(viewer, { ...item, edit: false, version: 1 });
 
-        expect(getInputFile(instance)).toBe(
-          item.type === 'file' ? item.file : undefined
-        );
-        expect(getEditSessionFile(instance)).toBeUndefined();
-      } finally {
-        viewer.cleanUp();
-        await wait(0);
-        cleanup();
-      }
-    });
-
-    test('returning the given item reverts like null', async () => {
-      const { cleanup } = installDom();
-      const { editors, createEditor } = createEditorHarness();
-      const viewer = new CodeView({
-        useTokenTransformer: true,
-        createEditor,
-        onItemEditComplete() {
-          return 'reject';
-        },
-      });
-      const item = makeEditFileItem('a');
-      try {
-        viewer.setup(createRoot());
-        await renderItems(viewer, [item]);
-        const instance = editors[0].edits[0];
-
-        setSessionText(editors[0], 'rejected');
-        await applyItemUpdate(viewer, { ...item, edit: false, version: 1 });
-
+        expect(completions).toBe(1);
         expect(getInputFile(instance)).toBe(
           item.type === 'file' ? item.file : undefined
         );

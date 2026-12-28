@@ -26,8 +26,9 @@ declare global {
   }
 }
 
-async function openFixture(page: Page) {
-  await page.goto('/test/e2e/fixtures/file-tree-drag-and-drop.html');
+async function openFixture(page: Page, itemHeight?: number) {
+  const query = itemHeight == null ? '' : `?itemHeight=${itemHeight}`;
+  await page.goto(`/test/e2e/fixtures/file-tree-drag-and-drop.html${query}`);
   await page.waitForFunction(() => window.__fileTreeDragAndDropReady === true);
 }
 
@@ -121,12 +122,18 @@ test.describe('file-tree drag-and-drop proof', () => {
   test('pointer drag moves a visible row into a sticky folder row', async ({
     page,
   }) => {
-    await openFixture(page);
+    // Give the sticky row a drop point outside the top 40px auto-scroll
+    // zone. Otherwise a single frame between dragover and drop can scroll
+    // the sticky row away and cancel the native drag.
+    const itemHeight = 48;
+    await openFixture(page, itemHeight);
 
     const sourcePath = 'src/lib/theme.ts';
     const targetPath = 'src/';
     await scrollUntilStickyWithVisible(page, targetPath, sourcePath, {
       maxScrollTop: 480,
+      startScrollTop: itemHeight / 2,
+      step: itemHeight,
     });
 
     const source = page.locator(
@@ -151,15 +158,24 @@ test.describe('file-tree drag-and-drop proof', () => {
     await source.dragTo(stickyTarget, {
       targetPosition: {
         x: targetBox!.width / 2,
-        y: targetBox!.height / 2,
+        y: targetBox!.height - 4,
       },
     });
 
-    await page.waitForFunction(
-      () =>
-        window.__hasPath?.('src/theme.ts') === true &&
-        window.__hasPath?.('src/lib/theme.ts') === false
+    // The controller completes the move synchronously during drop.
+    const result = await page.evaluate(
+      (path) => ({
+        drop: window.__lastDropResult,
+        original: window.__hasPath?.(path),
+        moved: window.__hasPath?.('src/theme.ts'),
+      }),
+      sourcePath
     );
+    expect(result).toMatchObject({
+      drop: { target: { directoryPath: targetPath } },
+      original: false,
+      moved: true,
+    });
     await expect(
       page.locator('file-tree-container button[data-item-path="src/theme.ts"]')
     ).toBeVisible();
@@ -188,20 +204,30 @@ test.describe('file-tree drag-and-drop proof', () => {
         sourceBox!.x + sourceBox!.width / 2,
         sourceBox!.y + sourceBox!.height / 2
       );
-      await page.waitForTimeout(500);
-      await touch.touchMove(
-        targetBox!.x + targetBox!.width / 2,
-        targetBox!.y + targetBox!.height / 2
+      await page.waitForFunction(() =>
+        window.__getDragState?.().dragging.includes('package.json')
       );
-      await page.waitForTimeout(100);
+      const x = Math.round(targetBox!.x + targetBox!.width / 2);
+      const y = Math.round(targetBox!.y + targetBox!.height / 2);
+      await touch.touchMove(x, y);
+      // Touch movement temporarily shields scrolling rows. Release once
+      // the flattened segment can receive the drop at the finger position.
+      await page.waitForFunction(
+        ({ x, y }) =>
+          document
+            .querySelector('file-tree-container')
+            ?.shadowRoot?.elementFromPoint(x, y)
+            ?.closest('[data-item-flattened-subitem="docs/guides/"]') != null,
+        { x, y }
+      );
       await touch.touchEnd();
     } finally {
       await touch.dispose();
     }
 
-    await page.waitForFunction(
-      () => window.__hasPath?.('docs/guides/package.json') === true
-    );
+    expect(
+      await page.evaluate(() => window.__hasPath?.('docs/guides/package.json'))
+    ).toBe(true);
     await expectDragStateCleared(page);
   });
 
@@ -227,18 +253,29 @@ test.describe('file-tree drag-and-drop proof', () => {
         sourceBox!.x + sourceBox!.width / 2,
         sourceBox!.y + sourceBox!.height / 2
       );
-      await page.waitForTimeout(500);
+      await page.waitForFunction(() =>
+        window.__getDragState?.().dragging.includes('README.md')
+      );
       await touch.touchMove(
         targetBox!.x + targetBox!.width / 2,
         targetBox!.y + targetBox!.height / 2
       );
-      await page.waitForTimeout(100);
+      expect(
+        await page.evaluate(() => window.__getDragState?.().dragging)
+      ).toContain('README.md');
       await touch.touchCancel();
     } finally {
       await touch.dispose();
     }
 
-    await page.waitForFunction(() => window.__hasPath?.('README.md') === true);
     await expectDragStateCleared(page);
+    expect(
+      await page.evaluate(() => ({
+        original: window.__hasPath?.('README.md'),
+        moved: window.__hasPath?.('src/lib/README.md'),
+        dropped: window.__lastDropResult != null,
+        failed: window.__lastDropError != null,
+      }))
+    ).toEqual({ original: true, moved: false, dropped: false, failed: false });
   });
 });

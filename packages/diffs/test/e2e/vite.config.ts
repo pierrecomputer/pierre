@@ -25,15 +25,33 @@ function logFixturesIndex(): Plugin {
   };
 }
 
-// Serve the package root so fixtures can import the built library directly via
-// `/dist/index.js` and `/dist/edit/index.js`. Vite resolves the bundle's bare
-// dependency imports (shiki, etc.) from node_modules on the fly.
+// Playwright starts a fresh context for each test. Prebundle the package
+// exports that point to these same dist files to avoid hundreds of requests
+// per page. Leave the manual fixture server watching individual modules.
+const prebundle = process.env.PIERRE_E2E_PREBUNDLE === '1';
+const entries: Record<string, string> = prebundle
+  ? {
+      '/dist/index.js': '@pierre/diffs',
+      '/dist/edit/index.js': '@pierre/diffs/edit',
+      '/dist/react/index.js': '@pierre/diffs/react',
+      '/dist/worker/index.js': '@pierre/diffs/worker',
+    }
+  : {};
+
 const config: UserConfig = defineConfig({
   root: resolve(import.meta.dirname, '..', '..'),
   plugins: [logFixturesIndex()],
-  // Preload dynamic React imports so dependency optimization does not reload
-  // other fixtures in the middle of their tests.
-  optimizeDeps: { include: ['react', 'react-dom', 'react-dom/client'] },
+  resolve: { alias: entries },
+  optimizeDeps: {
+    // A local dist rebuild does not change the lockfile Vite caches by.
+    force: prebundle,
+    include: [
+      'react',
+      'react-dom',
+      'react-dom/client',
+      ...Object.values(entries),
+    ],
+  },
   server: {
     host: '127.0.0.1',
     port,
