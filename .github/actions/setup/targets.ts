@@ -5,14 +5,8 @@ interface Task {
   options: { runInCI: boolean | 'always' | 'only' | 'skip' };
 }
 
-interface Job {
-  name: string;
-  targets: string[];
-  shard?: string;
-}
-
-// Each checkout has its own CPU budget and build outputs. In particular, the
-// two Next builds generate different contents for the same public/llms*.txt.
+// The two Next builds write different contents to the same public/llms*.txt
+// files, so they need separate checkouts to run at the same time.
 function jobFor(target: string): string {
   switch (target) {
     case 'docs:build':
@@ -52,16 +46,12 @@ for (const project of Object.values(tasks)) {
   }
 }
 
-const include: Job[] = [];
-for (const [name, targets] of groups) {
-  if (name === 'browsers') {
-    // Both suites use four workers. Trees can start while Diffs builds.
-    const count = 3;
-    for (let i = 1; i <= count; i++) {
-      include.push({ name: `browsers-${i}`, targets, shard: `${i}/${count}` });
-    }
-  } else {
-    include.push({ name, targets });
-  }
+// Each browser runner gets the same targets. Playwright partitions the tests
+// within each target by shard. Without an argument, show the full plan locally.
+const lane = process.argv[2];
+if (lane == null) {
+  console.log(JSON.stringify(Object.fromEntries(groups), null, 2));
+} else {
+  const name = lane.startsWith('browsers-') ? 'browsers' : lane;
+  console.log(groups.get(name)?.join(' ') ?? '');
 }
-console.log(JSON.stringify({ include }));

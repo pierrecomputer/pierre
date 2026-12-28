@@ -92,9 +92,9 @@ plus the focused tests for whatever you changed (`moonx <project>:test`).
 
 CI asks Moon for affected tasks and their dependents, then splits the work
 across Blacksmith runners. To inspect the jobs for local changes, run
-`moon query tasks --affected --downstream deep | bun scripts/ci-matrix.ts`. Each
-job builds its own prerequisites. The two docs builds use separate checkouts
-because they write the same public files.
+`moon query tasks --affected --downstream deep | bun .github/actions/setup/targets.ts`.
+Each job builds its own prerequisites. The two docs builds use separate
+checkouts because they write the same public files.
 
 The browser jobs split each affected Playwright suite across three runners. To
 reproduce one shard locally, run

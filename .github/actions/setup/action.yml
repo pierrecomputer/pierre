@@ -1,25 +1,29 @@
-name: Set up moon and caches
+name: Select affected tasks and set up caches
 description: >-
   Restore the pinned toolchain and each job's Blacksmith caches. Moon runs pnpm
   install with the frozen lockfile when a task requires dependencies.
 
 inputs:
   lane:
-    description:
-      Stable cache name for the job, or plan to load only the toolchain
+    description: Name of this job in the CI matrix
     required: true
+
+outputs:
+  targets:
+    description: Space-separated list of Moon targets for this job
+    value: ${{ steps.select.outputs.targets }}
 
 runs:
   using: composite
   steps:
-    # Each mount is an independent copy. Only the planner publishes tools and
-    # only the checks job publishes the workspace-wide pnpm store.
+    # Each mount is an independent copy. Only the checks job publishes the
+    # shared pinned tools and pnpm store.
     - name: Mount proto toolchain cache
       uses: useblacksmith/stickydisk@4c034ba57b706cf0e3b4b0ce098c2a3b1071580c # v1.4.0
       with:
         key: ${{ github.repository }}-proto-${{ runner.os }}
         path: ~/.proto
-        commit: ${{ inputs.lane == 'plan' }}
+        commit: ${{ inputs.lane == 'checks' }}
 
     - name: Check installed toolchain
       id: tools
@@ -43,12 +47,28 @@ runs:
         cache: false
 
     - name: Record installed pins
-      if: inputs.lane == 'plan' && steps.tools.outputs.ready != 'true'
+      if: inputs.lane == 'checks' && steps.tools.outputs.ready != 'true'
       shell: bash
       run: echo "${{ steps.tools.outputs.pins }}" > ~/.proto/pierre-pins
 
+    - name: Select affected tasks
+      id: select
+      shell: bash
+      env:
+        LANE: ${{ inputs.lane }}
+        MOON_BASE:
+          ${{ github.event.pull_request.base.sha || github.event.before }}
+      run: |
+        # If the base is unavailable after a branch rewrite, check everything.
+        args=()
+        if git cat-file -e "$MOON_BASE^{commit}" 2>/dev/null; then
+          args=(--affected --downstream deep)
+        fi
+        targets=$(moon query tasks "${args[@]}" | bun .github/actions/setup/targets.ts "$LANE")
+        echo "targets=$targets" | tee -a "$GITHUB_OUTPUT"
+
     - name: Mount pnpm store cache
-      if: inputs.lane != 'plan'
+      if: steps.select.outputs.targets != ''
       uses: useblacksmith/stickydisk@4c034ba57b706cf0e3b4b0ce098c2a3b1071580c # v1.4.0
       with:
         key: ${{ github.repository }}-pnpm-store-${{ runner.os }}
@@ -60,7 +80,7 @@ runs:
     # `states` holds machine-specific run state. Give parallel jobs separate
     # disks so finishing last cannot discard another job's cached results.
     - name: Mount moon hash cache
-      if: inputs.lane != 'plan'
+      if: steps.select.outputs.targets != ''
       uses: useblacksmith/stickydisk@4c034ba57b706cf0e3b4b0ce098c2a3b1071580c # v1.4.0
       with:
         key:
@@ -69,7 +89,7 @@ runs:
         path: ${{ github.workspace }}/.moon/cache/hashes
 
     - name: Mount moon output cache
-      if: inputs.lane != 'plan'
+      if: steps.select.outputs.targets != ''
       uses: useblacksmith/stickydisk@4c034ba57b706cf0e3b4b0ce098c2a3b1071580c # v1.4.0
       with:
         key:
