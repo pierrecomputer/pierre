@@ -15,7 +15,8 @@ env:
 
 jobs:
   # Resolve the affected graph before the matrix so small changes do not pay
-  # for empty runners. Only this job needs history to find the merge base.
+  # for empty runners. Moon also loads changed files for explicit targets, so
+  # every job that invokes it needs the base branch in its checkout.
   plan:
     name: Plan affected tasks
     runs-on: blacksmith-4vcpu-ubuntu-2404
@@ -56,6 +57,7 @@ jobs:
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
