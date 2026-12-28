@@ -14,9 +14,6 @@ env:
   NO_COLOR: 1
   # The runners have network access. Avoid probing it on every proto launch.
   PROTO_OFFLINE: '0'
-  # The setup action already installs every pinned tool. Moon still runs the
-  # frozen pnpm install, but need not provision those tools a second time.
-  MOON_SKIP_SETUP_TOOLCHAIN: 'true'
   # Timing run for PR #1454. Execute every selected task, even on a cache hit.
   MOON_CACHE: write
 
