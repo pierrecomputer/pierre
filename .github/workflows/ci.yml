@@ -29,13 +29,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [checks, diffs, highlights, words, docs-diffs, docs-trees]
+        # The checks job already builds Words for linting. Keep its tests
+        # there and give Trees a runner free of the Highlights Wasm build.
+        lane: [checks, diffs, highlights, docs-diffs, docs-trees, trees-e2e]
         include:
-          - lane: browsers-1
+          - lane: diffs-e2e-1
             shard: '1/3'
-          - lane: browsers-2
+          - lane: diffs-e2e-2
             shard: '2/3'
-          - lane: browsers-3
+          - lane: diffs-e2e-3
             shard: '3/3'
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -55,14 +57,12 @@ jobs:
         shell: bash
         env:
           TARGETS: ${{ steps.setup.outputs.targets }}
+          # Nonempty env inputs mark tasks affected. Set them only after
+          # selection so unrelated changes skip the browser suites.
+          PIERRE_PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.51.1-noble@sha256:146d046a8d79a1b3a87596c4457b0b1c47f811bf4fc2cc1b99e873ae7f1cbbbd
           PIERRE_PLAYWRIGHT_SHARD: ${{ matrix.shard }}
+          TREES_CROSS_BROWSER: '1'
         run: |
-          # Nonempty env inputs mark a task affected. Set them only after
-          # selection, or unrelated changes would always run the browser suites.
-          if [[ -n "$PIERRE_PLAYWRIGHT_SHARD" ]]; then
-            export PIERRE_PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright:v1.51.1-noble@sha256:146d046a8d79a1b3a87596c4457b0b1c47f811bf4fc2cc1b99e873ae7f1cbbbd
-            export TREES_CROSS_BROWSER=1
-          fi
           # Let Moon build prerequisites in this checkout without pulling in
           # dependents assigned to other jobs.
           read -ra targets <<< "$TARGETS"

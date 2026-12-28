@@ -96,11 +96,11 @@ across Blacksmith runners. To inspect the jobs for local changes, run
 Each job builds its own prerequisites. The two docs builds use separate
 checkouts because they write the same public files.
 
-The browser jobs split each affected Playwright suite across three runners. To
-reproduce one shard locally, run
-`PIERRE_PLAYWRIGHT_SHARD=1/3 moon run diffs:test-e2e` or
-`TREES_CROSS_BROWSER=1 PIERRE_PLAYWRIGHT_SHARD=1/3 moon run trees:test-e2e`.
-When updating Playwright, update the matching Microsoft image tag and digest in
+Diffs splits its Playwright suite across three runners. Trees runs Chromium,
+WebKit and Firefox on a separate runner. To reproduce a Diffs shard locally, run
+`PIERRE_PLAYWRIGHT_SHARD=1/3 moon run diffs:test-e2e`. To run the Trees browser
+matrix, use `TREES_CROSS_BROWSER=1 moon run trees:test-e2e`. When updating
+Playwright, update the matching Microsoft image tag and digest in
 `.github/workflows/ci.yml` too.
 
 ## Repo conventions

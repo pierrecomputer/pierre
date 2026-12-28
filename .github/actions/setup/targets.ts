@@ -17,13 +17,10 @@ function jobFor(target: string): string {
       return 'highlights';
     case 'diffs:test':
       return 'diffs';
-    case 'words:test':
-    case 'words:test-node':
-    case 'words:test-react':
-      return 'words';
     case 'diffs:test-e2e':
+      return 'diffs-e2e';
     case 'trees:test-e2e':
-      return 'browsers';
+      return 'trees-e2e';
     default:
       return 'checks';
   }
@@ -46,12 +43,12 @@ for (const project of Object.values(tasks)) {
   }
 }
 
-// Each browser runner gets the same targets. Playwright partitions the tests
-// within each target by shard. Without an argument, show the full plan locally.
+// The numbered Diffs jobs split one suite with Playwright's --shard flag.
+// Without an argument, show the full plan locally.
 const lane = process.argv[2];
 if (lane == null) {
   console.log(JSON.stringify(Object.fromEntries(groups), null, 2));
 } else {
-  const name = lane.startsWith('browsers-') ? 'browsers' : lane;
+  const name = lane.replace(/-\d+$/, '');
   console.log(groups.get(name)?.join(' ') ?? '');
 }
