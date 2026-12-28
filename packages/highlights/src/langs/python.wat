@@ -339,7 +339,7 @@
         (if (global.get $pyMojo)
           (then
             ;; __unsafe_assume_referent_lifetime[mode](ref), 33 bytes, is too
-            ;; long for a keyword table; the last load overlaps the one before
+            ;; long for a keyword table: four 8-byte loads plus the `_` at 24
             (if (i32.eq (i32.sub (local.get $rhs) (local.get $lhs)) (i32.const 33))
               (then
                 (if
@@ -348,7 +348,9 @@
                       (i64.eq (i64.load (local.get $lhs)) (i64.const "__unsafe"))
                       (i64.eq (i64.load offset=8 (local.get $lhs)) (i64.const "_assume_")))
                     (i32.and
-                      (i64.eq (i64.load offset=16 (local.get $lhs)) (i64.const "referent"))
+                      (i32.and
+                        (i64.eq (i64.load offset=16 (local.get $lhs)) (i64.const "referent"))
+                        (i32.eq (i32.load8_u offset=24 (local.get $lhs)) (i32.const "_")))
                       (i64.eq (i64.load offset=25 (local.get $lhs)) (i64.const "lifetime"))))
                   (then (return (enum.get $Token.function))))))
             (local.set $hl (keyword-table.value $mojoWords (local.get $lhs) (local.get $rhs)))

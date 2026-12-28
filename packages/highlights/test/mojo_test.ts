@@ -579,3 +579,12 @@ test('mojo: __unsafe_assume_referent_lifetime is a built-in function', () => {
   ]);
   assertLineFedParity('mojo', code);
 });
+
+test('mojo: names that differ from the long built-in by one byte stay plain', () => {
+  const name = '__unsafe_assume_referent_lifetime';
+  for (let i = 0; i < name.length; i++) {
+    const other = `${name.slice(0, i)}x${name.slice(i + 1)}`;
+    const kind = tokenKinds('mojo', `x = ${other}[m](r)`)[2];
+    expect(kind).toEqual([other, 'variable']);
+  }
+});
