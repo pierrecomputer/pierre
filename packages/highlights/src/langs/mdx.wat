@@ -217,8 +217,10 @@
     (local $len i32)
     (local $q i32)
     (local $quotes i32)
-    (local $listStart i32)
+    (local $hasList i32)
+    (local $indentBase i32)
     (local $indent i32)
+    (local.set $indentBase (local.get $p))
     ;; line prefix, as the markdown lexer keeps line-start meaning behind it:
     ;; spaces, `>` markers (counted), and list markers followed by a blank
     (block $prefixDone
@@ -229,7 +231,13 @@
         (if (i32.eq (local.get $fence) (i32.const ">"))
           (then
             (local.set $quotes (i32.add (local.get $quotes) (i32.const 1)))
-            (local.set $q (i32.add (local.get $q) (i32.const 1))))
+            (local.set $q (i32.add (local.get $q) (i32.const 1)))
+            (local.set $hasList (i32.const 0))
+            (local.set $indentBase
+              (i32.add (local.get $q)
+                (i32.and
+                  (i32.lt_u (local.get $q) (global.get $end))
+                  (i32.eq (i32.load8_u (local.get $q)) (i32.const 32))))))
           (else
             (if (i32.eq (local.get $fence) (i32.const 32))
               (then (local.set $q (i32.add (local.get $q) (i32.const 1))))
@@ -241,8 +249,7 @@
                   (i32.or
                     (i32.ge_u (local.get $q) (global.get $end))
                     (i32.eqz (call $lexIsSpace (i32.load8_u (local.get $q))))))
-                (if (i32.eqz (local.get $listStart))
-                  (then (local.set $listStart (local.get $p))))))))
+                (local.set $hasList (i32.const 1))))))
         (local.set $p (local.get $q))
         (br $prefix)))
     (if (i32.ge_u (local.get $p) (global.get $end))
@@ -261,7 +268,9 @@
         (br $openRun)))
     (local.set $len (i32.sub (local.get $q) (local.get $p)))
     (local.set $indent
-      (select (i32.sub (local.get $p) (local.get $listStart)) (i32.const 0) (local.get $listStart)))
+      (call $markdownEncodeFenceIndent
+        (i32.sub (local.get $p) (local.get $indentBase))
+        (local.get $hasList)))
     (if (i32.lt_u (local.get $len) (i32.const 3))
       (then (return (i32.const 0))))
     (if (i32.eq (local.get $fence) (i32.const "`"))

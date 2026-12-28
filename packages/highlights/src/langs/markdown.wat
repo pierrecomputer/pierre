@@ -422,6 +422,21 @@
         (br $l)))
     (local.get $p))
 
+  ;; Encode a fence's indentation for $markdownFenceClose and the stream
+  ;; register's upper half. Same-line list markers ($hasList != 0) record a
+  ;; strict container indent so a less-indented line ends the block; standalone
+  ;; fences indented 4+ columns set bit 15 to allow closers up to indent+3
+  ;; without ending the block on less-indented body lines. 0..3 spaces keep 0
+  ;; so four-space indented code never closes a top-level fence.
+  (func $markdownEncodeFenceIndent (param $cols i32) (param $hasList i32) (result i32)
+    (if (i32.gt_u (local.get $cols) (i32.const 0x7fff))
+      (then (local.set $cols (i32.const 0x7fff))))
+    (if (local.get $hasList)
+      (then (return (local.get $cols))))
+    (if (i32.ge_u (local.get $cols) (i32.const 4))
+      (then (return (i32.or (local.get $cols) (i32.const 0x8000)))))
+    (i32.const 0))
+
   ;; Find the first fence closer line at or after $p. Require $quotes quote
   ;; markers, at most three spaces, at least $len $fence bytes, then blanks.
   ;; Match the opener's container prefixes. Return $end if no closer exists.
@@ -436,9 +451,11 @@
     (result i32)
     (local $c i32)
     (local $lineEnd i32)
+    (local $maxIndent i32)
     (local $n i32)
     (local $q i32)
     (global.set $markdownFenceEnded (i32.const 0))
+    (local.set $maxIndent (i32.add (i32.and (local.get $indent) (i32.const 0x7fff)) (i32.const 3)))
     (block $done
       (loop $lines
         (br_if $done (i32.ge_u (local.get $p) (global.get $end)))
@@ -465,23 +482,41 @@
                 (then (local.set $q (i32.add (local.get $q) (i32.const 1)))))
               (local.set $n (i32.sub (local.get $n) (i32.const 1)))
               (br $quoteLevel)))
-          (local.set $n (i32.const 0))
-          (block $indentDone
-            (loop $indent
-              (br_if $indentDone (i32.ge_u (local.get $n) (local.get $indent)))
-              (br_if $skip (i32.ge_u (local.get $q) (local.get $lineEnd)))
-              (local.set $c (i32.load8_u (local.get $q)))
-              (if (i32.eqz (byteset.get " \09" (local.get $c)))
-                (then
-                  (global.set $markdownFenceEnded (i32.const 1))
-                  (return (local.get $p))))
-              (local.set $n
-                (i32.add (local.get $n)
-                  (select (i32.sub (i32.const 4) (i32.and (local.get $n) (i32.const 3)))
-                    (i32.const 1) (i32.eq (local.get $c) (i32.const 9)))))
-              (local.set $q (i32.add (local.get $q) (i32.const 1)))
-              (br $indent)))
-          (local.set $q (call $markdownSkipIndent (local.get $q) (local.get $lineEnd)))
+          (if (i32.and (local.get $indent) (i32.const 0x8000))
+            (then
+              ;; Standalone indented fence: accept closers up to opener indent + 3
+              ;; columns without ending the block on less-indented body lines.
+              (local.set $n (i32.const 0))
+              (block $looseDone
+                (loop $loose
+                  (br_if $looseDone (i32.ge_u (local.get $q) (local.get $lineEnd)))
+                  (local.set $c (i32.load8_u (local.get $q)))
+                  (br_if $looseDone (i32.eqz (byteset.get " \09" (local.get $c))))
+                  (local.set $n
+                    (i32.add (local.get $n)
+                      (select (i32.sub (i32.const 4) (i32.and (local.get $n) (i32.const 3)))
+                        (i32.const 1) (i32.eq (local.get $c) (i32.const 9)))))
+                  (br_if $skip (i32.gt_u (local.get $n) (local.get $maxIndent)))
+                  (local.set $q (i32.add (local.get $q) (i32.const 1)))
+                  (br $loose))))
+            (else
+              (local.set $n (i32.const 0))
+              (block $indentDone
+                (loop $indent
+                  (br_if $indentDone (i32.ge_u (local.get $n) (local.get $indent)))
+                  (br_if $skip (i32.ge_u (local.get $q) (local.get $lineEnd)))
+                  (local.set $c (i32.load8_u (local.get $q)))
+                  (if (i32.eqz (byteset.get " \09" (local.get $c)))
+                    (then
+                      (global.set $markdownFenceEnded (i32.const 1))
+                      (return (local.get $p))))
+                  (local.set $n
+                    (i32.add (local.get $n)
+                      (select (i32.sub (i32.const 4) (i32.and (local.get $n) (i32.const 3)))
+                        (i32.const 1) (i32.eq (local.get $c) (i32.const 9)))))
+                  (local.set $q (i32.add (local.get $q) (i32.const 1)))
+                  (br $indent)))
+              (local.set $q (call $markdownSkipIndent (local.get $q) (local.get $lineEnd)))))
           (local.set $n (local.get $q))
           (block $runDone
             (loop $run
@@ -1113,7 +1148,8 @@
     (local $fence i32)
     (local $fenceLen i32)
     (local $ended i32)
-    (local $listStart i32)
+    (local $hasList i32)
+    (local $indentBase i32)
     (local $indent i32)
     (local $htmlEnd i32)
     (local $info i32)
@@ -1179,6 +1215,7 @@
           (i32.or
             (i32.eq (i32.load8_u (i32.sub (global.get $ptr) (i32.const 1))) (i32.const 10))
             (i32.eq (i32.load8_u (i32.sub (global.get $ptr) (i32.const 1))) (i32.const 13))))))
+    (local.set $indentBase (global.get $ptr))
 
     (block $done
       (loop $next
@@ -1198,7 +1235,8 @@
             (call $emitGap (local.get $lhs) (global.get $ptr))
             (local.set $lineStart (i32.const 1))
             (local.set $quotes (i32.const 0))
-            (local.set $listStart (i32.const 0))
+            (local.set $hasList (i32.const 0))
+            (local.set $indentBase (global.get $ptr))
             (br $next)))
 
         (if (local.get $lineStart)
@@ -1225,6 +1263,12 @@
                 (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
                 (call $emitTok (enum.get $Token.punctuation.markup) (local.get $lhs) (global.get $ptr))
                 (local.set $quotes (i32.add (local.get $quotes) (i32.const 1)))
+                (local.set $hasList (i32.const 0))
+                (local.set $indentBase
+                  (i32.add (global.get $ptr)
+                    (i32.and
+                      (i32.lt_u (global.get $ptr) (global.get $end))
+                      (i32.eq (i32.load8_u (global.get $ptr)) (i32.const 32)))))
                 (br $next)))
 
             ;; ATX heading.
@@ -1339,7 +1383,9 @@
                         (br $infoWord)))
                     (local.set $lang (call $embedLanguageByName (local.get $info) (local.get $q)))
                     (local.set $indent
-                      (select (i32.sub (global.get $ptr) (local.get $listStart)) (i32.const 0) (local.get $listStart)))
+                      (call $markdownEncodeFenceIndent
+                        (i32.sub (global.get $ptr) (local.get $indentBase))
+                        (local.get $hasList)))
                     (local.set $body (call $markdownAfterLine (local.get $lineEnd)))
                     (call $emitTok
                       (enum.get $Token.punctuation.delimiter)
@@ -1402,7 +1448,8 @@
                     ;; outside the block quote until it shows its own `>`
                     (local.set $lineStart (i32.const 1))
                     (local.set $quotes (i32.const 0))
-                    (local.set $listStart (i32.const 0))
+                    (local.set $hasList (i32.const 0))
+                    (local.set $indentBase (global.get $ptr))
                     (br $next)))))
 
             ;; Unordered and ordered list markers.
@@ -1414,8 +1461,7 @@
                   (i32.lt_u (local.get $p) (global.get $end))
                   (call $lexIsSpace (i32.load8_u (local.get $p)))))
               (then
-                (if (i32.eqz (local.get $listStart))
-                  (then (local.set $listStart (global.get $ptr))))
+                (local.set $hasList (i32.const 1))
                 (global.set $ptr (local.get $p))
                 (call $emitTok
                   (enum.get $Token.punctuation.list_marker)
