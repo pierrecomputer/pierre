@@ -3,7 +3,7 @@ import pierreDark from '@pierre/highlights/themes/pierre-dark';
 import pierreLight from '@pierre/highlights/themes/pierre-light';
 import { buildHighlightsLexer } from '@pierre/wat-tools';
 import { createHtmlSession, renderToHtml } from '@pierre/words';
-import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { afterEach, describe, expect, jest, spyOn, test } from 'bun:test';
 import { JSDOM } from 'jsdom';
 import { readFileSync } from 'node:fs';
 import {
@@ -908,11 +908,10 @@ describe('HTML rendering and the React wrapper', () => {
 });
 
 describe('native DOM token fades', () => {
-  const pause = async (milliseconds = 60): Promise<void> => {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, milliseconds));
-    });
-  };
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   async function render(
     value: string,
     active = true,
@@ -937,11 +936,12 @@ describe('native DOM token fades', () => {
     return document.getElementById('app')!;
   }
   test('only new chunks fade; settled text has no animation records in the DOM', async () => {
+    jest.useFakeTimers();
     const container = await render('Hello');
     expect(container.querySelector('[data-animated="true"]')?.textContent).toBe(
       'Hello'
     );
-    await pause();
+    jest.advanceTimersByTime(20);
     expect(container.querySelector('[data-markdown="token"]')).toBeNull();
     const prefix = container.querySelector('p')!.firstChild;
     await render('Hello world');
@@ -949,7 +949,7 @@ describe('native DOM token fades', () => {
       ' world'
     );
     expect(container.querySelector('p')!.firstChild).toBe(prefix);
-    await pause();
+    jest.advanceTimersByTime(20);
     expect(container.querySelector('[data-markdown="token"]')).toBeNull();
     expect(container.querySelector('p')?.textContent).toBe('Hello world');
   });
@@ -1201,16 +1201,21 @@ describe('native DOM token fades', () => {
   });
   for (const finish of ['expiry', 'pause', 'disable'] as const) {
     test(`removes fade wrappers after ${finish}`, async () => {
+      jest.useFakeTimers();
       const container = await render('Hello world');
       const token = container.querySelector('[data-markdown="token"]')!;
-      if (finish !== 'expiry')
+      jest.advanceTimersByTime(19);
+      expect(token.isConnected).toBe(true);
+      if (finish === 'expiry') {
+        jest.advanceTimersByTime(1);
+      } else {
         await render(
           'Hello world',
           finish !== 'pause',
           20,
           finish !== 'disable'
         );
-      await pause();
+      }
       expect(token.isConnected).toBe(false);
       expect(container.querySelector('[data-markdown="token"]')).toBeNull();
       expect(container.querySelector('p')?.textContent).toBe('Hello world');
@@ -1258,7 +1263,8 @@ describe('native DOM token fades', () => {
       ' again'
     );
   });
-  test('insertion and fade cleanup never read or listen for selection', async () => {
+  test('insertion and fade cleanup never read or listen for selection', () => {
+    jest.useFakeTimers();
     const container = mountDOM();
     const getSelection = document.getSelection;
     const addEventListener = document.addEventListener;
@@ -1278,7 +1284,7 @@ describe('native DOM token fades', () => {
       renderer.update('Hello', true, true, { duration: 20 });
       renderer.update('Hello world\n\nSecond', true, true, { duration: 20 });
       expect(container.querySelector('[data-animated="true"]')).not.toBeNull();
-      await pause();
+      jest.advanceTimersByTime(20);
       expect(container.querySelector('[data-markdown="token"]')).toBeNull();
 
       renderer.update('Hello world\n\nSecond chunk', true, true, true);
@@ -1302,7 +1308,8 @@ describe('native DOM token fades', () => {
       }
     }
   });
-  test('fade cleanup keeps text nodes owned by component hooks', async () => {
+  test('fade cleanup keeps text nodes owned by component hooks', () => {
+    jest.useFakeTimers();
     const container = mountDOM();
     const renderer = createDomRenderer(container, {
       components: { a: (html) => html.replace('<a ', '<a data-slot ') },
@@ -1318,7 +1325,7 @@ describe('native DOM token fades', () => {
       renderer.update('Hello [x](https://example.com) more text', true, true, {
         duration: 20,
       });
-      await pause();
+      jest.advanceTimersByTime(20);
       expect(container.querySelector('[data-markdown="token"]')).toBeNull();
       expect(slot.isConnected).toBe(true);
       expect(owned.isConnected).toBe(true);
@@ -1358,7 +1365,8 @@ describe('native DOM token fades', () => {
       renderer.disconnect();
     }
   });
-  test('fade cleanup keeps the selection in merged text', async () => {
+  test('fade cleanup keeps the selection in merged text', () => {
+    jest.useFakeTimers();
     const container = mountDOM();
     const renderer = createDomRenderer(container);
     const selection = window.getSelection()!;
@@ -1366,7 +1374,7 @@ describe('native DOM token fades', () => {
       renderer.connect();
       renderer.update('Hello', true, true, { duration: 10_000 });
       renderer.update('Hello world', true, true, { duration: 10 });
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      jest.advanceTimersByTime(10);
       const paragraph = container.querySelector('p')!;
       const world = paragraph.lastChild as Text;
       expect(world.data).toBe(' world');
