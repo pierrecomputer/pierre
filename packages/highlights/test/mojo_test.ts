@@ -523,3 +523,68 @@ test('mojo: an argument convention may precede an escaped name', () => {
   ]);
   assertLineFedParity('mojo', code);
 });
+
+test('mojo: an __accesses clause and a __generator_type literal', () => {
+  const code =
+    'def len[F: __generator_type[T: Sized] Sized](x: F) raises -> Int __accesses(none F.origin):\n    pass\n';
+  expect(tokenKinds('mojo', code)).toEqual([
+    ['def', 'keyword.declaration'],
+    ['len', 'function.definition'],
+    ['[', 'punctuation.bracket'],
+    ['F', 'type'],
+    [':', 'punctuation.delimiter'],
+    ['__generator_type', 'keyword'],
+    ['[', 'punctuation.bracket'],
+    ['T', 'type'],
+    [':', 'punctuation.delimiter'],
+    ['Sized', 'type'],
+    [']', 'punctuation.bracket'],
+    ['Sized', 'type'],
+    ['](', 'punctuation.bracket'],
+    ['x', 'variable.parameter'],
+    [':', 'punctuation.delimiter'],
+    ['F', 'type'],
+    [')', 'punctuation.bracket'],
+    ['raises', 'keyword'],
+    ['->', 'operator'],
+    ['Int', 'type.builtin'],
+    ['__accesses', 'keyword'],
+    ['(', 'punctuation.bracket'],
+    ['none', 'variable'],
+    ['F', 'type'],
+    ['.', 'punctuation.delimiter'],
+    ['origin', 'property'],
+    [')', 'punctuation.bracket'],
+    [':', 'punctuation.delimiter'],
+    ['pass', 'keyword.control'],
+  ]);
+  assertLineFedParity('mojo', code);
+});
+
+// The mode in brackets keeps the name from reading as a plain call.
+test('mojo: __unsafe_assume_referent_lifetime is a built-in function', () => {
+  const code =
+    'x = __unsafe_assume_referent_lifetime[\n    __mlir_attr.`#lit.mode<initialize>`\n](r)\n';
+  expect(tokenKinds('mojo', code)).toEqual([
+    ['x', 'variable'],
+    ['=', 'operator'],
+    ['__unsafe_assume_referent_lifetime', 'function'],
+    ['[', 'punctuation.bracket'],
+    ['__mlir_attr', 'keyword'],
+    ['.', 'punctuation.delimiter'],
+    ['`#lit.mode<initialize>`', 'property'],
+    ['](', 'punctuation.bracket'],
+    ['r', 'variable'],
+    [')', 'punctuation.bracket'],
+  ]);
+  assertLineFedParity('mojo', code);
+});
+
+test('mojo: names that differ from the long built-in by one byte stay plain', () => {
+  const name = '__unsafe_assume_referent_lifetime';
+  for (let i = 0; i < name.length; i++) {
+    const other = `${name.slice(0, i)}x${name.slice(i + 1)}`;
+    const kind = tokenKinds('mojo', `x = ${other}[m](r)`)[2];
+    expect(kind).toEqual([other, 'variable']);
+  }
+});
