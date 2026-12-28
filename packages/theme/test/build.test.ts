@@ -19,9 +19,10 @@ describe('generated theme files', () => {
   test('the index lists all shipped themes once', async () => {
     const index = new URL('../dist/index.mjs', import.meta.url);
     const { themeNames } = await import(index.href);
+    assert.equal(themeNames.length, THEME_VARIANTS.length);
     assert.deepEqual(
-      [...themeNames].sort(),
-      THEME_VARIANTS.map(({ name }) => name).sort()
+      new Set(themeNames),
+      new Set(THEME_VARIANTS.map(({ name }) => name))
     );
   });
 
@@ -33,11 +34,13 @@ describe('generated theme files', () => {
       themes: { name: string; appearance: string }[];
     };
     assert.equal(family.name, 'Pierre');
+    const expected = THEME_VARIANTS.filter(
+      ({ name }) => !name.endsWith('-vibrant')
+    );
+    assert.equal(family.themes.length, expected.length);
     assert.deepEqual(
-      family.themes.map(({ name, appearance }) => [name, appearance]).sort(),
-      THEME_VARIANTS.filter(({ name }) => !name.endsWith('-vibrant'))
-        .map(({ displayName, type }) => [displayName, type])
-        .sort()
+      new Map(family.themes.map(({ name, appearance }) => [name, appearance])),
+      new Map(expected.map(({ displayName, type }) => [displayName, type]))
     );
   });
 });
