@@ -17,6 +17,9 @@ interface StampedRow {
 
 interface GutterCell {
   lineType: LineTypes;
+  // Changed lines carry a translated name, so a cell built under an older set
+  // of messages is rebuilt.
+  messagesVersion: number;
   lineNumber: number;
   lineIndexText: string;
   properties: Properties;
@@ -116,9 +119,11 @@ export class RowCells {
     properties: Properties = {}
   ): HASTElement {
     const cached = this.#gutters.get(key);
+    const messagesVersion = i18n.version;
     if (
       cached != null &&
       cached.lineType === lineType &&
+      cached.messagesVersion === messagesVersion &&
       cached.lineNumber === lineNumber &&
       cached.lineIndexText === lineIndexText &&
       arePropertiesEqual(cached.properties, properties)
@@ -131,13 +136,20 @@ export class RowCells {
       lineIndexText,
       properties
     );
-    // Same line number means only attributes changed, so keep the children
-    // and let the reconciler patch attributes alone.
-    if (cached != null && cached.lineNumber === lineNumber) {
+    // Same line number, type and messages mean only attributes changed, so
+    // keep the children and let the reconciler patch attributes alone. A new
+    // type or new messages change the spoken name the children carry.
+    if (
+      cached != null &&
+      cached.lineNumber === lineNumber &&
+      cached.lineType === lineType &&
+      cached.messagesVersion === messagesVersion
+    ) {
       cell.children = cached.cell.children;
     }
     this.#gutters.set(key, {
       lineType,
+      messagesVersion,
       lineNumber,
       lineIndexText,
       properties,

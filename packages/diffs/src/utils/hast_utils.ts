@@ -7,6 +7,7 @@ import type {
   Text,
 } from 'hast';
 
+import { i18n } from '../i18n/I18n';
 import type { SVGSpriteNames } from '../sprite';
 import type { HighlightedToken, LineTypes } from '../types';
 import { tokenStyle } from './tokenStyle';
@@ -111,16 +112,43 @@ export function createGutterItem(
       ...properties,
     },
     children:
-      lineNumber != null
-        ? [
-            createHastElement({
-              tagName: 'span',
-              properties: { 'data-line-number-content': '' },
-              children: [createTextNodeElement(`${lineNumber}`)],
-            }),
-          ]
-        : undefined,
+      lineNumber != null ? gutterChildren(lineType, lineNumber) : undefined,
   });
+}
+
+// The number a gutter cell shows. An added or removed line also carries a
+// visually hidden name ("Added line 4"), so a screen reader says what changed
+// instead of only the number, which is colour or a CSS glyph to a sighted
+// reader.
+function gutterChildren(
+  lineType: LineTypes | 'buffer' | 'separator' | 'annotation',
+  lineNumber: number
+): HASTElement[] {
+  const key =
+    lineType === 'change-addition'
+      ? 'addedLine'
+      : lineType === 'change-deletion'
+        ? 'removedLine'
+        : undefined;
+  const number = createHastElement({
+    tagName: 'span',
+    properties: {
+      'data-line-number-content': '',
+      ...(key != null ? { 'aria-hidden': 'true' } : {}),
+    },
+    children: [createTextNodeElement(`${lineNumber}`)],
+  });
+  if (key == null) {
+    return [number];
+  }
+  return [
+    number,
+    createHastElement({
+      tagName: 'span',
+      properties: { 'data-line-label': '' },
+      children: [createTextNodeElement(i18n.t(key, { line: lineNumber }))],
+    }),
+  ];
 }
 
 export function createGutterGap(
