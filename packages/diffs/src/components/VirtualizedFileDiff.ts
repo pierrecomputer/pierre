@@ -1518,10 +1518,15 @@ export class VirtualizedFileDiff<
       renderedDiffChanged,
       annotationsChanged,
     } = (() => {
+      const workingDiff = this.getWorkingDiff(nextFileDiff) ?? nextFileDiff;
+      // The worker may finish highlighting after CodeView prepares the layout.
       if (
         this.pendingRender != null &&
-        this.pendingRender.workingDiff ===
-          (this.getWorkingDiff(nextFileDiff) ?? nextFileDiff)
+        this.pendingRender.workingDiff === workingDiff &&
+        areDiffTargetsEqual(
+          this.pendingRender.diff,
+          this.getDiffForNextRender(workingDiff)
+        )
       ) {
         return {
           pendingRenderDiff: this.pendingRender.diff,

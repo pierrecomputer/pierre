@@ -277,6 +277,101 @@ for (const type of ['file', 'diff'] as const) {
 }
 
 for (const type of ['file', 'diff'] as const) {
+  test(`CodeView ${type} renders a worker result before the next layout pass`, async () => {
+    const dom = installDom();
+    const { manager, worker } = await createInitializedManager({
+      theme: 'pierre-dark',
+    });
+    const viewer = new CodeView({ theme: 'pierre-dark' }, manager);
+    const makeItem = (
+      contents: string,
+      version: number
+    ): CodeViewItem<undefined> => {
+      const cacheKey = `early-render:${version}`;
+      const item = { id: 'pending', version };
+      return type === 'file'
+        ? { ...item, type, file: { name: 'pending.ts', contents, cacheKey } }
+        : { ...item, type, fileDiff: createDiff(cacheKey, contents) };
+    };
+    const original = makeItem('const originalValue = 1;\n', 0);
+    const replacement = makeItem(
+      'const newValue = 2;\nconst extraValue = 3;\n',
+      1
+    );
+    const prepareResponse = async () => {
+      if (type === 'file') {
+        const request = await withTimeout(worker.waitForFileRequest());
+        const options = manager.getFileRenderOptions();
+        return {
+          type: 'success',
+          requestType: 'file',
+          id: request.id,
+          result: renderFileWithHighlighter(
+            request.file,
+            sharedHighlighter,
+            options
+          ),
+          options,
+          sentAt: Date.now(),
+        } as const;
+      }
+      const request = await withTimeout(worker.waitForDiffRequest());
+      const options = manager.getDiffRenderOptions();
+      return {
+        type: 'success',
+        requestType: 'diff',
+        id: request.id,
+        result: renderDiffWithHighlighter(
+          request.diff,
+          sharedHighlighter,
+          options
+        ),
+        options,
+        sentAt: Date.now(),
+      } as const;
+    };
+    try {
+      viewer.setup(createRoot());
+      viewer.setItems([original]);
+      viewer.render(true);
+      worker.respond(await prepareResponse());
+      viewer.render(true);
+      viewer.setItems([replacement]);
+      viewer.render(true);
+      await waitFor(
+        () =>
+          (type === 'file'
+            ? worker.fileRequestCount
+            : worker.diffRequestCount) === 2
+      );
+      const response = await prepareResponse();
+      const rendered = viewer.getRenderedItems()[0];
+      if (rendered == null) throw new Error('Expected a rendered item');
+      expect(rendered.element.shadowRoot?.textContent).toContain(
+        'originalValue'
+      );
+
+      // Prepare layout while the old content is still displayed, then run
+      // the item render in the same turn as the worker response.
+      const top = viewer.getLocalTopForInstance(rendered.instance);
+      if (rendered.type === 'file') {
+        rendered.instance.updateCodeViewLayout(rendered.item.file, top);
+      } else {
+        rendered.instance.updateCodeViewLayout(rendered.item.fileDiff, top);
+      }
+      worker.respond(response);
+      expect(rendered.instance.onRender(false)).toBe(true);
+      expect(rendered.element.shadowRoot?.textContent).toContain('extraValue');
+      expect(rendered.element.shadowRoot?.textContent).not.toContain(
+        'originalValue'
+      );
+    } finally {
+      viewer.cleanUp();
+      manager.terminate();
+      dom.cleanup();
+    }
+  });
+
   test(`CodeView ${type} reads the displayed pair without observing intermediate renders`, async () => {
     const dom = installDom();
     const { manager, worker } = await createInitializedManager({

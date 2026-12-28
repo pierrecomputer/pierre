@@ -974,9 +974,12 @@ export class VirtualizedFile<
       renderedFileChanged,
       annotationsChanged,
     } = (() => {
+      const workingFile = this.getWorkingFile(file) ?? file;
+      // The worker may finish highlighting after CodeView prepares the layout.
       if (
         this.pendingRender != null &&
-        this.pendingRender.workingFile === (this.getWorkingFile(file) ?? file)
+        this.pendingRender.workingFile === workingFile &&
+        this.pendingRender.file === this.getFileForNextRender(workingFile)
       ) {
         return {
           pendingRenderFile: this.pendingRender.file,
