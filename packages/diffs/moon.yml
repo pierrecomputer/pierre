@@ -10,6 +10,15 @@ tasks:
   # the 8-core runner for the browser suites and the other packages.
   test:
     args: '--parallel=6 --no-isolate --timeout 15000'
+    # Only Playwright runs .pw.ts files. Keep fixtures in both cache keys.
+    inputs:
+      - '**/*'
+      - '!node_modules/**'
+      - '!dist/**'
+      - '!**/*.tsbuildinfo'
+      - '!test/e2e/**/*.pw.ts'
+      - '!test/e2e/playwright.config.ts'
+      - '!test/e2e/vite.config.ts'
 
   # Only benchmarks without build dependencies can use 'always'. For the
   # others, use moonx <target> --ignore-ci-checks in a CI-marked shell.
@@ -71,6 +80,7 @@ tasks:
       - 'src/**/*'
       - 'test/e2e/**/*'
       - '/scripts/ensure-playwright.sh'
+      - '/scripts/load-worktree-env.mjs'
     options:
       envFile: '/.env.worktree'
 

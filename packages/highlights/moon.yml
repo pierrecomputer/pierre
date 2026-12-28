@@ -13,7 +13,9 @@ tasks:
   build:
     script: 'rm -rf dist && bun ./scripts/build.ts && tsdown'
     deps:
-      - '^:build'
+      # Only the tests consume theme:build. Using ^:build here would also
+      # recompile every lexer after changes to the external theme catalog.
+      - 'wat-tools:build'
     inputs:
       # These tables are derived from WAT and rewritten by this task, so they
       # must not key the cache.
@@ -48,6 +50,14 @@ tasks:
     command: 'bun test --parallel=3 --no-isolate --timeout 30000'
     deps:
       - 'build'
+      - 'theme:build'
+    inputs:
+      - '**/*'
+      - '!node_modules/**'
+      - '!dist/**'
+      - '!**/*.tsbuildinfo'
+      # theme_test.ts compares the shipped themes with the source catalog.
+      - '/packages/theme/themes/*.json'
     options:
       merge: 'replace'
 

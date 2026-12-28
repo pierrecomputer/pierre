@@ -35,6 +35,13 @@ tasks:
     script: 'node --test test/*_test.ts && bun test test/react_test.tsx'
     deps:
       - 'build'
+    inputs:
+      - '**/*'
+      - '!node_modules/**'
+      - '!dist/**'
+      - '!**/*.tsbuildinfo'
+      # grow_test.ts enables two additional memory-growth cases on request.
+      - '$WORDS_HUGE'
     options:
       merge: 'replace'
 

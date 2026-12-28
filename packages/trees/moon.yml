@@ -54,6 +54,15 @@ tasks:
   # loaded package and jsdom within each worker.
   test:
     args: '--parallel=2 --no-isolate'
+    # Bun imports the profile fixture, but only Playwright runs .pw.ts files.
+    inputs:
+      - '**/*'
+      - '!node_modules/**'
+      - '!dist/**'
+      - '!**/*.tsbuildinfo'
+      - '!test/e2e/**/*.pw.ts'
+      - '!test/e2e/playwright.config.ts'
+      - '!test/e2e/vite.config.ts'
 
   coverage:
     command: 'bun test --coverage'
@@ -73,6 +82,7 @@ tasks:
       - 'src/**/*'
       - 'test/e2e/**/*'
       - '/scripts/ensure-playwright.sh'
+      - '/scripts/load-worktree-env.mjs'
       - '$TREES_CROSS_BROWSER'
     options:
       envFile: '/.env.worktree'
