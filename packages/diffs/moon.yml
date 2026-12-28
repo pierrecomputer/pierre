@@ -9,7 +9,7 @@ tasks:
   # across files. Tests within a worker still run serially. Leave room on
   # the 8-core runner for the browser suites and the other packages.
   test:
-    args: '--parallel=4 --no-isolate --timeout 15000'
+    args: '--parallel=6 --no-isolate --timeout 15000'
 
   # Only benchmarks without build dependencies can use 'always'. For the
   # others, use moonx <target> --ignore-ci-checks in a CI-marked shell.
