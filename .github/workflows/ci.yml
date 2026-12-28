@@ -38,9 +38,10 @@ jobs:
           - lane: diffs-e2e-3
             shard: '3/3'
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
-          # Moon loads changed files even for explicit targets.
+          # Moon needs the full history. Reuse Blacksmith's Git mirror
+          # across the matrix instead of fetching it from GitHub nine times.
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup
