@@ -2,7 +2,7 @@
   (import "../emitter.wat")
   (import "@pierre/wat-tools/lexer-state.wat")
   (memory-region $mem.pythonWords 296)
-  (memory-region $mem.mojoWords 320)
+  (memory-region $mem.mojoWords 336)
 
   (import "@pierre/wat-tools/common.wat")
 
@@ -278,7 +278,8 @@
       "zip"))
 
   ;; Mojo words that Python lacks, after the compiler's keyword table
-  ;; (TokenKinds.def) and function effects (Signatures.cpp) as of Mojo 1.3.
+  ;; (TokenKinds.def) and signature clauses (Signatures.cpp) as of Mojo 1.4
+  ;; nightlies. `__guard`, `__async`, and `__await` stay for Mojo 1.3.
   ;; The high byte primes the next name as in $pyWords, plus:
   ;;   3: a binding word or argument convention; the next name keeps its
   ;;      line-head and parameter position (`var x: T`, `out self`)
@@ -293,7 +294,7 @@
   ;; error since 1.1, now `imm`), `owned`/`inout`/`borrowed`, and the
   ;; `capturing`/`escaping` effects are kept for older code. `match` and
   ;; `case` are hard keywords in Mojo, not Python's soft keywords.
-  (keyword-table $mojoWords $mem.mojoWords $mem.mojoWords+320
+  (keyword-table $mojoWords $mem.mojoWords $mem.mojoWords+336
     (group $Token.keyword.declaration+256 "fn")
     (group $Token.keyword.declaration+512
       "struct" "trait" "enum" "union" "__enum" "__union" "__extension")
@@ -303,7 +304,8 @@
     (group $Token.keyword+1024 "mut" "out" "imm" "read" "deinit" "owned" "inout" "borrowed")
     (group $Token.keyword+1536
       "raises" "thin" "abi" "register_passable" "capturing" "escaping")
-    (group $Token.keyword "where" "__mlir_type" "__mlir_op" "__mlir_attr" "__mlir_region")
+    (group $Token.keyword "where" "__accesses" "__generator_type"
+      "__mlir_type" "__mlir_op" "__mlir_attr" "__mlir_region")
     (group $Token.keyword.control
       "guard" "__guard" "match" "case" "__match" "__async" "__await")
     (group $Token.variable.special "Self")
@@ -336,6 +338,19 @@
           (then (return (enum.get $Token.keyword.control))))
         (if (global.get $pyMojo)
           (then
+            ;; __unsafe_assume_referent_lifetime[mode](ref), 33 bytes, is too
+            ;; long for a keyword table; the last load overlaps the one before
+            (if (i32.eq (i32.sub (local.get $rhs) (local.get $lhs)) (i32.const 33))
+              (then
+                (if
+                  (i32.and
+                    (i32.and
+                      (i64.eq (i64.load (local.get $lhs)) (i64.const "__unsafe"))
+                      (i64.eq (i64.load offset=8 (local.get $lhs)) (i64.const "_assume_")))
+                    (i32.and
+                      (i64.eq (i64.load offset=16 (local.get $lhs)) (i64.const "referent"))
+                      (i64.eq (i64.load offset=25 (local.get $lhs)) (i64.const "lifetime"))))
+                  (then (return (enum.get $Token.function))))))
             (local.set $hl (keyword-table.value $mojoWords (local.get $lhs) (local.get $rhs)))
             ;; an argument convention reads as a keyword only at the top
             ;; level of a marked parameter list, before the argument's name,
