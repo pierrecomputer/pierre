@@ -125,7 +125,8 @@ describe('CodeView sliced find', () => {
       const after = before.replaceAll('old', 'new');
       const fileDiff = parseDiffFromFile(
         { name: 'd.txt', contents: before },
-        { name: 'd.txt', contents: after }
+        { name: 'd.txt', contents: after },
+        { preferredDiffLib: '@pierre/patches' }
       );
       const items: CodeViewItem<undefined>[] = [
         fileItem('edited', undefined, true),
@@ -897,7 +898,8 @@ describe('CodeView sliced find', () => {
       const contents = original.replaceAll('old', 'new');
       const fileDiff = parseDiffFromFile(
         { name: 'scoped.txt', contents: original },
-        { name: 'scoped.txt', contents }
+        { name: 'scoped.txt', contents },
+        { preferredDiffLib: '@pierre/patches' }
       );
       const item: CodeViewItem<undefined> =
         kind === 'file'

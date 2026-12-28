@@ -162,7 +162,8 @@ describe('CodeView incremental find', () => {
         const after = before.replaceAll('old', 'new');
         const fileDiff = parseDiffFromFile(
           { name: 'search.txt', contents: before },
-          { name: 'search.txt', contents: after }
+          { name: 'search.txt', contents: after },
+          { preferredDiffLib: '@pierre/patches' }
         );
         const items: CodeViewItem<undefined>[] = Array.from(
           { length: 30 },
@@ -688,7 +689,8 @@ describe('CodeView incremental find', () => {
         edit: true,
         fileDiff: parseDiffFromFile(
           { name: 'edit.txt', contents: old },
-          { name: 'edit.txt', contents: next }
+          { name: 'edit.txt', contents: next },
+          { preferredDiffLib: '@pierre/patches' }
         ),
       };
       await withViewer(
