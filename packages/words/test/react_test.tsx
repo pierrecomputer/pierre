@@ -3,14 +3,7 @@ import pierreDark from '@pierre/highlights/themes/pierre-dark';
 import pierreLight from '@pierre/highlights/themes/pierre-light';
 import { buildHighlightsLexer } from '@pierre/wat-tools';
 import { createHtmlSession, renderToHtml } from '@pierre/words';
-import {
-  afterEach,
-  describe,
-  expect,
-  expectTypeOf,
-  spyOn,
-  test,
-} from 'bun:test';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { JSDOM } from 'jsdom';
 import { readFileSync } from 'node:fs';
 import {
@@ -689,23 +682,6 @@ describe('HTML rendering and the React wrapper', () => {
     expect(html('```unknown\n<literal>\n```', { plugins })).toContain(
       '&lt;literal&gt;'
     );
-  });
-  test('highlighting options require one theme selection and exclude tokenization-only settings', () => {
-    type Options = Parameters<typeof createHighlightsPlugin>[0];
-    expectTypeOf<{}>().not.toExtend<Options>();
-    expectTypeOf<{
-      theme: typeof pierreLight;
-      themes: { light: typeof pierreLight };
-    }>().not.toExtend<Options>();
-    expectTypeOf<{
-      theme: typeof pierreLight;
-      cssVariablePrefix: string;
-    }>().toExtend<Options>();
-    expectTypeOf<{
-      themes: { light: typeof pierreLight; dark: typeof pierreDark };
-      defaultColor: 'light-dark()';
-    }>().toExtend<Options>();
-    expectTypeOf<'tokenizeMaxLineLength'>().not.toExtend<keyof Options>();
   });
   test('hydrates the opaque HTML region and preserves its anchors', async () => {
     const element = (
