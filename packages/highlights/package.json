@@ -61,7 +61,7 @@
   "meta": {
     "emitter.wasm": 6530,
     "emitter.wasm.gz": 3520,
-    "langs.wasm": 366704,
-    "langs.wasm.gz": 173510
+    "langs.wasm": 366687,
+    "langs.wasm.gz": 173492
   }
 }

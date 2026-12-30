@@ -600,19 +600,24 @@
 
         (block $noStr
         (block $str
+        ;; A `b`/`c` prefix before a quote starts a prefixed literal. Inside a
+        ;; Rattle AnTT block `'` also ends primed identifiers, so there `b'` is
+        ;; a literal only when `$rattleAnttByteLit` finds it closed and `c'`
+        ;; never is. The nested `if` keeps that call off the Rust and Cairo
+        ;; paths: Wasm evaluates both operands of `i32.and`/`i32.or`, so as an
+        ;; operand it ran for every token of all three languages.
         (if
           (i32.and
             (i32.or (i32.eq (local.get $c) (i32.const "b")) (i32.eq (local.get $c) (i32.const "c")))
-            (i32.or
-              (i32.eq (local.get $c2) (i32.const 34))
+            (i32.or (i32.eq (local.get $c2) (i32.const 34)) (i32.eq (local.get $c2) (i32.const 39))))
+          (then
+            (if
               (i32.and
                 (i32.eq (local.get $c2) (i32.const 39))
-                (i32.or
-                  (i32.eqz (i32.and (global.get $rustRattle) (i32.ne (local.get $anttDepth) (i32.const 0))))
-                  (i32.and
-                    (i32.eq (local.get $c) (i32.const "b"))
-                    (call $rattleAnttByteLit (local.get $lhs)))))))
-          (then
+                (i32.and (global.get $rustRattle) (i32.ne (local.get $anttDepth) (i32.const 0))))
+              (then
+                (br_if $noStr (i32.ne (local.get $c) (i32.const "b")))
+                (br_if $noStr (i32.eqz (call $rattleAnttByteLit (local.get $lhs))))))
             (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
             (call $emitTok (enum.get $Token.string) (local.get $lhs) (global.get $ptr))
             (local.set $lhs (global.get $ptr))
