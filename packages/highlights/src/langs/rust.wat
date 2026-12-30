@@ -36,6 +36,9 @@
 
   ;; Decode a valid UTF-8 codepoint at `$p` within `[$ptr,$end)`, or return 0
   ;; on malformed/truncated UTF-8 so invalid bytes never manufacture symbols.
+  ;; Besides the continuation-byte top bits, this checks the second-byte range
+  ;; of the leads `E0`, `ED`, `F0` and `F4`: without it the overlong `E0 82 AB`
+  ;; would decode to U+00AB and open an escaped name.
   (func $rattleCodepoint (param $p i32) (result i32)
     (local $c i32)
     (local $b1 i32)
@@ -66,6 +69,13 @@
             (i32.ne (i32.and (local.get $b1) (i32.const 0xc0)) (i32.const 0x80))
             (i32.ne (i32.and (local.get $b2) (i32.const 0xc0)) (i32.const 0x80)))
           (then (return (i32.const 0))))
+        ;; `E0 80..9F` is an overlong form of a shorter sequence and `ED A0..BF`
+        ;; a surrogate; neither is UTF-8.
+        (if
+          (i32.or
+            (i32.and (i32.eq (local.get $c) (i32.const 0xe0)) (i32.lt_u (local.get $b1) (i32.const 0xa0)))
+            (i32.and (i32.eq (local.get $c) (i32.const 0xed)) (i32.ge_u (local.get $b1) (i32.const 0xa0))))
+          (then (return (i32.const 0))))
         (return
           (i32.or
             (i32.or
@@ -86,6 +96,12 @@
         (i32.or
           (i32.ne (i32.and (local.get $b2) (i32.const 0xc0)) (i32.const 0x80))
           (i32.ne (i32.and (local.get $b3) (i32.const 0xc0)) (i32.const 0x80))))
+      (then (return (i32.const 0))))
+    ;; `F0 80..8F` is overlong and `F4 90..BF` is past U+10FFFF.
+    (if
+      (i32.or
+        (i32.and (i32.eq (local.get $c) (i32.const 0xf0)) (i32.lt_u (local.get $b1) (i32.const 0x90)))
+        (i32.and (i32.eq (local.get $c) (i32.const 0xf4)) (i32.ge_u (local.get $b1) (i32.const 0x90))))
       (then (return (i32.const 0))))
     (i32.or
       (i32.or

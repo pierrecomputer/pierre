@@ -6,6 +6,7 @@ import {
   assertLineFedParity,
   checkInvariants,
   distinctTheme,
+  exactColor,
   initFullModule,
   loadLang,
   makeRand,
@@ -549,6 +550,36 @@ test('rattle: malformed UTF-8 bytes do not manufacture Unicode symbols', () => {
     theme: distinctTheme,
   }).tokens[0][0].color;
   expect(htmlLambda).not.toContain(validLambdaColor!);
+});
+
+test('rattle: overlong and out-of-range UTF-8 does not decode to a contract symbol', () => {
+  initFullModule();
+  const dec = new TextDecoder();
+  const enc = new TextEncoder();
+  const tail = enc.encode(' fn next() {}');
+  const html = (bytes: Uint8Array) =>
+    dec.decode(codeToHtml(bytes, { lang: 'rattle', theme: distinctTheme }));
+  const valid = html(tail);
+  // Each lead has continuation bytes with the right top bits but a second
+  // byte outside the range UTF-8 allows for that lead. The first two are
+  // overlong forms of U+00AB, which would open an escaped name (`«...»`) and
+  // swallow the code after it; the others are a surrogate and a codepoint
+  // past U+10FFFF.
+  const malformed = [
+    [0xe0, 0x82, 0xab],
+    [0xf0, 0x80, 0x82, 0xab],
+    [0xed, 0xa0, 0x80],
+    [0xf4, 0x90, 0x80, 0x80],
+  ];
+  for (const lead of malformed) {
+    const bytes = new Uint8Array(lead.length + tail.length);
+    bytes.set(lead);
+    bytes.set(tail, lead.length);
+    const got = html(bytes);
+    for (const word of ['fn', 'next']) {
+      expect(exactColor(got, word)).toBe(exactColor(valid, word));
+    }
+  }
 });
 
 test('rattle: rt alias highlights identically and line-fed streaming preserves parity', () => {
