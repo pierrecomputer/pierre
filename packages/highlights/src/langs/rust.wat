@@ -176,15 +176,14 @@
               (i64.and (i64.load offset=8 (local.get $lhs)) (i64.const 0xffffffffffff))
               (i64.const "nly_if")))))))
 
-  ;; True when `$pc`, the first byte after the clause word at `$lhs` and its
-  ;; spaces, can continue a clause header: the `{` of its AnTT block, or the
-  ;; name in `always io { ... }` (`parser/types.rt:664`).
-  (func $rattleClauseFollow (param $lhs i32) (param $pc i32) (result i32)
+  ;; True when `$pc`, the first byte after a clause word and its spaces, can
+  ;; continue a clause header: the `{` of its AnTT block, or the optional `*`
+  ;; and name before it, as in `spec defaults { ... }` (`clause`,
+  ;; `parser/signatures.rt:281`).
+  (func $rattleClauseFollow (param $pc i32) (result i32)
     (i32.or
-      (i32.eq (local.get $pc) (i32.const "{"))
-      (i32.and
-        (i32.eq (i32.load8_u (local.get $lhs)) (i32.const "a"))
-        (call $lexIsIdentStart (local.get $pc)))))
+      (i32.or (i32.eq (local.get $pc) (i32.const "{")) (i32.eq (local.get $pc) (i32.const "*")))
+      (call $lexIsIdentStart (local.get $pc))))
 
   ;; True when the closure head after a `move` that ends at `$p` is followed on
   ;; the same line by a contextual clause word, as in
@@ -215,7 +214,7 @@
         (br $l)))
     (i32.and
       (call $rattleClauseWord (local.get $p) (local.get $e))
-      (call $rattleClauseFollow (local.get $p) (call $rustByte (call $lexSkipSpaceAt (local.get $e))))))
+      (call $rattleClauseFollow (call $rustByte (call $lexSkipSpaceAt (local.get $e))))))
 
   ;; Match Rattle contextual keywords outside declarations, member paths, and AnTT blocks.
   ;; `$clause` is non-zero where a contract clause may start: the lexer is past a
@@ -261,7 +260,7 @@
             (enum.get $Token.keyword.control)
             (i32.const -1)
             (i32.eq (local.get $pc) (i32.const "{"))))))
-    ;; Clause words: `spec { ... }`, `always io { ... }`,
+    ;; Clause words: `spec { ... }`, `spec defaults { ... }`, `always io { ... }`,
     ;; `canceled { ... }`, `total_if { ... }`, `panics_only_if { ... }`. Without
     ;; the position test `if canceled { ... }` on a variable would open a contract.
     (if
@@ -269,7 +268,7 @@
         (i32.ne (local.get $clause) (i32.const 0))
         (i32.and
           (call $rattleClauseWord (local.get $lhs) (local.get $rhs))
-          (call $rattleClauseFollow (local.get $lhs) (local.get $pc))))
+          (call $rattleClauseFollow (local.get $pc))))
       (then (return (i32.add (enum.get $Token.keyword) (i32.const 1024)))))
     (i32.const -1))
 
@@ -854,6 +853,22 @@
                           (i32.or
                             (local.get $anttArm)
                             (i32.and (i32.shr_u (local.get $kind) (i32.const 10)) (i32.const 3))))
+                        ;; `for "target" { ... }` is a clause (`parser/types.rt:678`);
+                        ;; elsewhere `for` starts a loop
+                        (if
+                          (i32.and
+                            (i32.and
+                              (i32.ne (i32.and (local.get $anttArm) (i32.const 2)) (i32.const 0))
+                              (i32.eq (i32.sub (local.get $rhs) (local.get $lhs)) (i32.const 3)))
+                            (i32.eq
+                              (i32.and (i32.load (local.get $lhs)) (i32.const 0xffffff))
+                              (i32.const "for")))
+                          (then
+                            (if
+                              (i32.eq
+                                (call $rustByte (call $lexSkipSpaceAt (local.get $rhs)))
+                                (i32.const 34))
+                              (then (local.set $anttArm (i32.const 3))))))
                         ;; a `move` closure whose head is followed by a clause word
                         (if
                           (i32.and

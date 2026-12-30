@@ -783,3 +783,72 @@ test('rattle: clause words still open contracts after signatures, clauses, and c
     assertLineFedParity('rattle', source);
   }
 });
+
+test('rattle: clause headers with a name or a quoted target open AnTT blocks', () => {
+  // `spec defaults { ... }`: a name sits between the clause word and the brace.
+  const named =
+    'fn f() spec defaults {\n    -- " comment\n} {}\nfn next() {}\n';
+  expect(tokenKinds('rattle', named)).toEqual([
+    ['fn', 'keyword.declaration'],
+    ['f', 'function.definition'],
+    ['()', 'punctuation.bracket'],
+    ['spec', 'keyword'],
+    ['defaults', 'variable'],
+    ['{', 'punctuation.bracket'],
+    ['-- " comment', 'comment'],
+    ['} {}', 'punctuation.bracket'],
+    ['fn', 'keyword.declaration'],
+    ['next', 'function.definition'],
+    ['() {}', 'punctuation.bracket'],
+  ]);
+  assertLineFedParity('rattle', named);
+
+  // `for "target" { ... }` after a signature is a clause, not a loop.
+  const target =
+    'fn g() -> u8\n    for "x86-64-v3" {\n    -- " comment\n    specs.scalars }\n{ 1 }\nfn next() { for x in xs {} }\n';
+  expect(tokenKinds('rattle', target)).toEqual([
+    ['fn', 'keyword.declaration'],
+    ['g', 'function.definition'],
+    ['()', 'punctuation.bracket'],
+    ['->', 'operator'],
+    ['u8', 'type.builtin'],
+    ['for', 'keyword.control'],
+    ['"x86-64-v3"', 'string'],
+    ['{', 'punctuation.bracket'],
+    ['-- " comment', 'comment'],
+    ['specs', 'variable'],
+    ['.', 'punctuation.delimiter'],
+    ['scalars', 'property'],
+    ['}', 'punctuation.bracket'],
+    ['{', 'punctuation.bracket'],
+    ['1', 'number'],
+    ['}', 'punctuation.bracket'],
+    ['fn', 'keyword.declaration'],
+    ['next', 'function.definition'],
+    ['() {', 'punctuation.bracket'],
+    ['for', 'keyword.control'],
+    ['x', 'variable'],
+    ['in', 'keyword.operator'],
+    ['xs', 'variable'],
+    ['{} }', 'punctuation.bracket'],
+  ]);
+  assertLineFedParity('rattle', target);
+
+  // Other named and starred headers, chained after each other.
+  const chained =
+    'fn h() canceled is_same { -- " a\n } spec * rows { -- " b\n } for "avx2" { -- " c\n } {}\nfn next() {}\n';
+  const tokens = tokenKinds('rattle', chained);
+  for (const comment of ['-- " a', '-- " b', '-- " c']) {
+    expect(tokens).toContainEqual([comment, 'comment']);
+  }
+  expect(tokens).toContainEqual(['next', 'function.definition']);
+  assertLineFedParity('rattle', chained);
+
+  // In a body `for` with a string is still a loop head and a named use of a
+  // clause word is an identifier, so neither opens a contract.
+  const body =
+    'fn k(spec: u8) { let defaults = spec; for "a" in xs { {-1} } }\nfn next() {}\n';
+  const bodyTokens = tokenKinds('rattle', body);
+  expect(bodyTokens.filter(([, kind]) => kind === 'comment')).toEqual([]);
+  expect(bodyTokens).toContainEqual(['next', 'function.definition']);
+});
