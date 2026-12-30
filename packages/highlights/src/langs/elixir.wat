@@ -573,7 +573,7 @@
                 (call $emitTok (i32.shr_u (local.get $lit) (i32.const 16)) (local.get $lhs) (global.get $ptr))
                 (br $next)))))
 
-        ;; A double colon separates types. The atom naming it is :::.
+        ;; Distinguish the `::` operator from the atom `:::`
         (if (i32.eq (local.get $c) (i32.const ":"))
           (then
             (if (i32.or (i32.eq (local.get $c2) (i32.const 34)) (i32.eq (local.get $c2) (i32.const 39)))
