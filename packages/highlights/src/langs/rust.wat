@@ -23,13 +23,16 @@
 
   ;; Hard Rattle keywords (`keyword.rt`) and 128-bit integer builtins.
   ;; Bit 10 (+1024) arms embedded AnTT `{ ... }` mode for contract/ghost headers.
+  ;; Bit 11 (+2048) marks a word that only starts a contract clause, so more
+  ;; clauses may follow it; `ghost` also opens ghost blocks in ordinary code.
   ;; Contextual words (`asm`, `pin`, `finally`, `always`, `canceled`, `spec`,
   ;; `total_if`, `panics_only_if`) are checked in context by `$rattleContextualWord`.
   (keyword-table $rattleWords $mem.rattleWords $mem.rattleWords+40
     (group $Token.type.builtin "i128" "u128")
     (group $Token.keyword.control "do")
     (group $Token.keyword "final")
-    (group $Token.keyword+1024 "requires" "ensures" "ghost"))
+    (group $Token.keyword+3072 "requires" "ensures")
+    (group $Token.keyword+1024 "ghost"))
 
   (func $rustByte (param $p i32) (result i32)
     (select (i32.load8_u (local.get $p)) (i32.const 0) (i32.lt_u (local.get $p) (global.get $end))))
@@ -144,9 +147,81 @@
         (byteset.get "\\\"'nrt0" (local.get $b3))
         (i32.eq (call $rustByte (i32.add (local.get $p) (i32.const 4))) (i32.const 39)))))
 
+  ;; True when `[$lhs,$rhs)` is one of the contextual words that start a contract
+  ;; clause (`at_clause_word`, `parser/types.rt:661`): `always`, `canceled`,
+  ;; `panics_only_if`, `spec`, `total_if`. Outside a clause list they are
+  ;; ordinary identifiers, so callers must also check the position.
+  (func $rattleClauseWord (param $lhs i32) (param $rhs i32) (result i32)
+    (local $len i32)
+    (local.set $len (i32.sub (local.get $rhs) (local.get $lhs)))
+    (i32.or
+      (i32.or
+        (i32.and
+          (i32.eq (local.get $len) (i32.const 4))
+          (i32.eq (i32.load (local.get $lhs)) (i32.const "spec")))
+        (i32.and
+          (i32.eq (local.get $len) (i32.const 6))
+          (i64.eq (i64.and (i64.load (local.get $lhs)) (i64.const 0xffffffffffff)) (i64.const "always"))))
+      (i32.or
+        (i32.and
+          (i32.eq (local.get $len) (i32.const 8))
+          (i32.or
+            (i64.eq (i64.load (local.get $lhs)) (i64.const "canceled"))
+            (i64.eq (i64.load (local.get $lhs)) (i64.const "total_if"))))
+        (i32.and
+          (i32.eq (local.get $len) (i32.const 14))
+          (i32.and
+            (i64.eq (i64.load (local.get $lhs)) (i64.const "panics_o"))
+            (i64.eq
+              (i64.and (i64.load offset=8 (local.get $lhs)) (i64.const 0xffffffffffff))
+              (i64.const "nly_if")))))))
+
+  ;; True when `$pc`, the first byte after the clause word at `$lhs` and its
+  ;; spaces, can continue a clause header: the `{` of its AnTT block, or the
+  ;; name in `always io { ... }` (`parser/types.rt:664`).
+  (func $rattleClauseFollow (param $lhs i32) (param $pc i32) (result i32)
+    (i32.or
+      (i32.eq (local.get $pc) (i32.const "{"))
+      (i32.and
+        (i32.eq (i32.load8_u (local.get $lhs)) (i32.const "a"))
+        (call $lexIsIdentStart (local.get $pc)))))
+
+  ;; True when the closure head after a `move` that ends at `$p` is followed on
+  ;; the same line by a contextual clause word, as in
+  ;; `move |x| spec { ... } { ... }` or `move || total_if { ... } { ... }`.
+  ;; A closure head is the only other place besides a function signature where
+  ;; a clause list starts with a contextual word, and the lexer cannot tell a
+  ;; closure's `|` from the operator without the `move` before it.
+  (func $rattleMoveClause (param $p i32) (result i32)
+    (local $c i32)
+    (local $e i32)
+    (local.set $p (call $lexSkipSpaceAt (local.get $p)))
+    (if (i32.ne (call $rustByte (local.get $p)) (i32.const "|")) (then (return (i32.const 0))))
+    (local.set $p (i32.add (local.get $p) (i32.const 1)))
+    ;; skip the parameters up to the closing `|`; `||` closes at once
+    (block $head
+      (loop $l
+        (local.set $c (call $rustByte (local.get $p)))
+        (if (i32.or (i32.eqz (local.get $c)) (i32.eq (local.get $c) (i32.const 10)))
+          (then (return (i32.const 0))))
+        (local.set $p (i32.add (local.get $p) (i32.const 1)))
+        (br_if $l (i32.ne (local.get $c) (i32.const "|")))))
+    (local.set $p (call $lexSkipSpaceAt (local.get $p)))
+    (local.set $e (local.get $p))
+    (block $word
+      (loop $l
+        (br_if $word (i32.eqz (call $lexIsIdentContinue (call $rustByte (local.get $e)))))
+        (local.set $e (i32.add (local.get $e) (i32.const 1)))
+        (br $l)))
+    (i32.and
+      (call $rattleClauseWord (local.get $p) (local.get $e))
+      (call $rattleClauseFollow (local.get $p) (call $rustByte (call $lexSkipSpaceAt (local.get $e))))))
+
   ;; Match Rattle contextual keywords outside declarations, member paths, and AnTT blocks.
+  ;; `$clause` is non-zero where a contract clause may start: the lexer is past a
+  ;; function's parameter list or a clause, and its body has not opened yet.
   ;; Returns `-1` when the word is an ordinary identifier; bit 10 (+1024) arms AnTT `{`.
-  (func $rattleContextualWord (param $lhs i32) (param $rhs i32) (param $p i32) (param $pc i32) (result i32)
+  (func $rattleContextualWord (param $lhs i32) (param $rhs i32) (param $p i32) (param $pc i32) (param $clause i32) (result i32)
     (local $len i32)
     (local.set $len (i32.sub (local.get $rhs) (local.get $lhs)))
     ;; `asm fn` (`parser/items.rt:222`)
@@ -175,47 +250,26 @@
             (i32.eq (local.get $pc) (i32.const "_")))
           (then (return (enum.get $Token.keyword))))
         (return (i32.const -1))))
-    ;; `always io { ... }` (`parser/types.rt:664`)
-    (if
-      (i32.and
-        (i32.eq (local.get $len) (i32.const 6))
-        (i64.eq (i64.and (i64.load (local.get $lhs)) (i64.const 0xffffffffffff)) (i64.const "always")))
-      (then
-        (if
-          (i32.and
-            (i32.le_u (i32.add (local.get $p) (i32.const 2)) (global.get $end))
-            (i32.and
-              (i32.eq (i32.load16_u (local.get $p)) (i32.const "io"))
-              (i32.eqz (call $lexIsIdentContinue (call $rustByte (i32.add (local.get $p) (i32.const 2)))))))
-          (then (return (i32.add (enum.get $Token.keyword) (i32.const 1024)))))
-        (return (i32.const -1))))
-    ;; Remaining contextual keywords require a following `{` block.
-    (if (i32.ne (local.get $pc) (i32.const "{")) (then (return (i32.const -1))))
     ;; `do { ... } finally { ... }` (`parser/blocks.rt:242`)
     (if
       (i32.and
         (i32.eq (local.get $len) (i32.const 7))
         (i64.eq (i64.and (i64.load (local.get $lhs)) (i64.const 0xffffffffffffff)) (i64.const "finally")))
-      (then (return (enum.get $Token.keyword.control))))
-    ;; `spec { ... }`, `canceled { ... }`, `total_if { ... }`, `panics_only_if { ... }`
+      (then
+        (return
+          (select
+            (enum.get $Token.keyword.control)
+            (i32.const -1)
+            (i32.eq (local.get $pc) (i32.const "{"))))))
+    ;; Clause words: `spec { ... }`, `always io { ... }`,
+    ;; `canceled { ... }`, `total_if { ... }`, `panics_only_if { ... }`. Without
+    ;; the position test `if canceled { ... }` on a variable would open a contract.
     (if
-      (i32.or
+      (i32.and
+        (i32.ne (local.get $clause) (i32.const 0))
         (i32.and
-          (i32.eq (local.get $len) (i32.const 4))
-          (i32.eq (i32.load (local.get $lhs)) (i32.const "spec")))
-        (i32.or
-          (i32.and
-            (i32.eq (local.get $len) (i32.const 8))
-            (i32.or
-              (i64.eq (i64.load (local.get $lhs)) (i64.const "canceled"))
-              (i64.eq (i64.load (local.get $lhs)) (i64.const "total_if"))))
-          (i32.and
-            (i32.eq (local.get $len) (i32.const 14))
-            (i32.and
-              (i64.eq (i64.load (local.get $lhs)) (i64.const "panics_o"))
-              (i64.eq
-                (i64.and (i64.load offset=8 (local.get $lhs)) (i64.const 0xffffffffffff))
-                (i64.const "nly_if"))))))
+          (call $rattleClauseWord (local.get $lhs) (local.get $rhs))
+          (call $rattleClauseFollow (local.get $lhs) (local.get $pc))))
       (then (return (i32.add (enum.get $Token.keyword) (i32.const 1024)))))
     (i32.const -1))
 
@@ -775,7 +829,8 @@
                                     (local.get $lhs)
                                     (local.get $rhs)
                                     (local.get $p)
-                                    (call $rustByte (local.get $p))))))))
+                                    (call $rustByte (local.get $p))
+                                    (i32.and (local.get $anttArm) (i32.const 2))))))))
                         ;; the one word the table cannot hold; the wide load
                         ;; stays inside the input slack, as in the table's
                         ;; own compare
@@ -791,10 +846,24 @@
                 (if (i32.ge_s (local.get $kind) (i32.const 0))
                   (then
                     (local.set $hl (i32.and (local.get $kind) (i32.const 255)))
-                    (if (i32.and (global.get $rustRattle) (i32.ne (i32.and (local.get $kind) (i32.const 1024)) (i32.const 0)))
+                    (if (i32.and (global.get $rustRattle) (i32.eqz (local.get $anttDepth)))
                       (then
-                        (if (i32.eqz (local.get $anttDepth))
-                          (then (local.set $anttArm (i32.const 1))))))
+                        ;; bits 10 and 11 of $kind become bits 0 and 1 of $anttArm:
+                        ;; arm the next `{`, and enter clause position
+                        (local.set $anttArm
+                          (i32.or
+                            (local.get $anttArm)
+                            (i32.and (i32.shr_u (local.get $kind) (i32.const 10)) (i32.const 3))))
+                        ;; a `move` closure whose head is followed by a clause word
+                        (if
+                          (i32.and
+                            (i32.eq (i32.sub (local.get $rhs) (local.get $lhs)) (i32.const 4))
+                            (i32.eq (i32.load (local.get $lhs)) (i32.const "move")))
+                          (then
+                            (if (call $rattleMoveClause (local.get $rhs))
+                              (then
+                                (local.set $anttArm
+                                  (i32.or (local.get $anttArm) (i32.const 2)))))))))
                     (if (i32.and (i32.shr_u (local.get $kind) (i32.const 8)) (i32.const 3))
                       (then (local.set $expect (i32.and (i32.shr_u (local.get $kind) (i32.const 8)) (i32.const 3))))))
                   (else
@@ -835,7 +904,8 @@
                                     (i64.eq
                                       (i64.and (i64.load (local.get $lhs)) (i64.const 0xffffffffff))
                                       (i64.const "prove")))))
-                              (then (local.set $anttArm (i32.const 1)))))
+                              (then
+                                (local.set $anttArm (i32.or (local.get $anttArm) (i32.const 1))))))
                           (else
                             ;; a call after `.` is a method; after `::` it is
                             ;; a path to a plain function
@@ -987,7 +1057,13 @@
                 (if (i32.eq (local.get $c) (i32.const ")"))
                   (then
                     (if (call $sigActive)
-                      (then (call $sigUnmark)))
+                      (then
+                        (call $sigUnmark)
+                        ;; Rattle: contract clauses may follow a function's
+                        ;; parameter list, up to its body or `;`
+                        (if (i32.and (global.get $rustRattle) (i32.eqz (local.get $anttDepth)))
+                          (then
+                            (local.set $anttArm (i32.or (local.get $anttArm) (i32.const 2)))))))
                     (if (i32.gt_u (global.get $sigParens) (i32.const 0))
                       (then
                         (global.set $sigParens (i32.sub (global.get $sigParens) (i32.const 1))))))
@@ -1012,10 +1088,18 @@
               (then
                 (if (i32.eq (local.get $c) (i32.const "{"))
                   (then
-                    (if (i32.or (local.get $anttDepth) (local.get $anttArm))
+                    ;; An armed `{`, or any `{` inside AnTT, nests one level and
+                    ;; keeps the clause position: another clause may follow
+                    ;; this one. An unarmed `{` outside AnTT opens a body, where
+                    ;; clause words are ordinary identifiers again.
+                    (if
+                      (i32.or
+                        (i32.ne (local.get $anttDepth) (i32.const 0))
+                        (i32.and (local.get $anttArm) (i32.const 1)))
                       (then
                         (local.set $anttDepth (i32.add (local.get $anttDepth) (i32.const 1)))
-                        (local.set $anttArm (i32.const 0))))))
+                        (local.set $anttArm (i32.and (local.get $anttArm) (i32.const 2))))
+                      (else (local.set $anttArm (i32.const 0))))))
                 ;; `$anttDepth` is a count, so test it against zero: a bitwise AND with
                 ;; the 0/1 comparison would drop even depths such as `ensures { Unit {0} }`.
                 (if
@@ -1035,8 +1119,25 @@
             ;; a comma returns to parameter position; a top-level `;` proves
             ;; the marked list was not a parameter list after all
             (global.set $sigPattern (i32.eq (local.get $c) (i32.const ",")))
-            (if (i32.and (global.get $rustRattle) (i32.eq (local.get $c) (i32.const ";")))
-              (then (local.set $anttArm (i32.const 0))))
+            ;; Rattle: outside AnTT a `;` disarms a pending clause header. It
+            ;; also ends the clause position when it ends a bodiless
+            ;; declaration, but not inside an array type such as
+            ;; `-> [u8; 4] spec { ... }`, where more of the line follows.
+            (if
+              (i32.and
+                (i32.and (global.get $rustRattle) (i32.eq (local.get $c) (i32.const ";")))
+                (i32.eqz (local.get $anttDepth)))
+              (then
+                (local.set $p (call $rustByte (call $lexSkipSpaceAt (global.get $ptr))))
+                (local.set $anttArm
+                  (select
+                    (i32.const 0)
+                    (i32.and (local.get $anttArm) (i32.const 2))
+                    (i32.or
+                      (i32.or (i32.eqz (local.get $p)) (i32.eq (local.get $p) (i32.const "}")))
+                      (i32.or
+                        (i32.eq (local.get $p) (i32.const "/"))
+                        (i32.or (i32.eq (local.get $p) (i32.const 10)) (i32.eq (local.get $p) (i32.const 13)))))))))
             (if
               (i32.and
                 (i32.eq (local.get $c) (i32.const ";"))

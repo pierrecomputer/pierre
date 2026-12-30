@@ -689,3 +689,97 @@ test('rattle: primed and `?` identifiers stay whole at even AnTT depths', () => 
     ['() {}', 'punctuation.bracket'],
   ]);
 });
+
+test('rattle: clause words are keywords only where a contract clause can start', () => {
+  // `canceled` is a parameter here. Followed by `{` it used to open a contract,
+  // and `{-1}` then swallowed the next function as an AnTT comment.
+  const code =
+    'fn check(canceled: bool) -> i32 {\n    if canceled { {-1} } else {0}\n}\nfn next() {}\n';
+  expect(tokenKinds('rattle', code)).toEqual([
+    ['fn', 'keyword.declaration'],
+    ['check', 'function.definition'],
+    ['(', 'punctuation.bracket'],
+    ['canceled', 'variable.parameter'],
+    [':', 'punctuation.delimiter'],
+    ['bool', 'type.builtin'],
+    [')', 'punctuation.bracket'],
+    ['->', 'operator'],
+    ['i32', 'type.builtin'],
+    ['{', 'punctuation.bracket'],
+    ['if', 'keyword.control'],
+    ['canceled', 'variable'],
+    ['{ {', 'punctuation.bracket'],
+    ['-', 'operator'],
+    ['1', 'number'],
+    ['} }', 'punctuation.bracket'],
+    ['else', 'keyword.control'],
+    ['{', 'punctuation.bracket'],
+    ['0', 'number'],
+    ['}', 'punctuation.bracket'],
+    ['}', 'punctuation.bracket'],
+    ['fn', 'keyword.declaration'],
+    ['next', 'function.definition'],
+    ['() {}', 'punctuation.bracket'],
+  ]);
+  assertLineFedParity('rattle', code);
+
+  // Every clause word stays an identifier in a body, also after a ghost
+  // block, a bodiless declaration, or a closure head with no clause.
+  const ordinary = [
+    'mod spec { fn a() {} }\nfn b() { if total_if {} if always { 1 } }\nfn next() {}',
+    'fn f() { ghost { x ≡ y }\n if panics_only_if { {-1} } }\nfn next() {}',
+    'trait T { fn a(&self) -> u8;\n fn b() { if canceled { {-1} } } }\nfn next() {}',
+    'fn f() { spawn(move || if canceled { {-1} }); }\nfn next() {}',
+  ];
+  for (const source of ordinary) {
+    const tokens = tokenKinds('rattle', source);
+    expect(tokens.filter(([, kind]) => kind === 'comment')).toEqual([]);
+    for (const word of [
+      'spec',
+      'total_if',
+      'always',
+      'panics_only_if',
+      'canceled',
+    ]) {
+      expect(tokens).not.toContainEqual([word, 'keyword']);
+    }
+    expect(tokens).toContainEqual(['next', 'function.definition']);
+    assertLineFedParity('rattle', source);
+  }
+});
+
+test('rattle: clause words still open contracts after signatures, clauses, and closure heads', () => {
+  // Each contract holds an AnTT comment with a quote. Lexed as Rust, the quote
+  // would open a string that runs over `fn next`.
+  const contracts: [string, string][] = [
+    ['fn f() spec { -- " c\n } {}\nfn next() {}', 'spec'],
+    ['fn f() -> [u8; 4] total_if { -- " c\n } {}\nfn next() {}', 'total_if'],
+    [
+      'fn f<T>(x: T) -> T\n    where T: Copy\n    canceled { -- " c\n } {}\nfn next() {}',
+      'canceled',
+    ],
+    [
+      'fn f() always io { true } panics_only_if { -- " c\n } {}\nfn next() {}',
+      'panics_only_if',
+    ],
+    [
+      'fn g() { join(|| requires { A } panics_only_if { -- " c\n } { work() }, || {}); }\nfn next() {}',
+      'panics_only_if',
+    ],
+    [
+      'fn g() { spawn(move |p: P<\'static, B>| spec { -- " c\n } { run() }); }\nfn next() {}',
+      'spec',
+    ],
+    [
+      'fn g() { join(move || total_if { -- " c\n } { run() }, || {}); }\nfn next() {}',
+      'total_if',
+    ],
+  ];
+  for (const [source, word] of contracts) {
+    const tokens = tokenKinds('rattle', source);
+    expect(tokens).toContainEqual([word, 'keyword']);
+    expect(tokens).toContainEqual(['-- " c', 'comment']);
+    expect(tokens).toContainEqual(['next', 'function.definition']);
+    assertLineFedParity('rattle', source);
+  }
+});
