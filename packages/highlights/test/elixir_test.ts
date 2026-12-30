@@ -50,6 +50,13 @@ void t.test('elixir: aliases and module directives', () => {
     ['as:', 'string.special.symbol'],
     ['U', 'type'],
   ]);
+  assert.deepEqual(tokenKinds('elixir', 'alias __MODULE__, as: Reading'), [
+    ['alias', 'keyword.import'],
+    ['__MODULE__', 'constant.builtin'],
+    [',', 'punctuation.delimiter'],
+    ['as:', 'string.special.symbol'],
+    ['Reading', 'type'],
+  ]);
   assert.deepEqual(tokenKinds('elixir', 'alias Shop.{Item, Order}'), [
     ['alias', 'keyword.import'],
     ['Shop', 'type'],
@@ -299,7 +306,7 @@ void t.test('elixir: typespecs and struct fields', () => {
     ['t', 'variable'],
     ['::', 'operator'],
     ['%', 'punctuation'],
-    ['__MODULE__', 'variable.special'],
+    ['__MODULE__', 'constant.builtin'],
     ['{', 'punctuation.bracket'],
     ['items:', 'string.special.symbol'],
     ['[', 'punctuation.bracket'],
@@ -865,11 +872,11 @@ void t.test(
       [
         ['__before_compile__', 'function.definition'],
         ['__helper__', 'function'],
-        ['__MODULE__', 'variable.special'],
-        ['__DIR__', 'variable.special'],
-        ['__ENV__', 'variable.special'],
-        ['__CALLER__', 'variable.special'],
-        ['__STACKTRACE__', 'variable.special'],
+        ['__MODULE__', 'constant.builtin'],
+        ['__DIR__', 'constant.builtin'],
+        ['__ENV__', 'constant.builtin'],
+        ['__CALLER__', 'constant.builtin'],
+        ['__STACKTRACE__', 'constant.builtin'],
       ]
     );
   }
@@ -1575,7 +1582,7 @@ void t.test('elixir: unused variables share the comment color', () => {
       ['_arg', 'comment'],
       ['__OTHER__', 'comment'],
       ['_call', 'function'],
-      ['__MODULE__', 'variable.special'],
+      ['__MODULE__', 'constant.builtin'],
       ['_key', 'property'],
       ['_key:', 'string.special.symbol'],
       ['_trim', 'function'],
@@ -1630,7 +1637,7 @@ void t.test('elixir: parentheses can surround the arguments to def', () => {
     ['source_line', 'function.definition'],
     [',', 'punctuation.delimiter'],
     ['do:', 'string.special.symbol'],
-    ['__ENV__', 'variable.special'],
+    ['__ENV__', 'constant.builtin'],
     ['.', 'operator'],
     ['line', 'property'],
     [')', 'punctuation.bracket'],
@@ -1664,7 +1671,7 @@ void t.test('elixir: a built-in can have a macro definition', () => {
     ['__ENV__', 'function.definition'],
     [',', 'punctuation.delimiter'],
     ['do:', 'string.special.symbol'],
-    ['__ENV__', 'variable.special'],
+    ['__ENV__', 'constant.builtin'],
   ]);
 });
 

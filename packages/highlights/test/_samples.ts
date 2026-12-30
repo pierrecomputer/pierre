@@ -5765,7 +5765,7 @@ export const samples: Record<string, LangSample> = {
       'comment',
       'function.definition',
       'punctuation',
-      'variable.special',
+      'constant.builtin',
       'variable',
       'operator',
       'keyword.operator',
@@ -5774,7 +5774,6 @@ export const samples: Record<string, LangSample> = {
       'punctuation.special',
       'function',
       'boolean',
-      'constant.builtin',
     ],
   },
   erlang: {

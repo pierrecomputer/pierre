@@ -38,17 +38,19 @@
 
   ;; The table hashes receive and reraise like require, and defguardp
   ;; like defmacrop. Compare those words directly when the lookup misses.
-  (func $exWordHl (param $lhs i32) (param $rhs i32) (result i32)
+  (func $exWordHl (param $lhs i32) (param $rhs i32) (param $prev i32) (result i32)
     (local $hl i32)
     (local $n i32)
     (local $word i64)
     (if (i32.eq (i32.load16_u (local.get $lhs)) (i32.const "__"))
       (then
+        (if
+          (i32.eqz (keyword-table.get $exBuiltins (i32.add (local.get $lhs) (i32.const 2)) (local.get $rhs)))
+          (then (return (i32.const -1))))
+        ;; Kernel.SpecialForms defines these names with defmacro.
         (return
-          (select
-            (enum.get $Token.variable.special)
-            (i32.const -1)
-            (keyword-table.get $exBuiltins (i32.add (local.get $lhs) (i32.const 2)) (local.get $rhs))))))
+          (select (enum.get $Token.function.definition) (enum.get $Token.constant.builtin)
+            (i32.eq (local.get $prev) (enum.get $ExAfter.def))))))
     (local.set $hl (keyword-table.value $exWords (local.get $lhs) (local.get $rhs)))
     (if (i32.ne (local.get $hl) (i32.const -1))
       (then (return (local.get $hl))))
@@ -416,14 +418,7 @@
                 (i32.eq (local.get $prev) (enum.get $ExAfter.moduleDot))
                 (call $exCall (local.get $lhs) (local.get $rhs)))))
           (br $name)))
-      (local.set $kind (call $exWordHl (local.get $lhs) (local.get $rhs)))
-      (if
-        (i32.and
-          (i32.eq (local.get $prev) (enum.get $ExAfter.def))
-          (i32.eq (local.get $kind) (enum.get $Token.variable.special)))
-        (then
-          (local.set $hl (enum.get $Token.function.definition))
-          (br $name)))
+      (local.set $kind (call $exWordHl (local.get $lhs) (local.get $rhs) (local.get $prev)))
       (if (i32.ge_s (local.get $kind) (i32.const 0))
         (then
           (local.set $hl (i32.and (local.get $kind) (i32.const 255)))
