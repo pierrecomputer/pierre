@@ -206,12 +206,12 @@ Move, Cadence, V, Chapel, and Ballerina share `curly.wat`, and WIT, Smithy, Pkl,
 CUE, and ZenScript share `schema.wat`. Each file has one loop with a dialect
 parameter and one keyword table per language. Kusto and Splunk share
 `kusto.wat`. 1C (BSL) and its query language share `bsl.wat`, which folds each
-Cyrillic letter to one ASCII byte before the keyword lookup. Cairo is a
-`func-variant` of the Rust lexer, so Rust does not pay for Cairo checks. Hurl
-reuses the HTTP body code the same way. templ uses a `func-variant` of the
-`template.wat` markup lexer. Glimmer runs the ECMAScript lexer and hands each
-`<template>` body to the Handlebars lexer. `embed-line.wat` holds the JavaScript
-and CSS body helpers of Marko and templ.
+Cyrillic letter to one ASCII byte before the keyword lookup. Cairo and Rattle
+are each a `func-variant` of the Rust lexer, so Rust does not pay for their
+checks. Hurl reuses the HTTP body code the same way. templ uses a `func-variant`
+of the `template.wat` markup lexer. Glimmer runs the ECMAScript lexer and hands
+each `<template>` body to the Handlebars lexer. `embed-line.wat` holds the
+JavaScript and CSS body helpers of Marko and templ.
 
 The ECMAScript family uses `js.wat` to scan code and `ts.wat` to classify
 tokens. `jsx.wat` handles markup, and `tsx.wat` is the driver. Feature flags
