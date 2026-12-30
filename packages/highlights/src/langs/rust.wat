@@ -252,7 +252,8 @@
     (enum.get $Token.none))
 
   ;; Scan a Rattle identifier, stopping before Unicode contract symbols (`≡`, `→`, `»`, ...).
-  ;; Inside embedded AnTT blocks (`$inAntt != 0`), also allow trailing `'` and `?` (`x'`, `get_elem?`).
+  ;; Inside embedded AnTT blocks, also allow trailing `'` and `?` (`x'`, `get_elem?`).
+  ;; `$inAntt` is the block nesting depth, so any non-zero value counts, not only odd ones.
   (func $rattleScanIdent (param $inAntt i32)
     (local $c i32)
     (block $done
@@ -270,7 +271,7 @@
             (br $scan)))
         (if
           (i32.and
-            (local.get $inAntt)
+            (i32.ne (local.get $inAntt) (i32.const 0))
             (i32.or (i32.eq (local.get $c) (i32.const 39)) (i32.eq (local.get $c) (i32.const "?"))))
           (then
             (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
@@ -994,7 +995,12 @@
                       (then
                         (local.set $anttDepth (i32.add (local.get $anttDepth) (i32.const 1)))
                         (local.set $anttArm (i32.const 0))))))
-                (if (i32.and (i32.eq (local.get $c) (i32.const "}")) (local.get $anttDepth))
+                ;; `$anttDepth` is a count, so test it against zero: a bitwise AND with
+                ;; the 0/1 comparison would drop even depths such as `ensures { Unit {0} }`.
+                (if
+                  (i32.and
+                    (i32.eq (local.get $c) (i32.const "}"))
+                    (i32.ne (local.get $anttDepth) (i32.const 0)))
                   (then (local.set $anttDepth (i32.sub (local.get $anttDepth) (i32.const 1)))))))
             (global.set $ptr (i32.add (global.get $ptr) (i32.const 1)))
             (call $emitTok (enum.get $Token.punctuation.bracket) (local.get $lhs) (global.get $ptr))

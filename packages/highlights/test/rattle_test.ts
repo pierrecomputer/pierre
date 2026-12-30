@@ -596,3 +596,65 @@ test('rattle: malformed and random input remains total, balanced, and lossless',
     checkInvariants(lexer.hl, code);
   }
 });
+
+test('rattle: nested contract braces leave AnTT mode at the outer closing brace', () => {
+  // `Unit {0}` puts the lexer at AnTT depth 2. The function after it must be
+  // Rust-mode code again: `{-1}` is a block, not an AnTT `{- ... -}` comment.
+  const code =
+    'fn foo() ensures { Unit {0} } {}\nfn f() -> i32 {-1}\nfn next() {}\n';
+  const expected: [string, string][] = [
+    ['fn', 'keyword.declaration'],
+    ['foo', 'function.definition'],
+    ['()', 'punctuation.bracket'],
+    ['ensures', 'keyword'],
+    ['{', 'punctuation.bracket'],
+    ['Unit', 'type'],
+    ['{', 'punctuation.bracket'],
+    ['0', 'number'],
+    ['} } {}', 'punctuation.bracket'],
+    ['fn', 'keyword.declaration'],
+    ['f', 'function.definition'],
+    ['()', 'punctuation.bracket'],
+    ['->', 'operator'],
+    ['i32', 'type.builtin'],
+    ['{', 'punctuation.bracket'],
+    ['-', 'operator'],
+    ['1', 'number'],
+    ['}', 'punctuation.bracket'],
+    ['fn', 'keyword.declaration'],
+    ['next', 'function.definition'],
+    ['() {}', 'punctuation.bracket'],
+  ];
+  expect(tokenKinds('rattle', code)).toEqual(expected);
+  assertLineFedParity('rattle', code);
+
+  // The same tokens come out of Markdown and MDX fences.
+  for (const lang of ['markdown', 'mdx'] as const) {
+    const fenced = tokenKinds(lang, '```rattle\n' + code + '```\n');
+    expect(fenced.slice(1, 1 + expected.length)).toEqual(expected);
+  }
+});
+
+test('rattle: primed and `?` identifiers stay whole at even AnTT depths', () => {
+  expect(
+    tokenKinds(
+      'rattle',
+      "fn g() requires { Unit { x' ≡ get_elem? xs } } {}\nfn next() {}"
+    )
+  ).toEqual([
+    ['fn', 'keyword.declaration'],
+    ['g', 'function.definition'],
+    ['()', 'punctuation.bracket'],
+    ['requires', 'keyword'],
+    ['{', 'punctuation.bracket'],
+    ['Unit', 'type'],
+    ['{', 'punctuation.bracket'],
+    ["x'", 'variable'],
+    ['≡', 'operator'],
+    ['get_elem? xs', 'variable'],
+    ['} } {}', 'punctuation.bracket'],
+    ['fn', 'keyword.declaration'],
+    ['next', 'function.definition'],
+    ['() {}', 'punctuation.bracket'],
+  ]);
+});
