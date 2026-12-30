@@ -1,7 +1,7 @@
 (module
   (import "./input.wat")
   (memory-region $mem.streamDelimiter 32)
-  (memory-region $mem.streamState 3072 8)
+  (memory-region $mem.streamState 3328 8)
   (global $streaming (mut i32) (i32.const 0))
   (global $streamReset (mut i32) (i32.const 0))
   (global $streamDepth (mut i32) (i32.const 0))

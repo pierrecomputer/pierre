@@ -3850,6 +3850,30 @@ say "Hello from {$config.get('name')}!";
 say $config.values.keys.sort.join(', ');`,
   ],
   [
+    'rattle',
+    'Rattle',
+    `/// Verified linear search
+#[total]
+pub fn find(items: &[u32], key: u32) -> Option<usize>
+    requires {
+        -- AnTT contract: the slice is not empty
+        0 < length items.now
+    }
+    ensures hit { (i : ℕ) → result ≡ Some i → item_at items.now i ≡ Some key }
+    spec defaults { record { ends = λ _. tt; panics = λ cause. absurd cause } }
+{
+    let mut i: usize = 0;
+    while i < items.len() {
+        if items[i] == key {
+            prove! { i < length items.now };
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}`,
+  ],
+  [
     'razor',
     'Razor',
     `@page "/orders/{id:int}"
