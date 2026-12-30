@@ -427,23 +427,23 @@ void t.test('elixir: character codes', () => {
   const code = ['?a', '?é', '?\\n', '?\\\\', '?\\s'].join('\n');
   assertLineFedParity('elixir', code);
   assert.deepEqual(tokenKinds('elixir', code), [
-    ['?a', 'string.special'],
-    ['?é', 'string.special'],
-    ['?\\n', 'string.special'],
-    ['?\\\\', 'string.special'],
-    ['?\\s', 'string.special'],
+    ['?a', 'constant'],
+    ['?é', 'constant'],
+    ['?\\n', 'constant'],
+    ['?\\\\', 'constant'],
+    ['?\\s', 'constant'],
   ]);
   assert.deepEqual(tokenKinds('elixir', '?A..?Z'), [
-    ['?A', 'string.special'],
+    ['?A', 'constant'],
     ['..', 'operator'],
-    ['?Z', 'string.special'],
+    ['?Z', 'constant'],
   ]);
   for (const char of ['? ', '?\t']) {
     // tokenKinds trims the space or tab that forms the character.
     const [line] = assertLineFedParity('elixir', char);
     assert.deepEqual(
       line.map(({ content, color }) => [content, kindOfColor(color)]),
-      [[char, 'string.special']]
+      [[char, 'constant']]
     );
   }
 });
@@ -456,7 +456,7 @@ void t.test(
       ['ab', 'variable'],
     ]);
     assert.deepEqual(tokenKinds('elixir', '?\\u0301'), [
-      ['?\\u', 'string.special'],
+      ['?\\u', 'constant'],
       ['0301', 'number'],
     ]);
     const code = '?\nnext';
@@ -887,7 +887,7 @@ void t.test('elixir: a bitstring can follow = without a space', () => {
     ['x', 'variable'],
     ['=', 'operator'],
     ['<<', 'punctuation.bracket'],
-    ['?#', 'string.special'],
+    ['?#', 'constant'],
     [',', 'punctuation.delimiter'],
     ['tail', 'variable'],
     ['::', 'operator'],

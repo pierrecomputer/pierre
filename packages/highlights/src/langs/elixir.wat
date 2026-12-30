@@ -675,7 +675,7 @@
             (if (local.get $p)
               (then
                 (global.set $ptr (local.get $p))
-                (call $emitTok (enum.get $Token.string.special) (local.get $lhs) (global.get $ptr))
+                (call $emitTok (enum.get $Token.constant) (local.get $lhs) (global.get $ptr))
                 (br $next)))))
 
         (if
