@@ -1259,6 +1259,50 @@ void t.test(
 );
 
 void t.test(
+  'elixir: quoted key lookahead stops at a nested opening brace',
+  () => {
+    const code = '"value: #{Map.get(%{}, :key, ": missing")} tail"';
+    assertLineFedParity('elixir', code);
+    assert.deepEqual(tokenKinds('elixir', code), [
+      ['"value:', 'string'],
+      ['#{', 'punctuation.special'],
+      ['Map', 'type'],
+      ['.', 'operator'],
+      ['get', 'function.method'],
+      ['(', 'punctuation.bracket'],
+      ['%', 'punctuation'],
+      ['{}', 'punctuation.bracket'],
+      [',', 'punctuation.delimiter'],
+      [':key', 'string.special.symbol'],
+      [',', 'punctuation.delimiter'],
+      ['": missing"', 'string'],
+      [')', 'punctuation.bracket'],
+      ['}', 'punctuation.special'],
+      ['tail"', 'string'],
+    ]);
+
+    // This is a real keyword key. We deliberately keep the string color
+    // because matching braces would require the lookahead to distinguish
+    // code from literals such as "}" and ?}.
+    const key = '["key #{inspect %{}}": 1]';
+    assertLineFedParity('elixir', key);
+    assert.deepEqual(tokenKinds('elixir', key), [
+      ['[', 'punctuation.bracket'],
+      ['"key', 'string'],
+      ['#{', 'punctuation.special'],
+      ['inspect', 'function'],
+      ['%', 'punctuation'],
+      ['{}', 'punctuation.bracket'],
+      ['}', 'punctuation.special'],
+      ['"', 'string'],
+      [':', 'operator'],
+      ['1', 'number'],
+      [']', 'punctuation.bracket'],
+    ]);
+  }
+);
+
+void t.test(
   'elixir: an ellipsis is an identifier and two dots form a range',
   () => {
     assert.deepEqual(tokenKinds('elixir', '... == 1..n'), [

@@ -109,9 +109,10 @@
       (then (return (i32.const ">"))))
     (local.get $open))
 
-  ;; Check the closing quote before emitting a keyword key. Skip a
-  ;; simple interpolation so quotes in its expression do not end the key.
-  ;; Stop at a nested interpolation to keep the lookahead short.
+  ;; Skip simple interpolations so inner quotes do not end a quoted key.
+  ;; On another opening brace, keep the string color even for a real key.
+  ;; Matching nested braces here would duplicate the lexer's rules for
+  ;; ignoring braces in strings, sigils and character codes.
   (func $exQuotedKey (param $p i32) (param $q i32) (result i32)
     (local $start i32)
     (local $back i32)
@@ -120,8 +121,10 @@
     (local.set $start (local.get $p))
     (loop $scan
       (local.set $p
-        (call $scanFind3 (local.get $p) (select (i32.const "}") (local.get $q) (local.get $inside))
-          (i32.const "#") (i32.const 10)))
+        (call $scanFind3 (local.get $p)
+          (select (i32.const "}") (local.get $q) (local.get $inside))
+          (select (i32.const "{") (i32.const "#") (local.get $inside))
+          (i32.const 10)))
       (local.set $c (call $templateByte (local.get $p)))
       (if (i32.or (i32.eqz (local.get $c)) (i32.eq (local.get $c) (i32.const 10)))
         (then (return (i32.const 0))))
@@ -135,11 +138,12 @@
       (if (i32.eq (local.get $c) (i32.const "#"))
         (then
           (br_if $scan (i32.ne (call $templateByte (local.get $p)) (i32.const "{")))
-          (if (local.get $inside) (then (return (i32.const 0))))
+          (local.set $p (i32.add (local.get $p) (i32.const 1)))
           (local.set $inside (i32.const 1))
           (br $scan)))
       (if (local.get $inside)
         (then
+          (if (i32.eq (local.get $c) (i32.const "{")) (then (return (i32.const 0))))
           (local.set $inside (i32.const 0))
           (br $scan))))
     (if (i32.eqz (call $exKeyColon (local.get $p))) (then (return (i32.const 0))))
