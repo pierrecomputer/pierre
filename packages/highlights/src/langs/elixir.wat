@@ -147,7 +147,8 @@
 
   ;; The low byte holds the closer. Bits 8, 9 and 10 mark a sigil,
   ;; a raw sigil and a heredoc. The token type starts at bit 16.
-  ;; Return zero without advancing if the tilde starts an operator.
+  ;; Return zero without advancing if no literal starts here.
+  ;; In a doc attribute, only ~s and ~S count as string sigils.
   (func $exOpenLiteral (param $p i32) (param $doc i32) (result i32)
     (local $q i32)
     (local $name i32)
@@ -177,12 +178,13 @@
             (local.set $q (call $templateByte (local.get $p)))))
         (if (i32.eqz (byteset.get "\22'([{<|/" (local.get $q)))
           (then (return (i32.const 0))))
-        (if (i32.eqz (local.get $doc))
+        (if (i32.eqz (byteset.get "sS" (local.get $name)))
           (then
+            (if (local.get $doc) (then (return (i32.const 0))))
             (local.set $hl
               (select
                 (enum.get $Token.string.regex)
-                (select (enum.get $Token.string) (enum.get $Token.string.special) (byteset.get "sS" (local.get $name)))
+                (enum.get $Token.string.special)
                 (byteset.get "rR" (local.get $name))))))
         (local.set $q (call $exCloser (local.get $q))))
       (else

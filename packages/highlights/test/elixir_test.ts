@@ -1109,11 +1109,12 @@ void t.test('elixir: atom names and attributes include their suffixes', () => {
 });
 
 void t.test(
-  'elixir: only literal values of documentation attributes are docs',
+  'elixir: documentation colors depend on the attribute and value',
   () => {
     const code = [
       '@typedoc "type"',
       '@moduledoc true',
+      '@doc ~s(text)',
       '@doc ~r/doc/',
       '@mydoc "value"',
       '@doc since: "1.0"',
@@ -1125,7 +1126,9 @@ void t.test(
     assert.deepEqual(tokenKinds('elixir', code), [
       ['@typedoc "type"', 'comment.doc'],
       ['@moduledoc true', 'comment.doc'],
-      ['@doc ~r/doc/', 'comment.doc'],
+      ['@doc ~s(text)', 'comment.doc'],
+      ['@doc', 'attribute'],
+      ['~r/doc/', 'string.regex'],
       ['@mydoc', 'attribute'],
       ['"value"', 'string'],
       ['@doc', 'attribute'],
